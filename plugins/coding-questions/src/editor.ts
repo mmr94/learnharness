@@ -7,6 +7,7 @@ import { oneDarkHighlightStyle } from "@codemirror/theme-one-dark";
 import type { PluginQuestionAnswerState, PluginQuestionEditorHandle, PluginQuestionEditorProps, PluginProblemEditorHandle, PluginProblemEditorProps } from "learnharness-plugin-api";
 import { isReady, normalizeLineEndings, type CodingPayload, type CodingQuestionPayload } from "./contract.ts";
 import { supportsSyntaxDiagnostics, syntaxDiagnosticsExtension } from "./diagnostics.ts";
+import { codingText, watchCodingLocale } from "./i18n.ts";
 
 export function findLanguage(name: string): LanguageDescription | null {
   return LanguageDescription.matchLanguageName(languages, name.trim(), false);
@@ -37,6 +38,8 @@ function createCodeView(container: HTMLElement, language: string, code: string, 
   let applyingControlledUpdate = false;
   const editable = new Compartment();
   const languageSupport = new Compartment();
+  const accessibleLabel = new Compartment();
+  const editorLabel = onChange ? "Code answer" : "Submitted code";
   const reservedKeys = new Set(["Tab", "Shift-Tab", "Enter", "Shift-Enter", "Mod-Enter", "Escape"]);
   const view = new EditorView({
     parent: frame,
@@ -50,7 +53,7 @@ function createCodeView(container: HTMLElement, language: string, code: string, 
         EditorState.tabSize.of(4),
         indentUnit.of("    "),
         syntaxHighlighting(oneDarkHighlightStyle),
-        EditorView.contentAttributes.of({ "aria-label": onChange ? "Code answer" : "Submitted code" }),
+        accessibleLabel.of(EditorView.contentAttributes.of({ "aria-label": codingText(editorLabel, document) })),
         editable.of([EditorState.readOnly.of(!active), EditorView.editable.of(active)]),
         languageSupport.of([]),
         keymap.of([...standardKeymap, ...historyKeymap].filter(binding => ![binding.key, binding.mac, binding.win, binding.linux].some(key => key !== undefined && reservedKeys.has(key)))),
@@ -61,10 +64,18 @@ function createCodeView(container: HTMLElement, language: string, code: string, 
     }),
   });
 
+  let statusMessage = "";
+  const showStatus = (message: string) => { statusMessage = message; status.textContent = codingText(message, document); };
+  const stopLocale = watchCodingLocale(document, () => {
+    if (disposed) return;
+    status.textContent = codingText(statusMessage, document);
+    view.dispatch({ effects: accessibleLabel.reconfigure(EditorView.contentAttributes.of({ "aria-label": codingText(editorLabel, document) })) });
+  });
+
   const languageDescription = findLanguage(language);
-  if (!languageDescription) status.textContent = "Plain text";
+  if (!languageDescription) showStatus("Plain text");
   else {
-    status.textContent = "Loading highlighting…";
+    showStatus("Loading highlighting…");
     void languageDescription.load().then(support => {
       if (disposed) return;
       // Catalog support may include tag insertion, completion keymaps or other
@@ -73,9 +84,9 @@ function createCodeView(container: HTMLElement, language: string, code: string, 
         support.language,
         ...(onChange && supportsSyntaxDiagnostics(languageDescription.name) ? [syntaxDiagnosticsExtension()] : []),
       ]) });
-      status.textContent = "";
+      showStatus("");
     }).catch(() => {
-      if (!disposed) status.textContent = "Plain text";
+      if (!disposed) showStatus("Plain text");
     });
   }
 
@@ -99,6 +110,7 @@ function createCodeView(container: HTMLElement, language: string, code: string, 
     dispose() {
       if (disposed) return;
       disposed = true;
+      stopLocale();
       view.destroy();
       frame.remove();
     },

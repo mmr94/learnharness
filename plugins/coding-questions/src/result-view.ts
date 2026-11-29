@@ -1,6 +1,7 @@
 import type { PluginFrontendContext } from "learnharness-plugin-api";
 import { mountDisclosure } from "./disclosure.ts";
 import type { CodingTestResult } from "./test-result.ts";
+import { codingText, watchCodingLocale } from "./i18n.ts";
 
 /** The badge uses the host heading; output stays in the provided footer/body slot. */
 export function mountTestResult(container: HTMLElement, ui: Pick<PluginFrontendContext["ui"], "mountBadge">, result: CodingTestResult, signal: AbortSignal, headerContainer?: HTMLElement): () => void {
@@ -16,10 +17,12 @@ export function mountTestResult(container: HTMLElement, ui: Pick<PluginFrontendC
   container.append(root);
   let badge: ReturnType<PluginFrontendContext["ui"]["mountBadge"]> | undefined;
   let outputCleanup: (() => void) | undefined;
+  let stopLocale: (() => void) | undefined;
   let disposed = false;
   const dispose = () => {
     if (disposed) return;
     disposed = true;
+    stopLocale?.();
     signal.removeEventListener("abort", dispose);
     try { outputCleanup?.(); }
     finally {
@@ -29,16 +32,30 @@ export function mountTestResult(container: HTMLElement, ui: Pick<PluginFrontendC
   };
   signal.addEventListener("abort", dispose, { once: true });
   try {
+    const badgeMessage = result.status === "passed" ? "Tests passed" : result.status === "failed" ? "Tests failed" : "Could not run tests";
+    const localizedLabels = new Set<{ element: HTMLElement; message: string }>();
+    const updateLocale = () => {
+      if (disposed) return;
+      badge?.update({ text: codingText(badgeMessage, document) });
+      for (const { element, message } of localizedLabels) element.textContent = codingText(message, document);
+    };
     badge = ui.mountBadge(badgeRoot, {
-      text: result.status === "passed" ? "Tests passed" : result.status === "failed" ? "Tests failed" : "Could not run tests",
+      text: codingText(badgeMessage, document),
       ...(result.status === "passed" ? { color: "var(--color-green-500, #22c55e)" } : result.status === "failed" ? { color: "var(--color-red-500, #ef4444)" } : {}),
     }, { signal });
     if (disposed) { badge.dispose(); return dispose; }
+    stopLocale = watchCodingLocale(document, updateLocale);
     if (result.stdout !== "" || result.stderr !== "" || result.message || result.stdoutTruncated || result.stderrTruncated) {
       outputCleanup = mountDisclosure(root, "test-output", "Test output", signal, body => {
+        const bodyLabels: { element: HTMLElement; message: string }[] = [];
+        const track = (element: HTMLElement, message: string) => {
+          const label = { element, message };
+          bodyLabels.push(label); localizedLabels.add(label);
+        };
         if (result.message) {
           const message = document.createElement("p");
-          message.textContent = result.message;
+          message.textContent = codingText(result.message, document);
+          track(message, result.message);
           body.append(message);
         }
         for (const [label, text, truncated] of [["Stdout", result.stdout, result.stdoutTruncated], ["Stderr", result.stderr, result.stderrTruncated]] as const) {
@@ -55,10 +72,13 @@ export function mountTestResult(container: HTMLElement, ui: Pick<PluginFrontendC
           }
           if (truncated) {
             const notice = document.createElement("p");
-            notice.textContent = `${label} truncated at 64 KiB.`;
+            const noticeMessage = `${label} truncated at 64 KiB.`;
+            notice.textContent = codingText(noticeMessage, document);
+            track(notice, noticeMessage);
             body.append(notice);
           }
         }
+        return () => { for (const label of bodyLabels) localizedLabels.delete(label); };
       });
       if (disposed) outputCleanup();
     }

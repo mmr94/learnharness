@@ -1,4 +1,6 @@
 "use client"
+import { useTranslate } from "@/components/i18n";
+
 
 import * as React from "react"
 import { Tooltip, TooltipProvider, TooltipTrigger, TooltipContent } from "@/components/ui/tooltip"
@@ -44,11 +46,12 @@ export function hintText(label: string, action?: KeyAction, binding?: string): s
 }
 
 export function Hint({ label, action, binding, side = "top", children }: HintProps) {
+	const tr = useTranslate();
 	return (
 		<TooltipProvider>
 			<Tooltip>
 				<TooltipTrigger asChild>{children}</TooltipTrigger>
-				<TooltipContent side={side}>{hintText(label, action, binding)}</TooltipContent>
+				<TooltipContent side={side}>{tr(hintText(label, action, binding))}</TooltipContent>
 			</Tooltip>
 		</TooltipProvider>
 	)

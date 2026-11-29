@@ -1,6 +1,7 @@
 import type { PluginFrontendContext, PluginSettingsSchema, PluginWidgetHandle } from "learnharness-plugin-api";
 import { FAMILIES, LABELS, LANGUAGES, parseSettings, type Family, type Settings } from "./contract.ts";
 import { RenderService } from "./render.ts";
+import { onRichLocaleChange, richError, richText } from "./i18n.ts";
 
 export async function activate(ctx: PluginFrontendContext): Promise<() => void> {
   const rendering = new RenderService();
@@ -11,10 +12,12 @@ export async function activate(ctx: PluginFrontendContext): Promise<() => void> 
   let disposed = false;
   let resync: Promise<void> = Promise.resolve();
   const rows = (settings: Settings): PluginSettingsSchema["rows"] => FAMILIES.map(family => ({
-    key: family, type: "toggle" as const, label: LABELS[family], value: settings[family],
+    key: family, type: "toggle" as const, label: richText(LABELS[family]), value: settings[family],
     async onChange(enabled: boolean) {
-      const accepted = await ctx.call("set-family", { family, enabled });
-      if (!disposed && !ctx.signal.aborted) apply(accepted);
+      try {
+        const accepted = await ctx.call("set-family", { family, enabled });
+        if (!disposed && !ctx.signal.aborted) apply(accepted);
+      } catch (error) { throw richError(error); }
     },
   }));
   function apply(value: unknown): void {
@@ -52,6 +55,9 @@ export async function activate(ctx: PluginFrontendContext): Promise<() => void> 
     registration?.dispose(); rendering.dispose();
   };
   ctx.cleanup(dispose);
+  subscriptions.push(onRichLocaleChange(() => {
+    if (!disposed && !ctx.signal.aborted && current) registration?.update({ rows: rows(current) });
+  }, ctx.signal));
   subscriptions.push(ctx.onNotification(event => {
     if (event.topic === "settings-changed") apply(event.data);
   }));
@@ -59,6 +65,6 @@ export async function activate(ctx: PluginFrontendContext): Promise<() => void> 
     void refresh().catch(error => { if (!disposed) console.error("Rich code blocks settings resync failed; retaining the last accepted settings.", error); });
   }));
   try { await refresh(); }
-  catch (error) { dispose(); throw error; }
+  catch (error) { dispose(); throw richError(error); }
   return dispose;
 }

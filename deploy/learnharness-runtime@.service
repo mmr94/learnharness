@@ -1,0 +1,21 @@
+[Unit]
+Description=Private LearnHarness runtime for %i
+After=docker.service learnharness-network-guard.service
+Requires=docker.service learnharness-network-guard.service
+BindsTo=docker.service
+PartOf=docker.service
+
+[Service]
+Type=simple
+WorkingDirectory=/var/www/learnharness
+Environment=PATH=/usr/sbin:/usr/bin:/sbin:/bin
+ExecStartPre=/bin/sh /var/www/learnharness/deploy/runtime-prepare.sh %i
+ExecStart=/usr/bin/docker start -a learnharness-user-%i
+ExecStop=/usr/bin/docker stop -t 20 learnharness-user-%i
+Restart=always
+RestartSec=5
+TimeoutStartSec=90
+TimeoutStopSec=35
+
+[Install]
+WantedBy=multi-user.target docker.service

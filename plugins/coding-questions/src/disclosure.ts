@@ -1,3 +1,5 @@
+import { codingText, watchCodingLocale } from "./i18n.ts";
+
 /** A tucked text-only control, matching the native quiz's Why button. */
 export function mountDisclosure(container: HTMLElement, kind: "test-output" | "model-solution", label: string, signal: AbortSignal, render: (body: HTMLElement) => void | (() => void)): () => void {
   const document = container.ownerDocument;
@@ -5,7 +7,6 @@ export function mountDisclosure(container: HTMLElement, kind: "test-output" | "m
   root.className = `lh-coding-disclosure lh-coding-${kind}`;
   const button = document.createElement("button");
   button.type = "button";
-  button.textContent = label;
   button.setAttribute("aria-expanded", "false");
   const body = document.createElement("div");
   body.className = "lh-coding-disclosure__body";
@@ -14,10 +15,13 @@ export function mountDisclosure(container: HTMLElement, kind: "test-output" | "m
   root.append(button);
   container.append(root);
   let open = false, disposed = false;
+  const refreshLabel = () => { button.textContent = codingText(open ? `Hide ${label.toLowerCase()}` : label, document); };
+  refreshLabel();
+  const stopLocale = watchCodingLocale(document, refreshLabel);
   let contentCleanup: void | (() => void);
   const close = () => {
     open = false;
-    button.textContent = label;
+    refreshLabel();
     button.setAttribute("aria-expanded", "false");
     const cleanup = contentCleanup;
     contentCleanup = undefined;
@@ -28,7 +32,7 @@ export function mountDisclosure(container: HTMLElement, kind: "test-output" | "m
     if (disposed || signal.aborted) return;
     if (open) { close(); return; }
     open = true;
-    button.textContent = `Hide ${label.toLowerCase()}`;
+    refreshLabel();
     button.setAttribute("aria-expanded", "true");
     root.append(body);
     try {
@@ -41,6 +45,7 @@ export function mountDisclosure(container: HTMLElement, kind: "test-output" | "m
   const dispose = () => {
     if (disposed) return;
     disposed = true;
+    stopLocale();
     signal.removeEventListener("abort", dispose);
     button.removeEventListener("click", toggle);
     try { close(); }

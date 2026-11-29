@@ -1,4 +1,7 @@
 "use client";
+import { UiText, useTranslate } from "@/components/i18n";
+import { composingQuestionKey } from "@/components/plugin-question-keys";
+
 
 import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import { ArrowRightIcon, CornerDownLeftIcon, SquareIcon } from "lucide-react";
@@ -78,6 +81,7 @@ export function ChatSessionComposer({
 	onNext?: () => void;
 	pendingInput?: boolean;
 }) {
+	const tr = useTranslate();
 	const [draft, setDraft] = useState(value);
 	useLayoutEffect(() => { setDraft(value); }, [revision, value]);
 	const canSend = sendAllowed && (draft.trim().length > 0 || dictationActive || pendingInput);
@@ -97,7 +101,7 @@ export function ChatSessionComposer({
 			autoFocus={autoFocus}
 			inputRef={inputRef}
 			onEscape={onEscape}
-			placeholder={placeholder}
+			placeholder={tr(placeholder)}
 			nextProblem={nextProblem}
 			onNext={onNext}
 		/>
@@ -148,6 +152,7 @@ export function Composer({
 	defaultDropTarget?: boolean;
 	fileInsertion?: boolean;
 }) {
+	const tr = useTranslate();
 	const controller = useOptionalInteractionLayers();
 	const act = () => {
 		const action = enterAction({ busy, canSend, nextProblem });
@@ -158,7 +163,7 @@ export function Composer({
 	const ownInputRef = useRef<HTMLDivElement>(null);
 	const editorRef = inputRef ?? ownInputRef;
 	return (
-		<form
+		<form noValidate
 			data-testid="composer"
 			className="flex items-end gap-1.5 p-1.5"
 			onSubmit={(e) => {
@@ -173,7 +178,7 @@ export function Composer({
 				defaultDropTarget={defaultDropTarget}
 				fileInsertion={fileInsertion}
 				onKeyDown={(e) => {
-					if (!isInteractionScopeEligible(e.currentTarget, controller)) return;
+					if (composingQuestionKey(e) || !isInteractionScopeEligible(e.currentTarget, controller)) return;
 					// Esc ends dictation before anything else Esc might someday mean
 					// here (the dictate decisions: click-again or Esc to stop).
 					// stopPropagation claims the Esc (keyboard wave A): the
@@ -193,7 +198,7 @@ export function Composer({
 						act();
 					}
 				}}
-				placeholder={placeholder}
+				placeholder={tr(placeholder)}
 				autoFocus={autoFocus}
 				className="field-sizing-content lh-input max-h-48 min-h-10 flex-1 resize-none bg-transparent px-2.5 py-2 outline-none placeholder:text-muted-foreground"
 			/>
@@ -216,16 +221,14 @@ export function Composer({
 					<button
 						type="submit"
 						data-testid="next-problem-button"
-						aria-label="Next problem"
+						aria-label={tr("Next problem")}
 						className="flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-[10px] bg-success px-4 font-ui text-xs font-medium uppercase tracking-wide text-background transition-colors hover:bg-success/85"
-					>
-						Next problem
-						<ArrowRightIcon className="size-4" />
+					><UiText text={"Next problem"} /><ArrowRightIcon className="size-4" />
 					</button>
 				) : (
 					<button
 						type="submit"
-						aria-label={busy && !canSend ? "Stop" : "Send"}
+						aria-label={tr(busy && !canSend ? "Stop" : "Send")}
 						disabled={!busy && !canSend}
 						className={cn(
 							"flex size-10 shrink-0 items-center justify-center rounded-[10px] transition-colors",

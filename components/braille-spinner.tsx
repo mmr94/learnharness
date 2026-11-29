@@ -1,3 +1,5 @@
+"use client";
+import { useTranslate } from "@/components/i18n";
 import { cn } from "@/lib/utils";
 
 /**
@@ -43,12 +45,13 @@ export function BrailleSpinner({
 	/** The accessible name of the state this spinner announces. */
 	label?: string;
 }) {
+	const tr = useTranslate();
 	return (
 		<svg
 			viewBox="0 0 4 8"
 			data-testid="braille-spinner"
 			role="status"
-			aria-label={label}
+			aria-label={tr(label)}
 			className={cn("h-3 w-auto shrink-0 text-foreground", className)}
 		>
 			{FRAMES.map((frame, k) => (

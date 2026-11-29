@@ -66,3 +66,35 @@ test("a reconnect during an earlier snapshot gets its own fresh read; disable fe
   late.calls[0]!.result.resolve({ ...DEFAULT_SETTINGS, revision: 1, chemicalStructures: true }); const dispose = await pending;
   assert.equal(late.renderers.size, 0); assert.equal(late.schema, undefined); dispose();
 });
+
+test("locale changes relabel the accepted settings without rewriting settings or replacing active renderers", async () => {
+  const savedDocument = Object.getOwnPropertyDescriptor(globalThis, "document");
+  const savedWindow = Object.getOwnPropertyDescriptor(globalThis, "window");
+  const document = { documentElement: { lang: "en" } }, window = new EventTarget();
+  Object.defineProperty(globalThis, "document", { configurable: true, value: document });
+  Object.defineProperty(globalThis, "window", { configurable: true, value: window });
+  const host = fixture();
+  let dispose: (() => void) | undefined;
+  try {
+    const activation = host.activate(); await flush();
+    host.calls[0]!.result.resolve({ ...DEFAULT_SETTINGS, chemicalStructures: true }); dispose = await activation;
+    const renderer = host.renderers.get("smiles");
+    document.documentElement.lang = "fr";
+    window.dispatchEvent(new Event("lh:locale-changed"));
+    assert.deepEqual(host.schema!.rows.map(row => row.label), ["Structures chimiques", "Notation musicale", "Schémas techniques"]);
+    assert.deepEqual(host.schema!.rows.map(row => row.value), [true, false, false]);
+    assert.equal(host.renderers.get("smiles"), renderer);
+    assert.equal(host.calls.length, 1, "Locale changes must not cause reads, model requests, or setting writes.");
+    document.documentElement.lang = "en";
+    window.dispatchEvent(new Event("lh:locale-changed"));
+    assert.equal(host.schema!.rows[0]!.label, "Chemical structures");
+    dispose();
+    document.documentElement.lang = "fr";
+    window.dispatchEvent(new Event("lh:locale-changed"));
+    assert.equal(host.schema, undefined);
+  } finally {
+    dispose?.();
+    if (savedDocument) Object.defineProperty(globalThis, "document", savedDocument); else Reflect.deleteProperty(globalThis, "document");
+    if (savedWindow) Object.defineProperty(globalThis, "window", savedWindow); else Reflect.deleteProperty(globalThis, "window");
+  }
+});

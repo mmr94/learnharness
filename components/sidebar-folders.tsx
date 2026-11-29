@@ -1,4 +1,6 @@
 "use client";
+import { useTranslate } from "@/components/i18n";
+
 
 import { useCallback, useEffect, useState, type DragEvent, type MouseEvent as ReactMouseEvent } from "react";
 import { ChevronRightIcon, FolderIcon, FolderOpenIcon } from "lucide-react";
@@ -111,6 +113,7 @@ export function SidebarFolderRow({ folder, depth, open, dropActive, renaming, on
 	onRename: (name: string) => Promise<unknown>;
 	onRenameDone: () => void;
 }) {
+	const tr = useTranslate();
 	const Icon = open ? FolderOpenIcon : FolderIcon;
 	return (
 		<SourceDragRow kind="folder" id={folder.id} name={folder.name} enabled={draggable && !renaming}
@@ -125,7 +128,7 @@ export function SidebarFolderRow({ folder, depth, open, dropActive, renaming, on
 				</div>
 			) : (
 				<button type="button" data-testid={`sidebar-folder-${folder.id}`} aria-expanded={open}
-					aria-label={`${open ? "Collapse" : "Expand"} folder ${folder.name}`}
+					aria-label={tr(open ? "Collapse folder {name}" : "Expand folder {name}", { name: folder.name })}
 					onClick={onToggle} onContextMenu={onContextMenu}
 					className={cn("flex w-full items-center gap-1 pr-3 text-left hover:bg-accent", compact ? SIDEBAR_COMPACT_ROW : "py-1.5")}
 					style={{ paddingLeft: sidebarFolderBox(depth).paddingLeft }}>

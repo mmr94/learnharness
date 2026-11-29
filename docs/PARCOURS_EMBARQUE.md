@@ -1,0 +1,95 @@
+# Électronique et informatique embarquée — du circuit électrique au firmware
+
+Programme préparé le 29 novembre 2026 pour les sessions natives Teach et Practice de LearnHarness. Ce document ne représente pas une évaluation déjà passée ni un cours généré par un modèle connecté. Le niveau de départ reste à mesurer dans l’application.
+
+## Démarrer avec les fonctions natives
+
+1. Sur la version hébergée, se connecter à son compte personnel, puis configurer sa propre connexion IA autorisée et les emplacements de modèles requis. Aucun abonnement du propriétaire ni secret d’un autre compte n’est partagé. Ne pas ajouter de clé API pour contourner un problème d’abonnement.
+2. Créer un dossier de sessions portant le titre de ce parcours.
+3. Ouvrir une session **Apprendre / Teach** et utiliser le message ci-dessous. Le tuteur commence par évaluer les prérequis, puis construit le plan de la première leçon.
+4. Consacrer une session à un objectif précis. Un module peut demander plusieurs leçons ; les douze modules ne doivent pas devenir une unique leçon surchargée.
+5. Ouvrir des sessions **Entraînement / Practice** pour résoudre des problèmes sans voir la méthode à appliquer d’avance. Réutiliser les sources ou notions pertinentes du graphe.
+
+Les libellés peuvent être français ou anglais selon la langue choisie pour l’interface. Ce choix ne traduit pas les anciens messages. Demander explicitement au tuteur d’enseigner en français si nécessaire.
+
+La séparation par compte a été validée comme architecture du déploiement et est en cours de vérification : chaque utilisateur doit retrouver uniquement ses cours, graphe, cartes, échéances de révision, réglages et connexions IA. Ce document ne constitue pas la preuve que les tests d’accès croisés ont terminé ; suivre l’état dans [MULTIUSER_DESIGN.md](MULTIUSER_DESIGN.md) et [LOCAL_SETUP.md](LOCAL_SETUP.md).
+
+### Message de départ prêt à envoyer
+
+```text
+Je souhaite suivre un parcours intitulé « Électronique et informatique embarquée — du circuit électrique au firmware ».
+
+Mon objectif final est de concevoir, programmer, tester et expliquer un petit système embarqué autour d’un ESP32, puis de préparer son schéma et son PCB. Je souhaite comprendre les causes et les compromis, pas seulement recopier du code.
+
+Enseigne-moi en français, en conservant les noms exacts des composants, API, registres, commandes et extraits de code. Commence par évaluer mon niveau réel en mathématiques utiles, électricité et programmation. Ne suppose aucune maîtrise parce que je connais un mot. Demande mon raisonnement et adapte la première leçon à mes réponses.
+
+Le programme global comprend :
+1. Électricité fondamentale
+2. Composants électroniques
+3. Microcontrôleurs et C/C++
+4. GPIO, interruptions et timers
+5. FreeRTOS et systèmes temps réel
+6. PWM, ADC, DAC et DMA
+7. UART, SPI, I²C, CAN
+8. Capteurs, actionneurs et alimentations
+9. ESP-IDF et architecture firmware
+10. Communication IoT
+11. KiCad et conception PCB
+12. Projet embarqué complet
+
+Aujourd’hui, limite-toi à l’évaluation initiale puis au premier objectif raisonnable d’électricité fondamentale. Construis son plan de prérequis avec les outils natifs. Pose des questions progressives, demande une prédiction avant une explication et reprends les erreurs de raisonnement avant de bâtir dessus.
+
+Sépare les explications, les exercices de calcul, le code testé sur ordinateur, les simulations et les mesures sur une carte réelle. N’annonce jamais une compilation, une simulation ou une mesure qui n’a pas été exécutée. Si un outil ou un composant n’est pas disponible, propose d’abord un exercice conceptuel adapté.
+
+À la fin de la leçon, propose un exercice de transfert et les prérequis à reprendre dans la session suivante. Ne considère pas la présence d’une notion dans le graphe comme une preuve de ma maîtrise.
+```
+
+## Programme et preuves attendues
+
+Les activités sont des propositions pour le tuteur et l’apprenant, à adapter après l’évaluation. Elles ne sont pas préchargées dans un moteur d’exercices. Aucun matériel ni service supplémentaire n’est nécessaire pour commencer le premier module.
+
+| Module | Objectif de compréhension | Activité progressive | Preuve à rechercher |
+| --- | --- | --- | --- |
+| 1. Électricité fondamentale | Relier charge, courant, tension, résistance, puissance et énergie ; lire un circuit simple. | Prédire puis calculer les courants et tensions d’un montage résistif ; expliquer série/parallèle et l’effet d’un changement. | Raisonnement avec unités, ordre de grandeur cohérent et vérification par une méthode indépendante. |
+| 2. Composants électroniques | Comprendre le rôle et les limites des résistances, condensateurs, diodes, transistors et régulateurs. | Choisir une résistance de LED, expliquer une charge RC et le rôle d’une résistance de rappel ; lire une fiche technique guidée. | Choix justifié par les valeurs limites et les tolérances, sans confondre modèle idéal et composant réel. |
+| 3. Microcontrôleurs et C/C++ | Relier CPU, mémoire et périphériques au programme ; manipuler types, bits, pointeurs et durée de vie. | Écrire de petites fonctions testables : masque de bits, conversion, tampon circulaire ou machine à états. | Tests réellement exécutés sur les cas normaux et limites, puis explication de la mémoire et des erreurs possibles. |
+| 4. GPIO, interruptions et timers | Distinguer scrutation, interruption et temporisation ; éviter les attentes bloquantes inutiles. | Prédire un chronogramme, traiter un bouton avec rebonds et générer une action périodique. | Chronogramme et comportement observé concordants ; explication des contraintes d’une routine d’interruption. |
+| 5. FreeRTOS et temps réel | Comprendre tâches, ordonnancement, files, synchronisation et échéances. | Décomposer acquisition et traitement ; provoquer puis corriger une course ou une inversion de priorité sur un exemple adapté. | Reproduction du défaut, correction expliquée et test sous charge ; distinction entre temps réel et simple rapidité. |
+| 6. PWM, ADC, DAC et DMA | Relier fréquence, rapport cyclique, résolution, échantillonnage et transfert de données. | Dimensionner un PWM et convertir une valeur ADC ; étudier ensuite une acquisition tamponnée. | Calculs et limites justifiés. Vérifier sur la cible choisie quels périphériques existent réellement ; tous les ESP32 n’ont pas les mêmes capacités. |
+| 7. UART, SPI, I²C, CAN | Comparer topologie, trames, horloge, adressage et contraintes électriques. | Décoder une trame, lire un capteur puis diagnostiquer une absence de réponse ou une mauvaise configuration. | Explication à partir du protocole et d’une observation reproductible ; distinguer contrôleur logique et transceiver physique. |
+| 8. Capteurs, actionneurs et alimentations | Dimensionner interfaces, courant, découplage, protections et budget énergétique. | Concevoir une chaîne capteur → acquisition → décision → actionneur en basse tension. | Budget de puissance, choix des composants, erreurs de câblage recherchées et limites de mesure documentées. |
+| 9. ESP-IDF et architecture firmware | Organiser composants, configuration, erreurs, journaux et tests. | Reprendre le projet fil rouge en composants séparés ; ajouter une interface testable et une stratégie de traitement des erreurs. | Build reproductible, dépendances explicites, tests pertinents et explication du chemin d’exécution au démarrage. |
+| 10. Communication IoT | Comprendre connexion, messages, identité, reprise réseau et mise à jour. | Publier une mesure sur un service de test autorisé ; simuler coupure, reconnexion et données invalides. | Comportement dégradé explicite, reprise contrôlée et absence de secrets dans le code ou les journaux. |
+| 11. KiCad et conception PCB | Passer des exigences au schéma puis au placement/routage et aux fichiers de fabrication. | Représenter le circuit du projet, associer les empreintes, vérifier les règles puis préparer une revue. | Rapports ERC/DRC examinés, connectique et polarités contrôlées, décisions de placement justifiées ; pas seulement une image de carte. |
+| 12. Projet embarqué complet | Intégrer circuit, firmware, tests et documentation dans un système explicable. | Finaliser le projet fil rouge avec scénarios nominaux et de panne, puis présenter ses compromis. | Démonstration reproductible, résultats datés, limites connues, mesures réelles si matériel disponible et capacité à corriger une variante. |
+
+## Projet fil rouge proposé
+
+Une **station de mesure basse tension** avec un capteur, une indication locale et une communication IoT permet de relier les modules. Le choix exact du capteur, de la carte ESP32, de l’alimentation et du protocole doit être décidé avec l’utilisateur avant d’acheter du matériel ou de générer un PCB.
+
+Au départ, le tuteur peut utiliser des valeurs synthétiques et de petits programmes C/C++. Une simulation vient ensuite, quand le plugin de laboratoire et ses outils sont disponibles. La carte physique et le PCB servent à vérifier des contraintes que les tests logiciels ne couvrent pas.
+
+## Réutiliser les extensions présentes
+
+- **Coding Questions** : utile pour les petits exercices de programmation. L’activer explicitement dans les extensions intégrées, puis vérifier que le compilateur requis est disponible sur la machine qui exécute le serveur. Un serveur distant n’utilise pas automatiquement les outils installés sur le Mac.
+- **Drawing Pad** : peut accompagner une explication de circuit ou de chronogramme ; un dessin n’est pas une simulation électrique.
+- **Flashcards** : à évaluer pour les révisions de faits et de relations. Les utiliser en complément d’exercices de transfert et de diagnostic.
+- **Rich Code Blocks** : améliore la présentation des extraits, sans remplacer leur compilation ou leurs tests.
+
+Ces extensions sont découvertes désactivées par défaut. Leur présence dans les sources ne signifie pas qu’elles sont actives dans le profil personnel.
+
+## Suivi sans fausse précision
+
+Après une séance, conserver dans la conversation l’objectif, la réponse initiale, le raisonnement, l’aide reçue et le résultat observé. Lors d’une reprise, demander au tuteur un problème différent avant de conclure à la rétention.
+
+Ce suivi et les futures recommandations de révision sont propres au compte de l’apprenant. Les résultats d’un autre utilisateur ne doivent pas changer sa progression, ses échéances FSRS ou sa sélection de modèles.
+
+Pour l’instant, le dossier de sessions, le parcours natif, les conversations et le graphe assurent l’organisation et la mémoire. Un tableau transversal de compétences et d’erreurs est décrit comme extension future dans [ROADMAP_PERSONNALISATION.md](ROADMAP_PERSONNALISATION.md#6-compétences-et-révisions). Aucun score de maîtrise n’est créé artificiellement par ce document.
+
+La même roadmap propose des fiches pratiques liées aux chapitres ou checkpoints, puis des séances de révision de 3 / 5 / 10 minutes. Cette amélioration est au stade de la discussion : la génération automatique des fiches et le budget de séance ne sont pas des fonctions actuellement installées. Les cartes de rappel et leur planification doivent réutiliser Flashcards.
+
+À terme, le lien attendu est : chapitre → checkpoint avec preuves → fiche → cartes dues → courte séance → retour sur les erreurs → exercice de transfert. Les rappels mobiles seraient facultatifs, sur les créneaux choisis, et ouvriraient la séance après authentification. Ils ne sont pas encore activés ; la version web actuelle ne promet pas de révision hors connexion.
+
+## Validation encore nécessaire
+
+Une fois la connexion IA disponible, vérifier dans une vraie session : question initiale, réponse de l’apprenant, plan proposé, première leçon, exercice, sauvegarde et reprise après redémarrage. Le contenu de ce fichier et les tests avec fournisseurs synthétiques ne prouvent ni la qualité d’un cours généré ni le fonctionnement d’un firmware ou d’un circuit réel.

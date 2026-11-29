@@ -1,0 +1,15 @@
+[Unit]
+Description=Restore only LearnHarness user network isolation
+After=docker.service
+Requires=docker.service
+PartOf=docker.service
+RequiresMountsFor=/var/www/learnharness
+
+[Service]
+Type=oneshot
+Environment=PATH=/usr/sbin:/usr/bin:/sbin:/bin
+ExecStart=/bin/sh /var/www/learnharness/deploy/restore-network-guard.sh
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target

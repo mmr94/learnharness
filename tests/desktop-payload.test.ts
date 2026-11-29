@@ -183,7 +183,7 @@ describe("desktop standalone payload", () => {
 	});
 
 	it("still refuses leaked developer data or keys", () => {
-		for (const leaked of ["data/chat.json", "auth.json", ".env", ".env.local"]) {
+		for (const leaked of ["data/chat.json", "auth.json", "auth.json.tmp-fixture", "auth.json-backup", ".env", ".env.local", ".env.deployment-access", "users.json", "users.json-backup", "sessions.json", "handoffs.json.tmp", "gateway/private/users.json", "gateway/state/sessions.json"]) {
 			withPayload(({ write, run }) => {
 				write(path.join(STANDALONE, leaked));
 				const result = run();

@@ -1,4 +1,6 @@
 "use client";
+import { UiText, useTranslate } from "@/components/i18n";
+
 
 import { useId, useLayoutEffect, useRef, useState } from "react";
 import { HostDialog } from "@/components/host-dialog";
@@ -20,6 +22,7 @@ export function PromptSegmentDialog({ name, source, override, mode, returnFocusF
 	onDelete: () => Promise<PromptDeleteOutcome>;
 	onClose: () => void;
 }) {
+	const tr = useTranslate();
 	const editing = mode === "edit";
 	const [savedText, setSavedText] = useState(override);
 	const [text, setText] = useState(editing ? override ?? source : source);
@@ -104,10 +107,10 @@ export function PromptSegmentDialog({ name, source, override, mode, returnFocusF
 		frame={<div aria-busy={busy !== null} data-testid="prompt-segment-dialog" className="settings-dialog-pop mx-4 flex h-[720px] max-h-[90dvh] w-full max-w-4xl flex-col overflow-hidden rounded-md border border-border bg-card font-ui shadow-xl" />}>
 		<header className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-border px-4 py-3">
 			<div className="min-w-0">
-				<h2 id={titleId} className="text-sm font-semibold">{title}</h2>
-				<p id={nameId} className="mt-0.5 font-prose text-(length:--lh-prose-size) text-muted-foreground">{name}</p>
+				<h2 id={titleId} className="text-sm font-semibold"><UiText text={title} /></h2>
+				<p id={nameId} className="mt-0.5 font-prose text-(length:--lh-prose-size) text-muted-foreground"><UiText text={name} /></p>
 			</div>
-			<SettingsSegmentedControl label="Prompt display" disabled={confirmDiscard}
+			<SettingsSegmentedControl label={tr("Prompt display")} disabled={confirmDiscard}
 				options={[{ value: "markdown", label: "Markdown" }, { value: "preview", label: "Preview" }]}
 				value={preview ? "preview" : "markdown"} onChange={next => setPreview(next === "preview")} />
 		</header>
@@ -115,19 +118,19 @@ export function PromptSegmentDialog({ name, source, override, mode, returnFocusF
 			<PromptText text={text} preview={preview} fieldRef={field} onChange={editing ? setText : undefined} busy={busy !== null} />
 		</div>
 		<footer className="flex shrink-0 flex-col gap-2 px-4 py-3">
-			{error && <p role="alert" className="text-xs text-error">{error}</p>}
+			{error && <p role="alert" className="text-xs text-error"><UiText text={error} /></p>}
 			{confirmDiscard ? <div className="flex flex-wrap items-center justify-between gap-2">
-				<p role="status" className="text-xs">Discard unsaved changes?</p>
+				<p role="status" className="text-xs"><UiText text={"Discard unsaved changes?"} /></p>
 				<div className="ml-auto flex gap-2">
-					<Button ref={keepEditing} type="button" variant="outline" size="sm" onClick={resumeEditing}>Keep editing</Button>
-					<Button type="button" variant="destructive" size="sm" onClick={onClose}>Discard changes</Button>
+					<Button ref={keepEditing} type="button" variant="outline" size="sm" onClick={resumeEditing}><UiText text={"Keep editing"} /></Button>
+					<Button type="button" variant="destructive" size="sm" onClick={onClose}><UiText text={"Discard changes"} /></Button>
 				</div>
 			</div> : <div className="flex flex-wrap items-center justify-between gap-2">
-				{editing && savedText !== null && <button type="button" className="rounded-sm border border-destructive/50 bg-destructive/10 px-3 py-1.5 text-xs text-destructive transition-colors hover:bg-destructive/20 disabled:opacity-40" disabled={busy !== null || dirty} onClick={() => void remove()}>{busy === "delete" ? "Deleting…" : "Delete override"}</button>}
+				{editing && savedText !== null && <button type="button" className="rounded-sm border border-destructive/50 bg-destructive/10 px-3 py-1.5 text-xs text-destructive transition-colors hover:bg-destructive/20 disabled:opacity-40" disabled={busy !== null || dirty} onClick={() => void remove()}>{busy === "delete" ? tr("Deleting…") : tr("Delete override")}</button>}
 				<div className="ml-auto flex gap-2">
-					<Button ref={closeButton} type="button" variant="ghost" size="sm" disabled={busy !== null} onClick={requestClose}>Close</Button>
+					<Button ref={closeButton} type="button" variant="ghost" size="sm" disabled={busy !== null} onClick={requestClose}><UiText text={"Close"} /></Button>
 					{editing && <Button type="button" size="sm" disabled={busy !== null || (!dirty && !activationFailed)} onClick={() => void save()}>
-						{busy === "save" ? "Saving…" : activationFailed && !dirty ? "Retry activation" : "Save and activate"}
+						{busy === "save" ? tr("Saving…") : activationFailed && !dirty ? tr("Retry activation") : tr("Save and activate")}
 					</Button>}
 				</div>
 			</div>}

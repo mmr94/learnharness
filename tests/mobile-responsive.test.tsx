@@ -1,0 +1,60 @@
+import React, { act } from "react";
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { createRoot } from "react-dom/client";
+import { parseHTML } from "linkedom";
+import { SidebarProvider, useSidebar } from "../components/sidebar.tsx";
+
+/** Exercise preference/state transitions, not CSS strings. No providers or
+ * learning records are touched; real Chromium layout is verified separately. */
+test("mobile navigation is transient and preserves the desktop sidebar preference", async () => {
+	const dom = parseHTML("<html><body><div id='root'></div></body></html>");
+	const storage = new Map<string, string>();
+	let narrow = true;
+	const listeners = new Set<() => void>();
+	const media = {
+		get matches() { return narrow; },
+		addEventListener(_type: string, listener: () => void) { listeners.add(listener); },
+		removeEventListener(_type: string, listener: () => void) { listeners.delete(listener); },
+	};
+	Object.assign(dom.window, {
+		matchMedia: () => media,
+		localStorage: { getItem: (key: string) => storage.get(key) ?? null, setItem: (key: string, value: string) => storage.set(key, value) },
+	});
+	const globals = { React, window: dom.window, document: dom.document, HTMLElement: dom.window.HTMLElement, IS_REACT_ACT_ENVIRONMENT: true };
+	const saved = new Map(Object.keys(globals).map(key => [key, Object.getOwnPropertyDescriptor(globalThis, key)]));
+	Object.assign(globalThis, globals);
+	let navigation!: ReturnType<typeof useSidebar>;
+	function Probe() {
+		navigation = useSidebar();
+		return <output>{`${navigation.mobile}:${navigation.open}`}</output>;
+	}
+	const root = createRoot(dom.document.querySelector("#root")!);
+	try {
+		await act(async () => root.render(<SidebarProvider><Probe /></SidebarProvider>));
+		assert.equal(navigation.mobile, true);
+		assert.equal(navigation.open, false, "a phone starts with its reading area unobstructed");
+		await act(async () => navigation.toggle());
+		assert.equal(navigation.open, true);
+		assert.equal(storage.has("lh:sidebar-open"), false, "mobile toggles never rewrite desktop preference");
+		await act(async () => navigation.close());
+		assert.equal(navigation.open, false);
+		await act(async () => { narrow = false; for (const notify of listeners) notify(); });
+		assert.equal(navigation.mobile, false);
+		assert.equal(navigation.open, true, "desktop restores its default open preference");
+		await act(async () => navigation.toggle());
+		assert.equal(navigation.open, false);
+		assert.equal(storage.get("lh:sidebar-open"), "0");
+		await act(async () => { narrow = true; for (const notify of listeners) notify(); });
+		await act(async () => navigation.toggle());
+		assert.equal(navigation.open, true);
+		await act(async () => { narrow = false; for (const notify of listeners) notify(); });
+		assert.equal(navigation.open, false, "mobile open state does not reopen an intentionally closed desktop sidebar");
+	} finally {
+		await act(async () => root.unmount());
+		for (const [key, descriptor] of saved) {
+			if (descriptor) Object.defineProperty(globalThis, key, descriptor); else Reflect.deleteProperty(globalThis, key);
+		}
+	}
+	assert.equal(listeners.size, 0, "responsive listeners leave with the provider");
+});

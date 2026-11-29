@@ -5,6 +5,53 @@
 
 @custom-variant dark (&:is(.dark *));
 
+/* Personal fork: one responsive web surface shared with Electron. */
+:root { --lh-safe-bottom: env(safe-area-inset-bottom, 0px); }
+@media (max-width: 927px) {
+	.lh-app-shell { width: 100%; overflow: clip; }
+	.lh-app-shell, .lh-home-surface, [data-session-surface] { height: var(--lh-mobile-height, 100dvh); }
+	.lh-app-shell > :last-child { min-width: 0; }
+	.lh-mobile-navigation [data-lh-sidebar], .lh-mobile-navigation [data-lh-sidebar] > div { width: 100%; }
+	.lh-mobile-navigation { padding-top: env(safe-area-inset-top, 0px); padding-bottom: var(--lh-safe-bottom); }
+	.lh-mobile-navigation button { min-height: 44px; }
+	.lh-wco-floating { max-width: calc(100% - 4rem); }
+	.lh-wco-floating > .relative { max-width: 100%; flex-wrap: wrap; justify-content: flex-end; }
+	.lh-wco-floating button { min-height: 44px; padding-inline: 8px; font-size: 11px; }
+	.lh-home-composer { padding-bottom: max(1rem, var(--lh-safe-bottom)); }
+	.settings-dialog-pop { width: calc(100vw - 16px); max-width: calc(100vw - 16px); height: calc(100dvh - 24px); max-height: calc(100dvh - 24px); }
+	.lh-settings-body { flex-direction: column; }
+	[data-testid="settings-nav"] { width: 100%; flex-direction: row; overflow-x: auto; overflow-y: hidden; border-right: 0; border-bottom: 1px solid var(--border); gap: 4px; padding: 8px; }
+	[data-testid="settings-nav"] button { width: auto; min-height: 44px; white-space: nowrap; padding: 8px 12px; }
+	[data-testid="settings-nav"] hr { display: none; }
+	[data-testid="settings-close"] { min-width: 44px; min-height: 44px; }
+	[data-testid="settings-content"] > div > section { padding: 16px; }
+	[data-testid="settings-content"] input:not([type="range"]):not([type="color"]), [data-testid="settings-content"] select { min-height: 44px; }
+	.lh-settings-row { flex-wrap: wrap; gap: 8px 12px; }
+	.lh-settings-row > span { flex: 1 1 180px; }
+	.lh-settings-row input { max-width: 100%; }
+	input:not([type="range"]):not([type="checkbox"]):not([type="color"]), textarea, select, [contenteditable="true"] { font-size: max(16px, 1em); }
+	[data-session-surface] > div > header { gap: 8px; }
+	[data-session-surface] > div > header h1 { font-size: 1.25rem; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+	[data-session-surface] > div > header > button { max-width: 35%; }
+	[data-session-surface] [data-plugin-chrome-title] { font-size: 1.25rem; }
+	[data-testid="plan-chip"], [data-session-surface] > div > header button { min-height: 44px; }
+	[data-testid="question-dock"], [data-testid="practice-dock"] { padding-bottom: var(--lh-safe-bottom); }
+	[data-testid="question-dock"] button[role="radio"], [data-testid="question-dock"] button[role="checkbox"],
+	[data-testid="question-dock"] button[type="submit"], [data-testid="practice-send"], [data-testid="home-mode-switch"] button,
+	[data-testid="practice-props-chip"], [data-testid="practice-props-clear"] { min-height: 44px; }
+	[data-testid="stats-bar"] { flex-wrap: wrap; gap: 8px; }
+	[data-testid="stats-bar"] > * { max-width: 100%; }
+	[data-testid="side-thread-popover"] { left: 8px !important; top: max(8px, env(safe-area-inset-top)) !important; width: calc(100vw - 16px) !important; max-height: calc(var(--lh-mobile-height, 100dvh) - 16px - var(--lh-safe-bottom)) !important; background: var(--background); }
+	/* The companion keeps its native session ownership/drafts. On a phone it
+	   covers the reading pane instead of taking its desktop side-column width. */
+	[data-testid="side-thread-panel"] { position: absolute; inset: 0; z-index: 60; width: 100%; max-width: 100%; border-left: 0; }
+	[data-side-dock-toggle] { display: none; }
+	[data-testid="side-thread-popover"] [data-side-resize] { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+	.sidebar-motion, .settings-dialog-pop { transition: none !important; animation: none !important; }
+}
+
 /*
  * THE SKIN — wave 5. Design tokens, the single place to restyle the app.
  *
@@ -28,6 +75,12 @@
 *:focus,
 *:focus-visible {
 	outline: none;
+}
+
+/* Keyboard focus must remain visible in both the page and portal dialogs. */
+:where(button, a, input, textarea, select, [contenteditable="true"]):focus-visible {
+	outline: 2px solid var(--foreground);
+	outline-offset: 3px;
 }
 
 /* Palette (owner's hexes): main #141414, raised #1C1C1C, edges #434343.
@@ -182,6 +235,7 @@
 }
 
 body {
+	overscroll-behavior: none;
 	background: var(--color-background);
 	color: var(--color-foreground);
 	font-family: var(--font-ui);

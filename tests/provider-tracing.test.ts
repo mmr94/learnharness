@@ -34,10 +34,13 @@ describe("standalone JavaScript tracing exclusions and native workaround policy"
 		const root = process.cwd();
 		const ignore = makeIgnoreFn(root, patterns);
 		assert.equal(ignore(`${root}/data/private.json`), true);
+		for (const secret of ["auth.json.tmp", "users.json", "sessions.json", "handoffs.json", "gateway/private/users.json", "gateway/state/sessions.json"]) {
+			assert.equal(ignore(`${root}/${secret}`), true, secret);
+		}
 		assert.equal(ignore(`${root}/node_modules/gcp-metadata/build/src/index.js`), false);
 	});
 	it("preserves all secret exclusions exactly", () => {
-		assert.deepEqual(patterns, ["**/data/**/*", "auth.json", "chatgpt-credentials.json*", "github-copilot-credentials.json*", "xai-credentials.json*", ".env*"]);
+		assert.deepEqual(patterns, ["**/data/**/*", "auth.json*", "chatgpt-credentials.json*", "github-copilot-credentials.json*", "xai-credentials.json*", ".env*", "users.json*", "./sessions.json*", "./handoffs.json*", "./gateway/private/**/*", "./gateway/state/**/*"]);
 	});
 	it("retains exactly the narrow native-Turbopack closure workaround and existing runtime includes", () => {
 		assert.deepEqual(nextConfig.outputFileTracingIncludes!["*"], [

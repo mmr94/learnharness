@@ -1,4 +1,6 @@
 "use client";
+import { UiText, useTranslate } from "@/components/i18n";
+
 /**
  * THE THEME PICKER (theme wave, 2026-11-04): a grid of theme cards — the
  * presets, then the imported customs, then the dashed "Import JSON" card —
@@ -41,8 +43,7 @@ function Preview({ theme }: { theme: Theme }) {
 			className="flex h-11 items-center justify-between rounded-md border px-3"
 			style={{ background: c.background, borderColor: c.border }}
 		>
-			<span className="font-prose text-xl font-semibold" style={{ color: c.text }}>
-				Aa <i className="font-normal" style={{ color: c.accent }}>ai</i>
+			<span className="font-prose text-xl font-semibold" style={{ color: c.text }}><UiText text={"Aa "} /><i className="font-normal" style={{ color: c.accent }}><UiText text={"ai"} /></i>
 			</span>
 			<span className="flex gap-1.5">
 				<Dot color={c.surface} edge={c.border} />
@@ -85,6 +86,7 @@ export function ThemeCards({
 	/** After a successful import (the catalog must be re-read). */
 	onImported: (theme: Theme) => void;
 }) {
+	const tr = useTranslate();
 	const fileRef = useRef<HTMLInputElement>(null);
 	const [importError, setImportError] = useState<string | null>(null);
 	const [busy, setBusy] = useState(false);
@@ -127,10 +129,9 @@ export function ThemeCards({
 		<div data-testid="row-theme" className="flex flex-col gap-3 py-1">
 			<div className="flex items-end justify-between gap-4">
 				<span className="min-w-0">
-					<span className="block font-prose text-(length:--lh-prose-size)">Theme</span>
+					<span className="block font-prose text-(length:--lh-prose-size)"><UiText text={"Theme"} /></span>
 					<span data-testid="theme-hint" className="block text-xs text-muted-foreground/70">
-						{active.name} · {active.mode} · sets every color below
-					</span>
+						{active.name} · <UiText text={active.mode} /><UiText text={" · sets every color below"} /></span>
 				</span>
 				<button
 					type="button"
@@ -138,9 +139,7 @@ export function ThemeCards({
 					onClick={() => downloadJson(`${active.id}.json`, exportThemeFile(active, appearance))}
 					className="flex h-7 shrink-0 items-center gap-2 rounded-sm border border-border bg-background px-2 font-ui text-xs text-foreground transition-colors hover:border-muted-foreground/50"
 				>
-					<DownloadIcon className="size-3.5" />
-					Export JSON
-				</button>
+					<DownloadIcon className="size-3.5" /><UiText text={"Export JSON"} /></button>
 			</div>
 			<div className="grid grid-cols-3 gap-3">
 				{themes.map((theme) => {
@@ -164,14 +163,14 @@ export function ThemeCards({
 										<span className="truncate">{theme.name}</span>
 									</span>
 									<span className="shrink-0 rounded-sm border border-border px-1.5 font-ui text-xs uppercase tracking-wider text-muted-foreground">
-										{theme.builtin ? theme.mode : "custom"}
+										{theme.builtin ? theme.mode : tr("custom")}
 									</span>
 								</span>
 							</button>
 							{!theme.builtin && (
 								<button
 									type="button"
-									aria-label={`Remove ${theme.name}`}
+									aria-label={tr("Remove {value0}", { value0: theme.name })}
 									data-testid={`theme-remove-${theme.id}`}
 									onClick={() => void remove(theme)}
 									className="absolute right-3 bottom-3 flex size-5 items-center justify-center rounded-sm text-muted-foreground transition-colors hover:text-error"
@@ -190,11 +189,11 @@ export function ThemeCards({
 					className="flex min-h-27 flex-col items-center justify-center gap-1.5 rounded-lg border border-dashed border-muted-foreground/50 p-3 text-center font-ui text-xs text-muted-foreground transition-colors hover:text-foreground"
 				>
 					<UploadIcon className="size-4" />
-					<span>Import JSON</span>
+					<span><UiText text={"Import JSON"} /></span>
 					{importError ? (
 						<span data-testid="theme-import-error" className="text-error">{importError}</span>
 					) : (
-						<span className="text-muted-foreground/70">name · mode · colors</span>
+						<span className="text-muted-foreground/70"><UiText text={"name · mode · colors"} /></span>
 					)}
 				</button>
 				<input

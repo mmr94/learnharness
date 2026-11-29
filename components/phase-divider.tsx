@@ -1,3 +1,5 @@
+"use client";
+import { UiText, useTranslate } from "@/components/i18n";
 import type { Phase3 } from "@/src/core";
 
 /**
@@ -46,7 +48,7 @@ export function PhaseChip({ phase }: { phase: Phase3 }) {
 			aria-hidden="true"
 			className="pointer-events-none flex shrink-0 select-none items-center text-xs font-medium uppercase tracking-wide text-muted-foreground"
 		>
-			{CHIP_LABEL[phase]}
+			<UiText text={CHIP_LABEL[phase]} />
 		</span>
 	);
 }
@@ -60,16 +62,17 @@ export function PhaseChip({ phase }: { phase: Phase3 }) {
  * after the start).
  */
 export function PhaseDivider({ phase, nodeCount }: { phase: Phase3; nodeCount?: number }) {
+	const tr = useTranslate();
 	if (phase === "probe") return null;
 	const label =
 		phase === "plan" && nodeCount
-			? `Plan · ${nodeCount} node${nodeCount === 1 ? "" : "s"}`
+			? tr(nodeCount === 1 ? "Plan · {count} node" : "Plan · {count} nodes", { count: nodeCount })
 			: CHIP_LABEL[phase];
 	return (
 		<div className="my-4 flex w-full items-center gap-3" data-testid={`phase-divider-${phase}`}>
 			<span className="h-0 flex-1 border-t-2 border-dotted border-border/50" aria-hidden />
 			<span className="rounded-full border border-border/80 px-2.5 py-0.5 text-xs font-medium uppercase tracking-wide text-muted-foreground">
-				{label}
+				<UiText text={label} />
 			</span>
 			<span className="h-0 flex-1 border-t-2 border-dotted border-border/50" aria-hidden />
 		</div>

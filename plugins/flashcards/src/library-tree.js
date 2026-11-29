@@ -1,8 +1,9 @@
+import { msg, resolve, translate, bindText, bindAttribute, onLocaleChange, locale } from './i18n.js';
 // Plugin-owned data/actions inside the shared native tree. No host implementation imports.
 const el = (tag, className, text) => {
   const node = document.createElement(tag);
   if (className) node.className = className;
-  if (text !== undefined) node.textContent = text;
+  if (text !== undefined) bindText(node, text);
   return node;
 };
 function icon(kind) {
@@ -43,14 +44,14 @@ export function mountLibraryTree({ ctx, container, signal, button, onReview, onP
   const run = action => async () => { try { await action(); } catch (error) { if (live()) onError(error instanceof Error ? error.message : String(error)); } };
   function rowSelection(tokens, label) {
     const count = tokens.filter(key => selected.has(key)).length;
-    return { label: `Select ${label}`, checked: count === tokens.length, indeterminate: count > 0 && count < tokens.length, onChange(value) {
+    return { label: translate(`Select ${label}`), checked: count === tokens.length, indeterminate: count > 0 && count < tokens.length, onChange(value) {
       if (!live()) return;
       for (const token of tokens) { if (value) selected.add(token); else selected.delete(token); }
       render();
     } };
   }
   function disclosure(key, label) {
-    return { label: `Toggle ${label}`, expanded: expanded.has(key) || !!query, onChange(value) {
+    return { label: translate(`Toggle ${label}`), expanded: expanded.has(key) || !!query, onChange(value) {
       if (!live()) return;
       if (value) expanded.add(key); else expanded.delete(key);
       // Explicit folds during search should not instantly reopen themselves.
@@ -70,7 +71,7 @@ export function mountLibraryTree({ ctx, container, signal, button, onReview, onP
     const ids = kind === 'deck' ? state.decks.map(d => d.id) : kind === 'proposition' ? deck.propositionIds.filter(id => state.propositions.some(p => p.id === id && !p.archived)) : p.cues.filter(c => !c.deleted).map(c => c.id);
     const id = kind === 'deck' ? deck.id : kind === 'proposition' ? p.id : cue.id;
     for (const direction of [-1, 1]) items.push({ key: direction === -1 ? 'up' : 'down', label: direction === -1 ? 'Move up' : 'Move down', disabled: !!query || ids.indexOf(id) + direction < 0 || ids.indexOf(id) + direction >= ids.length, onSelect: run(() => onReorder({ kind, id, ...(kind === 'proposition' ? { deckId: deck.id } : kind === 'cue' ? { propositionId: p.id } : {}), direction })) });
-    return items;
+    return items.map(item => ({ ...item, label: translate(item.label) }));
   }
   function content(key) {
     if (factories.has(key)) return factories.get(key);
@@ -89,7 +90,7 @@ export function mountLibraryTree({ ctx, container, signal, button, onReview, onP
       if (record.kind === 'deck') {
         if (!drafts.has(record.deck.id)) drafts.set(record.deck.id, { editing: false, value: '', saving: false, error: '' });
         draft = drafts.get(record.deck.id);
-        input = el('input', 'fc-tree-rename'); input.type = 'text'; input.setAttribute('aria-label', 'Deck name');
+        input = el('input', 'fc-tree-rename'); input.type = 'text'; bindAttribute(input, 'aria-label', 'Deck name');
         error = el('span', 'fc-tree-rename-error'); error.setAttribute('role', 'alert');
         const commit = async () => {
           if (!live() || mountSignal.aborted || !draft.editing || draft.saving) return;
@@ -124,14 +125,14 @@ export function mountLibraryTree({ ctx, container, signal, button, onReview, onP
       }
       function refresh() {
         const title = record.kind === 'deck' ? record.deck.name : record.kind === 'proposition' ? record.p.name : record.kind === 'cue' ? record.cue.question.replace(/\s+/g, ' ').trim() || 'Cue' : 'Archive';
-        label.textContent = title;
-        label.title = record.kind === 'proposition' ? record.p.statement || title : record.kind === 'deck' ? 'Rename deck' : title;
-        metadata.textContent = record.kind === 'proposition' ? `${record.p.cues.filter(c => !c.deleted).length} cues` : '';
+        if (record.kind === 'archive') bindText(label, msg(title)); else label.textContent = title;
+        label.title = record.kind === 'proposition' ? record.p.statement || title : record.kind === 'deck' ? translate('Rename deck') : title;
+        metadata.textContent = record.kind === 'proposition' ? translate(`${record.p.cues.filter(c => !c.deleted).length} cues`) : '';
         if (draft) {
           label.hidden = draft.editing;
           if (draft.editing) { if (input.parentElement !== labelSlot) labelSlot.prepend(input); if (input.value !== draft.value) input.value = draft.value; }
           else input.remove();
-          input.disabled = draft.saving; error.textContent = draft.error;
+          input.disabled = draft.saving; bindText(error, msg(draft.error));
         }
       }
       mounted.set(key, refresh); slot.append(root); refresh();
@@ -143,11 +144,12 @@ export function mountLibraryTree({ ctx, container, signal, button, onReview, onP
     if (records.has(key)) Object.assign(records.get(key), data); else records.set(key, data);
     return content(key);
   }
-  let tree = ctx.ui.mountTree(inner, { label: 'Flashcards library', header: 'Name', rows: [], columns: [
-    { key: 'propositions', header: 'Propositions', width: '6.5rem', align: 'right' },
-    { key: 'due', header: 'Due', width: '3rem', align: 'right' },
-    { key: 'new', header: 'New today', width: '6rem', align: 'right' },
-  ] }, { signal });
+  const headers = () => ({ label: translate('Flashcards library'), header: translate('Name'), columns: [
+    { key: 'propositions', header: translate('Propositions'), width: '6.5rem', align: 'right' },
+    { key: 'due', header: translate('Due'), width: '3rem', align: 'right' },
+    { key: 'new', header: translate('New today'), width: '6rem', align: 'right' },
+  ] });
+  let tree = ctx.ui.mountTree(inner, { ...headers(), rows: [] }, { signal });
   function render() {
     if (!live() || !state) return;
     const liveProps = state.propositions.filter(p => !p.archived), byId = new Map(liveProps.map(p => [p.id, p]));
@@ -181,13 +183,14 @@ export function mountLibraryTree({ ctx, container, signal, button, onReview, onP
       const r = row('archive', { kind: 'archive', archive: true }, 'Archive', null, archived.map(p => proposition(p, null, true)));
       r.cells = { propositions: String(archived.length) }; rows.push(r);
     }
-    tree.update({ rows });
+    tree.update({ ...headers(), rows });
     for (const [key, refresh] of mounted) if (seen.has(key)) refresh();
-    empty.textContent = rows.length ? '' : query ? 'No matching flashcards.' : 'No flashcards yet. Pick knowledge or upload a file above to generate your first cues.';
+    bindText(empty, msg(rows.length ? '' : query ? 'No matching flashcards.' : 'No flashcards yet. Pick knowledge or upload a file above to generate your first cues.'));
     empty.hidden = !!rows.length;
     onSelection(selection());
   }
-  const dispose = () => { if (disposed) return; disposed = true; tree.dispose(); viewport.remove(); empty.remove(); selected.clear(); records.clear(); factories.clear(); mounted.clear(); drafts.clear(); };
+  const stopLocale = onLocaleChange(render, signal);
+  const dispose = () => { if (disposed) return; disposed = true; stopLocale(); tree.dispose(); viewport.remove(); empty.remove(); selected.clear(); records.clear(); factories.clear(); mounted.clear(); drafts.clear(); };
   signal.addEventListener('abort', dispose, { once: true });
   return {
     update(next, search = '') { if (!live()) return; const q = search.toLocaleLowerCase().trim(); if (q !== query) searchFolds.clear(); query = q; state = next; render(); },

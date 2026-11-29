@@ -1,0 +1,49 @@
+name: learnharness-user-${LH_USER_ID:?required}
+services:
+  app:
+    image: learnharness-personal:${LH_RELEASE:?required}
+    container_name: learnharness-user-${LH_USER_ID}
+    # systemd starts this container only after its network guard is restored.
+    restart: "no"
+    init: true
+    environment:
+      HOSTNAME: 0.0.0.0
+      PORT: "3000"
+      LH_ALLOWED_HOSTS: ${LH_USER_ID}.learning.mimtech.fr
+      LH_DATA_DIR: /profile/data
+      LH_AUTH_FILE: /profile/auth.json
+      NEXT_TELEMETRY_DISABLED: "1"
+    ports:
+      - "127.0.0.1:${LH_UPSTREAM_PORT:?required}:3000"
+    volumes:
+      - ${LH_USER_PROFILE:?required}:/profile
+    networks:
+      isolated:
+        ipv4_address: ${LH_USER_IP:?required}
+    dns:
+      - 1.1.1.1
+      - 8.8.8.8
+    sysctls:
+      net.ipv6.conf.all.disable_ipv6: "1"
+      net.ipv6.conf.default.disable_ipv6: "1"
+    read_only: true
+    tmpfs:
+      - /tmp:rw,nosuid,size=512m,mode=1777
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 3g
+    cpus: 2
+    pids_limit: 256
+    labels:
+      learnharness.user: ${LH_USER_ID}
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"
+networks:
+  isolated:
+    external: true
+    name: ${LH_USER_NETWORK:?required}

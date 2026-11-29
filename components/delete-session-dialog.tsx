@@ -1,4 +1,7 @@
 "use client";
+import { UiText, useLocale, useTranslate } from "@/components/i18n";
+import { translateUi, type UiLocale } from "@/lib/i18n";
+
 
 import { useEffect, useState, type ReactElement, type ReactNode } from "react";
 import { HostDialog } from "@/components/host-dialog";
@@ -21,7 +24,10 @@ export interface DeleteDialogCopy {
 	heading: string;
 	body: string;
 	traces: { title: string; body: string };
+	/** Retain source counts so a locale switch can update an open dialog. */
+	folderContents?: FolderDeleteContents;
 }
+interface FolderDeleteContents { sessions: number; subfolders: number; notes: number; parentName: string | null }
 
 export const SESSION_DELETE_COPY: DeleteDialogCopy = {
 	label: "Delete session",
@@ -35,12 +41,12 @@ const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : 
 
 /** The folder Delete's wording (owner, 2026-11-18): the session dialog's
  *  shape, plural, saying what goes and where notes move. */
-export function folderDeleteCopy(input: { sessions: number; subfolders: number; notes: number; parentName: string | null }): DeleteDialogCopy {
+export function folderDeleteCopy(input: FolderDeleteContents, locale: UiLocale = "en"): DeleteDialogCopy {
 	const what = [count(input.sessions, "session", "sessions"), ...(input.subfolders ? [count(input.subfolders, "subfolder", "subfolders")] : [])].join(" and ");
 	const notes = input.notes
 		? ` ${count(input.notes, "imported notes file", "imported notes files")} inside ${input.notes === 1 ? "moves" : "move"} to ${input.parentName === null ? "the top level" : `“${input.parentName}”`}.`
 		: "";
-	return {
+	const copy: DeleteDialogCopy = {
 		label: "Delete folder",
 		testid: "delete-folder-dialog",
 		heading: "Delete folder?",
@@ -49,7 +55,17 @@ export function folderDeleteCopy(input: { sessions: number; subfolders: number; 
 			title: "Also remove their graph traces",
 			body: "These sessions’ topics, links, and events leave the graph too. Topics other sessions or imported notes also cover survive; topics only these sessions created are removed entirely.",
 		},
+		folderContents: { ...input },
 	};
+	if (locale === "fr") {
+		const tr = (message: string, values?: Record<string, string | number>) => translateUi(message, locale, values);
+		const contents = [tr(input.sessions === 1 ? "{count} session" : "{count} sessions", { count: input.sessions }),
+			...(input.subfolders ? [tr(input.subfolders === 1 ? "{count} subfolder" : "{count} subfolders", { count: input.subfolders })] : [])].join(tr(" and "));
+		const parent = input.parentName === null ? tr("the top level") : `« ${input.parentName} »`;
+		const notes = input.notes ? tr(input.notes === 1 ? "The imported notes file moves to {parent}." : "The {count} imported notes files move to {parent}.", { count: input.notes, parent }) : "";
+		copy.body = tr("This permanently removes this folder and its {contents}, including session messages, background jobs, and extraction records. Their graph contributions stay unless you check below. {notes} This cannot be undone.", { contents, notes });
+	}
+	return copy;
 }
 
 /**
@@ -158,7 +174,7 @@ export function DeleteSessionBody({
 	onClose,
 	onRun,
 	renderFrame,
-	copy = SESSION_DELETE_COPY,
+	copy: suppliedCopy = SESSION_DELETE_COPY,
 }: {
 	chat: Pick<ChatListItem, "id" | "title">;
 	/** The graph-traces checkbox — unchecked by default (preserve-graph). */
@@ -172,16 +188,19 @@ export function DeleteSessionBody({
 	/** The wording; the folder Delete reuses this exact surface. */
 	copy?: DeleteDialogCopy;
 }) {
+	const tr = useTranslate();
+	const { locale } = useLocale();
+	const copy = suppliedCopy.folderContents ? folderDeleteCopy(suppliedCopy.folderContents, locale) : suppliedCopy;
 	const frame = (
 		<div
 			role="dialog"
 			aria-modal="true"
-			aria-label={copy.label}
+			aria-label={tr(copy.label)}
 			data-testid={copy.testid}
 			onClick={(e) => e.stopPropagation()}
 			className="w-[32rem] max-w-[calc(100vw-2rem)] rounded-xl border bg-card p-5 shadow-xl"
 		>
-			<h2 className="text-sm font-semibold text-destructive">{copy.heading}</h2>
+			<h2 className="text-sm font-semibold text-destructive">{tr(copy.heading)}</h2>
 			{/* The session name below the title in JetBrains Mono (owner,
 			    2026-09-24): no code-block chrome — the font already says
 			    code. Owner, 2026-10-13 polish: normal text-sm size (was
@@ -192,7 +211,7 @@ export function DeleteSessionBody({
 					{chat.title}
 				</code>
 			</div>
-			<p className="mt-2 text-sm text-muted-foreground">{copy.body}</p>
+			<p className="mt-2 text-sm text-muted-foreground">{tr(copy.body)}</p>
 			<label
 				data-testid={TRACES_COPY.testid}
 				className="mt-4 flex cursor-pointer items-start gap-2.5 rounded-lg border border-border/60 px-4 py-3"
@@ -206,8 +225,8 @@ export function DeleteSessionBody({
 					className="mt-0.5 size-4 shrink-0 accent-primary"
 				/>
 				<span className="min-w-0">
-					<span className="block text-sm text-foreground">{copy.traces.title}</span>
-					<span className="mt-1 block text-xs text-muted-foreground">{copy.traces.body}</span>
+					<span className="block text-sm text-foreground">{tr(copy.traces.title)}</span>
+					<span className="mt-1 block text-xs text-muted-foreground">{tr(copy.traces.body)}</span>
 				</span>
 			</label>
 			{failure && (
@@ -216,16 +235,14 @@ export function DeleteSessionBody({
 					data-testid="delete-failure"
 					className="mt-3 rounded-sm border border-border/60 px-3 py-2 text-xs"
 				>
-					<span className="text-foreground">{failure.error}</span>
+					<span className="text-foreground"><UiText text={failure.error} /></span>
 					<button
 						type="button"
 						data-testid="delete-retry"
 						onClick={onRun}
 						disabled={busy}
 						className="ml-3 text-xs text-foreground underline-offset-2 hover:underline disabled:opacity-40"
-					>
-						Try again
-					</button>
+					><UiText text={"Try again"} /></button>
 				</div>
 			)}
 			{/* The node dialog's exact bottom row: quiet Cancel, destructive
@@ -238,9 +255,7 @@ export function DeleteSessionBody({
 					onClick={onClose}
 					disabled={busy}
 					className="rounded-sm px-3 py-1.5 text-xs text-muted-foreground transition-colors hover:text-foreground disabled:opacity-40"
-				>
-					Cancel
-				</button>
+				><UiText text={"Cancel"} /></button>
 				<button
 					type="button"
 					data-testid="delete-confirm"
@@ -248,7 +263,7 @@ export function DeleteSessionBody({
 					disabled={busy}
 					className="rounded-sm border border-destructive/50 bg-destructive/10 px-3 py-1.5 text-xs text-destructive transition-colors hover:bg-destructive/20 disabled:opacity-40"
 				>
-					{busy ? "Deleting…" : "Delete"}
+					{busy ? tr("Deleting…") : tr("Delete")}
 				</button>
 			</div>
 		</div>

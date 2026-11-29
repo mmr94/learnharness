@@ -1,4 +1,6 @@
 "use client";
+import { useTranslate } from "@/components/i18n";
+
 
 import { Children, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { EllipsisIcon, PuzzleIcon } from "lucide-react";
@@ -55,14 +57,15 @@ function ActionButton({ item, context, captureContext, className, iconOnly = fal
 	menuItem?: boolean;
 	onRun?: () => void;
 }) {
+	const tr = useTranslate();
 	const { manager } = usePlugins();
-	return <Hint label={item.action.name} side={context.placement === "graph" ? "right" : "bottom"}>
-		<button type="button" role={menuItem ? "menuitem" : undefined} data-plugin-action={item.key} title={item.action.name} aria-label={item.action.name}
+	return <Hint label={tr(item.action.name)} side={context.placement === "graph" ? "right" : "bottom"}>
+		<button type="button" role={menuItem ? "menuitem" : undefined} data-plugin-action={item.key} title={tr(item.action.name)} aria-label={tr(item.action.name)}
 			disabled={item.busy || pluginActionDisabled(item.action, context)} aria-busy={item.busy || undefined}
 			className={`${className} disabled:pointer-events-none disabled:opacity-40`}
 			onClick={() => { void manager?.runAction(item.pluginId, item.action, () => { const captured = captureContext ? captureContext() : context; if (captured) onRun?.(); return captured; }); }}>
 			<ActionIcon action={item.action} />
-			{!iconOnly && <span className="min-w-0 truncate">{item.action.name}</span>}
+			{!iconOnly && <span className="min-w-0 truncate">{tr(item.action.name)}</span>}
 		</button>
 	</Hint>;
 }
@@ -84,13 +87,14 @@ export function PluginSidebarActions({ children }: { children: ReactNode }) {
 }
 
 export function PluginGraphActions() {
+	const tr = useTranslate();
 	const { snapshot } = usePlugins();
 	const { open } = useSidebar();
 	const actions = placedPluginActions(snapshot.plugins, GRAPH_CONTEXT);
 	if (!actions.length) return null;
 	// Only buttons intercept canvas input. Wheel events over a button still
 	// bubble to this scroll container; transparent gaps target the canvas.
-	return <div data-testid="plugin-graph-actions" aria-label="Plugin graph actions"
+	return <div data-testid="plugin-graph-actions" aria-label={tr("Plugin graph actions")}
 		className={`lh-plugin-scroll lh-no-drag pointer-events-none absolute bottom-0 left-0 z-10 flex w-[3.25rem] flex-col gap-2 overflow-y-auto p-2 ${open ? "top-0" : "lh-plugin-graph-closed top-11"}`}>
 		{actions.map(item => <ActionButton key={item.key} item={item} context={GRAPH_CONTEXT} iconOnly
 			className="pointer-events-auto flex size-9 shrink-0 items-center justify-center rounded-xl border bg-card/85 text-muted-foreground shadow-lg backdrop-blur transition-colors hover:bg-accent hover:text-foreground" />)}
@@ -127,6 +131,7 @@ export function PluginSessionTopBarActions({ readContext, captureContext, refres
 }
 
 export function PluginTopBarActions({ context, captureContext }: { context: Extract<PluginActionContext, { placement: "top-bar" }>; captureContext?: () => PluginActionContext | undefined }) {
+	const tr = useTranslate();
 	const { snapshot } = usePlugins();
 	const actions = placedPluginActions(snapshot.plugins, context);
 	const root = useRef<HTMLDivElement>(null);
@@ -137,7 +142,7 @@ export function PluginTopBarActions({ context, captureContext }: { context: Extr
 	const interactions = useInteractionLayers();
 	const count = Math.min(visible, actions.length);
 	const excess = actions.slice(count);
-	const signature = actions.map(item => `${item.key}:${item.action.name}`).join("|");
+	const signature = actions.map(item => `${item.key}:${tr(item.action.name)}`).join("|");
 
 	useLayoutEffect(() => {
 		const host = root.current;
@@ -191,15 +196,15 @@ export function PluginTopBarActions({ context, captureContext }: { context: Extr
 	return <div ref={root} data-testid="plugin-top-bar-actions" className="lh-no-drag relative flex shrink-0 items-center gap-1">
 		{/* Off-flow intrinsic probes never create focus targets or drag-mask holes. */}
 		<div ref={probes} aria-hidden="true" className="pointer-events-none invisible fixed left-0 top-0 flex w-max gap-1">
-			{actions.map(item => <span key={item.key} className={TOP_BUTTON}><ActionIcon action={item.action} /><span className="min-w-0 truncate">{item.action.name}</span></span>)}
+			{actions.map(item => <span key={item.key} className={TOP_BUTTON}><ActionIcon action={item.action} /><span className="min-w-0 truncate">{tr(item.action.name)}</span></span>)}
 		</div>
 		{actions.slice(0, count).map(item => <ActionButton key={item.key} item={item} context={context} captureContext={captureContext} className={TOP_BUTTON} />)}
-		{excess.length > 0 && <Hint label="More plugin actions" side="bottom"><button ref={trigger} type="button" title="More plugin actions" aria-label="More plugin actions"
+		{excess.length > 0 && <Hint label={tr("More plugin actions")} side="bottom"><button ref={trigger} type="button" title={tr("More plugin actions")} aria-label={tr("More plugin actions")}
 			aria-haspopup="menu" aria-expanded={menuOpen} onClick={() => setMenuOpen(open => !open)}
 			className="flex size-9 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"><EllipsisIcon className="size-4" /></button></Hint>}
 		{menuOpen && excess.length > 0 && <MenuShell anchorRef={trigger} testid="plugin-top-bar-menu" onClose={(reason) => { setMenuOpen(false); if (reason === "escape") trigger.current?.focus(); return "closed"; }} preferredSide="down" align="right"
 			menuClass="lh-no-drag w-64 rounded-xl border border-border bg-popover p-1 shadow-lg">
-			<div role="menu" aria-label="More plugin actions">
+			<div role="menu" aria-label={tr("More plugin actions")}>
 			{excess.map(item => <ActionButton key={item.key} item={item} context={context} captureContext={captureContext} menuItem onRun={() => setMenuOpen(false)}
 				className="flex w-full min-w-0 items-center gap-2 rounded-md px-2 py-2 text-left text-xs text-muted-foreground hover:bg-accent hover:text-foreground" />)}
 			</div>

@@ -1,4 +1,6 @@
 "use client";
+import { useTranslate } from "@/components/i18n";
+
 
 import * as React from "react";
 import { createPortal } from "react-dom";
@@ -55,6 +57,7 @@ export const PathInput = React.forwardRef<HTMLDivElement, PathInputProps>(functi
 	onKeyDown, onFocus, onBlur, onInput, onPaste, onCopy, onCut,
 	onCompositionStart, onCompositionEnd, ...props
 }, forwardedRef) {
+	const tr = useTranslate();
 	const rootRef = React.useRef<HTMLDivElement>(null);
 	const controllerRef = React.useRef<Controller | null>(null);
 	const callbacks = React.useRef({ onValueChange, singleLine, fileInsertion });
@@ -338,7 +341,7 @@ export const PathInput = React.forwardRef<HTMLDivElement, PathInputProps>(functi
 			{...props}
 			ref={rootRef}
 			role="textbox"
-			aria-label={props["aria-label"] ?? placeholder}
+			aria-label={tr(props["aria-label"] ?? placeholder)}
 			aria-multiline={singleLine ? "false" : "true"}
 			aria-placeholder={placeholder}
 			contentEditable

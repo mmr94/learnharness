@@ -1,4 +1,6 @@
 "use client";
+import { useTranslate } from "@/components/i18n";
+
 
 /**
  * MARKDOWN BLOCKS, MELTED INTO THE MESSAGE (owner wave, 2026-09-19): the
@@ -97,6 +99,7 @@ export function CopyCorner({
 	label: string;
 	className?: string;
 }) {
+	const tr = useTranslate();
 	const [copied, setCopied] = useState(false);
 	const timerRef = useRef<number | undefined>(undefined);
 	useEffect(() => () => window.clearTimeout(timerRef.current), []);
@@ -104,7 +107,7 @@ export function CopyCorner({
 		<span className={cn("relative inline-flex", className)}>
 			<button
 				type="button"
-				aria-label={label}
+				aria-label={tr(label)}
 				data-testid="md-copy"
 				className="flex size-6 items-center justify-center rounded-md text-muted-foreground/70 opacity-0 transition-opacity hover:bg-accent hover:text-foreground focus-visible:opacity-100 group-hover/md:opacity-100"
 				onClick={(e) => {
@@ -143,6 +146,7 @@ export function codeSource(children: ReactNode): string {
  *  chrome, no zoom pill — zoom/pan lives in the session overlay. While the
  *  fence is still streaming, a quiet skeleton avoids doomed parses. */
 function MermaidInline({ chart }: { chart: string }) {
+	const tr = useTranslate();
 	const displayOnly = useContext(MarkdownDisplayOnlyContext);
 	const chartId = useId();
 	const holderRef = useRef<HTMLDivElement>(null);
@@ -186,17 +190,17 @@ function MermaidInline({ chart }: { chart: string }) {
 				dangerouslySetInnerHTML={{ __html: svg ?? "" }}
 			/>
 			{!displayOnly && <div className="absolute top-0 right-0 flex items-start gap-0.5">
-				<CopyCorner getText={() => chart} label="Copy diagram source" />
+				<CopyCorner getText={() => chart} label={tr("Copy diagram source")} />
 				{overlay && (
 					<Hint
 					// Full-screen overlay copy (tooltip wave) — "session view" was
 					// internal direction-speak for the same thing.
-					label="Open full-screen"
+					label={tr("Open full-screen")}
 					side="bottom"
 				>
 <button
 						type="button"
-						aria-label="Expand diagram"
+						aria-label={tr("Expand diagram")}
 						data-testid="md-mermaid-expand"
 												className="flex size-6 items-center justify-center rounded-md text-muted-foreground/70 opacity-0 transition-opacity hover:bg-accent hover:text-foreground group-hover/md:opacity-100"
 						onClick={(e) => {
@@ -221,6 +225,7 @@ function MermaidInline({ chart }: { chart: string }) {
  *  mounts. The container/look is CSS-melted in globals.css
  *  (data-streamdown="code-block"…). */
 export function MarkdownCode(props: ComponentProps<"code"> & ExtraProps) {
+	const tr = useTranslate();
 	const displayOnly = useContext(MarkdownDisplayOnlyContext);
 	const incomplete = useIsCodeFenceIncomplete();
 	const { children, className, node, ...rest } = props;
@@ -245,7 +250,7 @@ export function MarkdownCode(props: ComponentProps<"code"> & ExtraProps) {
 	const lineNumbers = !/\bnoLineNumbers\b/.test(meta);
 	const fallback = (
 		<div className="group/md relative" data-testid="md-code">
-			{!displayOnly && <CopyCorner className="absolute top-1.5 right-2 z-10" getText={() => source} label="Copy code" />}
+			{!displayOnly && <CopyCorner className="absolute top-1.5 right-2 z-10" getText={() => source} label={tr("Copy code")} />}
 			<CodeBlock
 				code={source}
 				language={language}
@@ -363,6 +368,7 @@ export function MarkdownBlockquote(props: ComponentProps<"blockquote"> & ExtraPr
  *  horizontal-scroller for wide ones, with the corner copy. The copy
  *  serializes the REAL DOM table (the library's own extractor → Markdown). */
 export function MarkdownTable(props: ComponentProps<"table"> & ExtraProps) {
+	const tr = useTranslate();
 	const displayOnly = useContext(MarkdownDisplayOnlyContext);
 	const { children, node, ...rest } = props;
 	const ref = useRef<HTMLTableElement>(null);
@@ -375,7 +381,7 @@ export function MarkdownTable(props: ComponentProps<"table"> & ExtraProps) {
 				// cells it hovers over; the scroll container stays under it (the
 				// corner is fixed to the wrapper, not the scrolling table).
 				className="absolute top-1 right-1 z-10"
-				label="Copy table"
+				label={tr("Copy table")}
 				getText={() => (ref.current ? tableDataToMarkdown(extractTableDataFromElement(ref.current)) : "")}
 			/>}
 			<div className="overflow-x-auto">
@@ -404,6 +410,7 @@ export function MarkdownTable(props: ComponentProps<"table"> & ExtraProps) {
  *  falling back to the MathML annotation for older markup. No re-parse.
  *  Every other span passes through untouched. */
 export function MathDisplay(props: ComponentProps<"span"> & ExtraProps) {
+	const tr = useTranslate();
 	const displayOnly = useContext(MarkdownDisplayOnlyContext);
 	const { children, className, node, ...rest } = props;
 	const ref = useRef<HTMLSpanElement>(null);
@@ -425,7 +432,7 @@ export function MathDisplay(props: ComponentProps<"span"> & ExtraProps) {
 		<span className="group/md relative block z-0" data-testid="md-math">
 			{!displayOnly && <CopyCorner
 				className="absolute top-0 right-0 z-10"
-				label="Copy equation source"
+				label={tr("Copy equation source")}
 				getText={() => ref.current?.querySelector(".katex[data-tex]")?.getAttribute("data-tex")
 					?? ref.current?.querySelector('annotation[encoding="application/x-tex"]')?.textContent
 					?? ""}

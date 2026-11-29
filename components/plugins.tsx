@@ -1,4 +1,6 @@
 "use client";
+import { UiText, useTranslate } from "@/components/i18n";
+
 
 import { createContext, useContext, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
@@ -123,6 +125,7 @@ export function PluginWidgets() {
 /** Plugins own this DOM subtree (including their own bundled React root if
  * desired). React owns only the outer frame and its inline error surface. */
 export function PluginMountPoint({ pluginId, mount, label }: { pluginId: string; mount: PluginMount; label: string }) {
+	const tr = useTranslate();
 	const { manager } = usePlugins();
 	const container = useRef<HTMLDivElement>(null);
 	const [error, setError] = useState<string>();
@@ -132,7 +135,7 @@ export function PluginMountPoint({ pluginId, mount, label }: { pluginId: string;
 		return manager.mount(pluginId, mount, container.current, setError);
 	}, [manager, pluginId, mount]);
 	return <>
-		{error && <p role="alert" className="px-3 py-2 text-xs text-destructive">{label}: {error}</p>}
-		<div ref={container} aria-label={label} className="flex min-h-0 min-w-0 flex-1 flex-col" />
+		{error && <p role="alert" className="px-3 py-2 text-xs text-destructive"><UiText text={label} />: <UiText text={error} /></p>}
+		<div ref={container} aria-label={tr(label)} className="flex min-h-0 min-w-0 flex-1 flex-col" />
 	</>;
 }

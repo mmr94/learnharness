@@ -1,4 +1,6 @@
 "use client";
+import { UiText, useTranslate } from "@/components/i18n";
+
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { fuzzyScore } from "@/src/core";
@@ -31,6 +33,7 @@ export function SearchMenuList<T>({
 	empty: string;
 	disabled?: boolean;
 }) {
+	const tr = useTranslate();
 	const [query, setQuery] = useState("");
 	const [menuIdx, setMenuIdx] = useState<number | null>(null);
 	const searchRef = useRef<HTMLInputElement>(null);
@@ -58,7 +61,7 @@ export function SearchMenuList<T>({
 			type="text"
 			ref={searchRef}
 			data-testid={searchTestid}
-			aria-label={ariaLabel}
+			aria-label={tr(ariaLabel)}
 			value={query}
 			disabled={disabled}
 			onChange={(event) => { setQuery(event.target.value); setMenuIdx(null); }}
@@ -79,11 +82,11 @@ export function SearchMenuList<T>({
 					}
 				}
 			}}
-			placeholder={placeholder}
+			placeholder={tr(placeholder)}
 			className="lh-input mb-1.5 w-full rounded-lg border bg-background px-2 py-1.5 text-foreground outline-none focus:ring-1 focus:ring-ring"
 		/>
-		{!items && loading && <div className="px-2 py-3 text-center text-muted-foreground">{loading}</div>}
-		{items && results.length === 0 && <div className="px-2 py-3 text-center text-muted-foreground">{empty}</div>}
+		{!items && loading && <div className="px-2 py-3 text-center text-muted-foreground"><UiText text={loading} /></div>}
+		{items && results.length === 0 && <div className="px-2 py-3 text-center text-muted-foreground"><UiText text={empty} /></div>}
 		<ul ref={listRef} data-testid={listTestid} className="flex max-h-72 flex-col overflow-y-auto px-1">
 			{results.map((item, i) => <li key={itemKey(item)}>
 				<button

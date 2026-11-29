@@ -198,3 +198,37 @@ it("practice: a silently backfilled pose reaches the host with the next stroke",
     f.draw(40); assert.equal(f.pairs(), 1, "the next stroke carries the new pose to the host");
   } finally { f.off(); }
 });
+
+it("locale changes update controlled actions and settings without reopening the drawing surface", async () => {
+  const windowDescriptor = Object.getOwnPropertyDescriptor(globalThis, "window");
+  const documentDescriptor = Object.getOwnPropertyDescriptor(globalThis, "document");
+  const styleDescriptor = Object.getOwnPropertyDescriptor(globalThis, "getComputedStyle");
+  const target = new EventTarget();
+  const root = { lang: "en", classList: { contains: () => false } };
+  Object.defineProperty(globalThis, "window", { configurable: true, value: target });
+  Object.defineProperty(globalThis, "document", { configurable: true, value: { documentElement: root } });
+  Object.defineProperty(globalThis, "getComputedStyle", { configurable: true, value: () => ({ getPropertyValue: () => "" }) });
+  const f = fixture();
+  let off: (() => void) | undefined;
+  try {
+    off = await activate(f.ctx);
+    const settingsBefore = f.schema()!.rows.map(row => row.value);
+    root.lang = "fr";
+    target.dispatchEvent(new Event("lh:locale-changed"));
+    assert.equal(f.actions.get("draw")!.name, "Dessiner");
+    assert.equal(f.actions.get("undo")!.name, "Annuler le dernier trait");
+    assert.equal(f.schema()!.rows[2]!.label, "Échelle de l’image");
+    assert.deepEqual(f.schema()!.rows.map(row => row.value), settingsBefore);
+    assert.equal(f.closes(), 0);
+    assert.equal(f.calls.length, 1, "locale changes perform no backend writes or rereads");
+    root.lang = "en";
+    target.dispatchEvent(new Event("lh:locale-changed"));
+    assert.equal(f.actions.get("draw")!.name, "Draw");
+    assert.equal(f.schema()!.rows[2]!.label, "Image scale");
+  } finally {
+    off?.();
+    for (const [name, descriptor] of [["window", windowDescriptor], ["document", documentDescriptor], ["getComputedStyle", styleDescriptor]] as const) {
+      if (descriptor) Object.defineProperty(globalThis, name, descriptor); else Reflect.deleteProperty(globalThis, name);
+    }
+  }
+});

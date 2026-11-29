@@ -1,3 +1,4 @@
+import { t, onLocaleChange } from "./i18n.ts";
 import type { PluginButtonProps, PluginFrontendContext, PluginSessionViewInput, PluginWidgetHandle } from "learnharness-plugin-api";
 import { captureBackground } from "./capture.ts";
 import { frame } from "./abort.ts";
@@ -24,15 +25,16 @@ export function mountSheet(container: HTMLElement, ctx: PluginFrontendContext, s
   toolbar.setAttribute("role", "group");
   const viewport = document.createElement("div"); viewport.className = "drawing-pad-viewport";
   viewport.tabIndex = -1; viewport.dataset.pluginInitialFocus = "";
-  viewport.setAttribute("role", "group"); viewport.setAttribute("aria-label", "Drawing sheet");
+  viewport.setAttribute("role", "group"); viewport.setAttribute("aria-label", t("Drawing sheet"));
   const paper = document.createElement("div"); paper.className = "drawing-pad-paper";
-  const background = document.createElement("img"); background.alt = "Frozen question reference";
+  const background = document.createElement("img"); background.alt = t("Frozen question reference");
   background.className = "drawing-pad-background"; background.draggable = false;
   const canvas = document.createElement("canvas"); canvas.className = "drawing-pad-ink";
-  canvas.setAttribute("aria-label", "Draw with a mouse or pen; pan with Hand or a right mouse drag");
+  canvas.setAttribute("aria-label", t("Draw with a finger, mouse or pen; pan with Hand or a right mouse drag"));
   const status = document.createElement("div"); status.className = "drawing-pad-status"; status.setAttribute("role", "status");
   paper.append(background, canvas); viewport.append(paper, status); root.append(toolbar, viewport); container.append(root);
   const buttons: PluginWidgetHandle<PluginButtonProps>[] = [];
+  const buttonLabels = new Map<PluginWidgetHandle<PluginButtonProps>, string>();
   let disposed = false, preparing = !state.draft, active: Stroke | undefined, activeDraftId: number | undefined;
   let pointerId: number | undefined;
   let panDrag: { x: number; y: number; pan: SessionSheet["pan"]; rightButton: boolean } | undefined;
@@ -58,9 +60,9 @@ export function mountSheet(container: HTMLElement, ctx: PluginFrontendContext, s
   let inkFrame: number | undefined;
   const toolButton = (label: string, onClick: () => void, icon?: string) => {
     const target = document.createElement("span"); toolbar.append(target);
-    const handle = ctx.ui.mountButton(target, { label, title: label, onClick, variant: "outline", size: icon ? "icon-sm" : "sm",
+    const handle = ctx.ui.mountButton(target, { label: t(label), title: t(label), onClick, variant: "outline", size: icon ? "icon-sm" : "sm",
       ...(icon ? { icon, iconOnly: true } : {}) }, { signal });
-    buttons.push(handle); return handle;
+    buttons.push(handle); buttonLabels.set(handle, label); return handle;
   };
   const pen = toolButton("Pen", () => sheets.setTool(state, "pen"), PEN);
   const eraser = toolButton("Eraser", () => sheets.setTool(state, "eraser"), ERASER);
@@ -88,7 +90,7 @@ export function mountSheet(container: HTMLElement, ctx: PluginFrontendContext, s
   const renderChrome = () => {
     if (disposed) return;
     const draft = state.draft;
-    toolbar.setAttribute("aria-label", `Drawing tools. ${state.tool === "pen" ? "Pen" : state.tool === "eraser" ? "Eraser" : "Hand"} selected.`);
+    toolbar.setAttribute("aria-label", t("Drawing tools. {tool} selected.", { tool: t(state.tool === "pen" ? "Pen" : state.tool === "eraser" ? "Eraser" : "Hand") }));
     setButton(pen, { variant: state.tool === "pen" ? "secondary" : "outline", disabled: preparing || !!failure });
     setButton(eraser, { variant: state.tool === "eraser" ? "secondary" : "outline", disabled: preparing || !!failure });
     setButton(hand, { variant: state.tool === "hand" ? "secondary" : "outline", disabled: preparing || !!failure });
@@ -98,7 +100,7 @@ export function mountSheet(container: HTMLElement, ctx: PluginFrontendContext, s
     canvas.style.cursor = panDrag ? "grabbing" : state.tool === "hand" ? "grab" : "default";
     status.hidden = !preparing && !failure;
     status.setAttribute("role", failure ? "alert" : "status");
-    status.textContent = failure ?? (preparing ? "Preparing drawing sheet…" : "");
+    status.textContent = failure ? t(failure) : (preparing ? t("Preparing drawing sheet…") : "");
     paper.hidden = !draft || preparing || !!failure;
   };
   const layout = (): boolean => {
@@ -209,8 +211,10 @@ export function mountSheet(container: HTMLElement, ctx: PluginFrontendContext, s
     renderChrome();
   };
   const down = (event: PointerEvent) => {
+    // The canvas alone opts out of browser panning via touch-action:none.
+    // Capture one active contact; additional fingers cannot join its stroke.
     const rightButton = event.pointerType === "mouse" && event.button === 2;
-    if (preparing || failure || !state.draft || pointerId !== undefined || event.pointerType === "touch" ||
+    if (preparing || failure || !state.draft || pointerId !== undefined ||
       (event.pointerType !== "pen" && event.button !== 0 && !rightButton)) return;
     event.preventDefault(); viewport.focus({ preventScroll: true });
     pointerId = event.pointerId; canvas.setPointerCapture(event.pointerId);
@@ -281,10 +285,20 @@ export function mountSheet(container: HTMLElement, ctx: PluginFrontendContext, s
   };
   const unsubscribe = sheets.onChange(changed);
   const resize = new ResizeObserver(render); resize.observe(viewport);
+  const removeLocaleListener = onLocaleChange(() => {
+    if (disposed || signal.aborted) return;
+    viewport.setAttribute("aria-label", t("Drawing sheet"));
+    background.alt = t("Frozen question reference");
+    canvas.setAttribute("aria-label", t("Draw with a finger, mouse or pen; pan with Hand or a right mouse drag"));
+    for (const [handle, label] of buttonLabels) handle.update({ label: t(label), title: t(label) });
+    renderChrome();
+  });
   const dispose = () => {
     if (disposed) return;
-    disposed = true; flush(); pointerId = undefined; cancelInk();
-    unsubscribe(); resize.disconnect(); referenceMount?.dispose();
+    disposed = true; flush();
+    if (pointerId !== undefined && canvas.hasPointerCapture(pointerId)) canvas.releasePointerCapture(pointerId);
+    pointerId = undefined; cancelInk();
+    unsubscribe(); removeLocaleListener(); resize.disconnect(); referenceMount?.dispose();
     for (const button of buttons) button.dispose();
     signal.removeEventListener("abort", dispose); root.remove();
   };

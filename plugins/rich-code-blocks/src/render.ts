@@ -2,6 +2,7 @@ import type { PluginCodeBlockProps } from "learnharness-plugin-api";
 import { CACHE_BYTES, CACHE_ENTRIES, LABELS, checkSource, checkSvgSize, type Language } from "./contract.ts";
 import { sanitizeSvg } from "./svg.ts";
 import { TexRunner } from "./tex-runner.ts";
+import { onRichLocaleChange, richError, richText } from "./i18n.ts";
 
 export class RenderCache {
   private entries = new Map<string, { svg: string; bytes: number }>();
@@ -107,7 +108,8 @@ export class RenderService {
       if (this.disposed || controller.signal.aborted) { dispose(); return dispose; }
       checkSvgSize(output);
       const label = language === "smiles" ? LABELS.chemicalStructures : language === "abc" ? LABELS.musicalNotation : LABELS.technicalDiagrams;
-      const safe = sanitizeSvg(output, label, language);
+      const safe = sanitizeSvg(output, richText(label), language);
+      onRichLocaleChange(() => safe.setAttribute("aria-label", richText(label)), controller.signal);
       this.cache.set(key, output);
       root.classList.add("rich-code-blocks--rendered");
       root.replaceChildren(safe);
@@ -116,7 +118,7 @@ export class RenderService {
       const wasAborted = controller.signal.aborted;
       dispose();
       if (wasAborted || this.disposed) return dispose;
-      throw error; // The public host renderer boundary supplies error + readable raw source.
+      throw richError(error); // The host supplies the error beside unchanged raw source.
     }
   }
 

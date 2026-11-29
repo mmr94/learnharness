@@ -1,4 +1,7 @@
 "use client";
+import { UiText, useTranslate } from "@/components/i18n";
+import { composingQuestionKey } from "@/components/plugin-question-keys";
+
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from "react";
 import type { ViewReaderRef, NativeQuestionViewState } from "./session-view-readers";
@@ -244,6 +247,7 @@ export function QuestionDock({
 	layoutRequest,
 	onLayout,
 }: QuestionDockProps) {
+	const tr = useTranslate();
 	// The probe-phase names (owner, 2026-10-09) canonicalize onto their
 	// teach twins for every dock concern — parse dispatch, labels, kinds:
 	// the probe quiz ("probe") is quiz-shaped, the probe free-recall
@@ -275,10 +279,10 @@ export function QuestionDock({
 					variant={reveal ? "reveal" : "collapsed"}
 					toolLabel={toolLabel}
 					label={
-						(canonical === "quiz" || canonical === "explain") &&
+						tr((canonical === "quiz" || canonical === "explain") &&
 						normalizeQuizType((parsed as { type?: unknown }).type) === "predict"
 							? "Prediction"
-							: undefined
+							: undefined)
 					}
 				/>
 			)}
@@ -344,13 +348,12 @@ export function QuestionDockBar({
 					<PlayIcon className="size-3.5" />
 				</span>
 				<span className="min-w-0 flex-1">
-					<span className="block text-sm font-medium">Check your understanding</span>
+					<span className="block text-sm font-medium"><UiText text={"Check your understanding"} /></span>
 					<span className="block text-xs text-muted-foreground">
 						<QuestionPreview>{question}</QuestionPreview>
 					</span>
 				</span>
-				<span className="flex shrink-0 items-center gap-1 text-xs font-medium text-primary">
-					Open <ChevronRightIcon className="size-3.5" />
+				<span className="flex shrink-0 items-center gap-1 text-xs font-medium text-primary"><UiText text={"Open "} /><ChevronRightIcon className="size-3.5" />
 				</span>
 			</button>
 		);
@@ -370,8 +373,7 @@ export function QuestionDockBar({
 			<span className="min-w-0 flex-1 text-muted-foreground">
 				<QuestionPreview>{question}</QuestionPreview>
 			</span>
-			<span className="flex shrink-0 items-center gap-1 text-xs font-medium">
-				Answer <ArrowDownIcon className="size-3.5" />
+			<span className="flex shrink-0 items-center gap-1 text-xs font-medium"><UiText text={"Answer "} /><ArrowDownIcon className="size-3.5" />
 			</span>
 		</button>
 	);
@@ -398,6 +400,7 @@ function QuestionDockForm({
 	layoutRequest,
 	onLayout,
 }: Omit<QuestionDockProps, "expanded" | "onExpand" | "reveal">) {
+	const tr = useTranslate();
 	const kind = toolQuestionKind(toolName);
 	const controller = useOptionalInteractionLayers();
 	const rootRef = useRef<HTMLDivElement>(null);
@@ -649,7 +652,7 @@ function QuestionDockForm({
 		const onKeyDown = (e: KeyboardEvent) => {
 			// Tab is already default-prevented by provider capture; do not
 			// treat that as a claim. Eligibility, not focus alone, owns rows.
-			if (!isInteractionScopeEligible(rootRef.current, controller)) return;
+			if (composingQuestionKey(e) || !isInteractionScopeEligible(rootRef.current, controller)) return;
 			const t = e.target as HTMLElement | null;
 			// A TYPING field is where keys mean text (owner round 4): the
 			// thinking/answer fields, search boxes, renames — never a range
@@ -814,9 +817,7 @@ function QuestionDockForm({
 							QC_CONFIDENCE_LABEL,
 							sel.dontKnow ? "text-muted-foreground/50" : "text-muted-foreground",
 						)}
-					>
-						Confidence
-					</span>
+					><UiText text={"Confidence"} /></span>
 					<div
 						className={cn(QC_CONFIDENCE_TRACK, sel.dontKnow && "opacity-40")}
 						data-testid="confidence-track"
@@ -844,9 +845,9 @@ function QuestionDockForm({
 							step={1}
 							value={CONFIDENCE_STOPS[confIdx]}
 							disabled={sel.dontKnow}
-							aria-label="Confidence — the probability your selected answer is correct"
+							aria-label={tr("Confidence — the probability your selected answer is correct")}
 							aria-valuetext={`${CONFIDENCE_STOPS[confIdx]} percent`}
-							title="The probability your selected answer is correct — 50% is a coin flip. Adjust with ←/→."
+							title={tr("The probability your selected answer is correct — 50% is a coin flip. Adjust with ←/→.")}
 							data-testid="confidence-slider"
 							onChange={(e) => {
 								// Snap to the nearest stop; the rendered VALUE is the stop's own
@@ -989,7 +990,7 @@ function QuestionDockForm({
 						>
 							{sel.dontKnow && <span className="size-1.5 rounded-full bg-current" />}
 						</span>
-						<span>I don't know</span>
+						<span><UiText text={"I don't know"} /></span>
 					</button>
 				)}
 
@@ -1032,7 +1033,7 @@ function QuestionDockForm({
 								setSel((prev) => (prev.otherSelected ? prev : toggleOther(selectMode, prev)));
 							}}
 							onKeyDown={(e) => {
-								if (!isInteractionScopeEligible(e.currentTarget, controller)) return;
+								if (composingQuestionKey(e) || !isInteractionScopeEligible(e.currentTarget, controller)) return;
 								// Esc escapes the typing (owner refinement round,
 								// 2026-09-24): focus leaves the input, the row STAYS
 								// selected — deselection is the next Space's job, acting
@@ -1058,7 +1059,7 @@ function QuestionDockForm({
 										submit();
 									}
 							}}
-							placeholder={OTHER_PLACEHOLDER}
+							placeholder={tr(OTHER_PLACEHOLDER)}
 							className={QC_OTHER_INPUT}
 							onClick={(e) => e.stopPropagation()}
 						/>
@@ -1113,7 +1114,7 @@ function QuestionDockForm({
 			    send. Select modes get "Your thinking" (Enter makes a newline — it
 			    is for dumping, soon dictated; the button submits); text mode
 			    keeps "Your answer" with Enter-to-submit. */}
-			<form
+			<form noValidate
 				className="border-t border-border/60 p-1.5"
 				onSubmit={(e) => {
 					e.preventDefault();
@@ -1125,7 +1126,7 @@ function QuestionDockForm({
 					className="rounded-[10px] border border-border/70 bg-background/60 transition-colors focus-within:border-primary/50"
 				>
 					<div className="px-2.5 pt-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">
-						{qd.mode === "text" ? "Your answer" : "YOUR THINKING"}
+						{tr(qd.mode === "text" ? "Your answer" : "YOUR THINKING")}
 					</div>
 					{qd.mode === "text" ? (
 						<PathInput
@@ -1135,7 +1136,7 @@ function QuestionDockForm({
 								setText(value);
 							}}
 							onKeyDown={(e) => {
-								if (!isInteractionScopeEligible(e.currentTarget, controller)) return;
+								if (composingQuestionKey(e) || !isInteractionScopeEligible(e.currentTarget, controller)) return;
 								// Esc ends dictation (the dictate decisions: click-again
 								// or Esc) — stopPropagation claims it (keyboard wave
 								// A) so the window chain doesn't also abort a turn.
@@ -1153,7 +1154,7 @@ function QuestionDockForm({
 									submit();
 								}
 							}}
-							placeholder="Type your answer…"
+							placeholder={tr("Type your answer…")}
 							className="field-sizing-content lh-input max-h-48 min-h-10 w-full resize-none bg-transparent px-2.5 py-2 outline-none placeholder:text-muted-foreground"
 						/>
 					) : (
@@ -1165,7 +1166,7 @@ function QuestionDockForm({
 								setThinking(value);
 							}}
 							onKeyDown={(e) => {
-								if (!isInteractionScopeEligible(e.currentTarget, controller)) return;
+								if (composingQuestionKey(e) || !isInteractionScopeEligible(e.currentTarget, controller)) return;
 								// Esc ends dictation (the dictate decisions: click-again
 								// or Esc) — stopPropagation claims it (keyboard wave
 								// A) so the window chain doesn't also abort a turn.
@@ -1184,7 +1185,7 @@ function QuestionDockForm({
 									submit();
 								}
 							}}
-							placeholder="Why this answer? Whatever comes to mind."
+							placeholder={tr("Why this answer? Whatever comes to mind.")}
 							className={cn(
 								"field-sizing-content lh-input max-h-48 w-full resize-none bg-transparent px-2.5 py-2 outline-none placeholder:text-muted-foreground/70",
 								// Phase-scaled prominence: teaching invites depth,
@@ -1195,15 +1196,13 @@ function QuestionDockForm({
 					)}
 					<div className="flex items-center justify-between gap-2 p-1">
 						<span aria-hidden className="pl-1.5 text-xs text-muted-foreground">
-								{compactionRunning ? "compacting session…" : "↵ submits · ⇧↵ newline"}
+								{tr(compactionRunning ? "compacting session…" : "↵ submits · ⇧↵ newline")}
 						</span>
 						<Button
 							type="submit"
 							disabled={!canSubmit || compactionRunning || preparing}
 							className="ml-auto h-9 rounded-[6px] px-3.5 text-sm font-medium"
-						>
-							Submit answer
-						</Button>
+						><UiText text={"Submit answer"} /></Button>
 					</div>
 				</div>
 			</form>

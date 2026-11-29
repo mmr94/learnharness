@@ -1,4 +1,6 @@
 "use client";
+import { useTranslate } from "@/components/i18n";
+
 
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
@@ -36,6 +38,7 @@ export function SelectionToolbarButtons({ capture, actions, onDone }: {
 	actions: readonly SelectionAction[];
 	onDone: () => void;
 }) {
+	const tr = useTranslate();
 	return (
 		<>
 			{actions.filter((action) => action.visible(capture)).map((action) => {
@@ -48,7 +51,7 @@ export function SelectionToolbarButtons({ capture, actions, onDone }: {
 						size="xs"
 						variant="outline"
 						disabled={disabled !== null}
-						aria-label={disabled ?? action.ariaLabel}
+						aria-label={tr(disabled ?? action.ariaLabel)}
 						className="bg-popover shadow-md dark:bg-popover dark:hover:bg-accent"
 						// Keep the learner's selection alive through the click.
 						onPointerDown={(event) => event.preventDefault()}
@@ -104,6 +107,7 @@ function selectionVisible(range: Range, viewport: HTMLElement): boolean {
 
 /** The floating toolbar over a tutor-text selection inside `viewport`. */
 export function SelectionToolbar({ viewport, actions }: { viewport: HTMLElement | null; actions: readonly SelectionAction[] }) {
+	const tr = useTranslate();
 	const controller = useOptionalInteractionLayers();
 	const [state, setState] = useState<{ capture: CapturedSelection; position: SelectionActionPoint } | null>(null);
 	const toolbarRef = useRef<HTMLDivElement>(null);
@@ -184,7 +188,7 @@ export function SelectionToolbar({ viewport, actions }: { viewport: HTMLElement 
 		<div
 			ref={toolbarRef}
 			role="toolbar"
-			aria-label="Selection actions"
+			aria-label={tr("Selection actions")}
 			data-testid="selection-toolbar"
 			className="fixed z-50 flex max-w-[calc(100vw-1rem)] gap-1"
 			style={{ left: state.position.x, top: state.position.y }}

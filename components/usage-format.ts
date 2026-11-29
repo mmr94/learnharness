@@ -4,7 +4,8 @@
  */
 
 /** USD for cent-scale money: >= $1 keeps two decimals, smaller keeps four. */
-export function formatUsd(c: number): string {
+export function formatUsd(c: number, locale?: string): string {
+	if (locale?.startsWith("fr")) return new Intl.NumberFormat(locale, { style: "currency", currency: "USD", minimumFractionDigits: c >= 1 ? 2 : 4, maximumFractionDigits: c >= 1 ? 2 : 4 }).format(c);
 	return c >= 1 ? `$${c.toFixed(2)}` : `$${c.toFixed(4)}`;
 }
 
@@ -14,10 +15,11 @@ export function planCostLabel(dollars: number | null, subscription: boolean | st
 }
 
 /** 38000 → "38k", 1234567 → "1.2M" — trimmed, never "38.0k". */
-export function formatTokens(n: number): string {
-	if (n >= 1e6) return `${+(n / 1e6).toFixed(1)}M`;
-	if (n >= 1e3) return `${+(n / 1e3).toFixed(1)}k`;
-	return String(n);
+export function formatTokens(n: number, locale?: string): string {
+	const number = (value: number) => locale ? new Intl.NumberFormat(locale, { maximumFractionDigits: 1 }).format(value) : String(value);
+	if (n >= 1e6) return `${number(+(n / 1e6).toFixed(1))}M`;
+	if (n >= 1e3) return `${number(+(n / 1e3).toFixed(1))}k`;
+	return number(n);
 }
 
 /** Split a provider-qualified stamp "provider:id" (the usage contracts'

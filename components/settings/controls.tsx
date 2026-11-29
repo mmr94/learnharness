@@ -1,4 +1,6 @@
 "use client";
+import { UiText, useTranslate } from "@/components/i18n";
+
 /**
  * Thin settings primitives (settings-app wave): the control kit the
  * settings dialog needs. Sections → groups → rows; everything SSRs clean
@@ -27,8 +29,8 @@ export function SettingsSection({
 }) {
 	return (
 		<section data-testid={testid} className="px-6 py-5">
-			<h2 className="text-sm uppercase tracking-widest text-foreground">{title}</h2>
-			{hint && <p className="mt-1 text-xs text-muted-foreground">{hint}</p>}
+			<h2 className="text-sm uppercase tracking-widest text-foreground"><UiText text={title} /></h2>
+			{hint && <p className="mt-1 text-xs text-muted-foreground"><UiText text={hint} /></p>}
 			<div className="mt-4 flex flex-col gap-3">{children}</div>
 		</section>
 	);
@@ -47,7 +49,7 @@ export function SettingsGroup({
 }) {
 	return (
 		<div data-testid={testid} className="mt-5 border-t border-border/60 pt-4 first:mt-0 first:border-t-0 first:pt-0">
-			<p className="mb-2 text-xs uppercase tracking-widest text-muted-foreground">{label}</p>
+			<p className="mb-2 text-xs uppercase tracking-widest text-muted-foreground"><UiText text={label} /></p>
 			<div className="flex flex-col gap-2">{children}</div>
 		</div>
 	);
@@ -71,10 +73,10 @@ export function SettingsRow({
 	dimmed?: boolean;
 }) {
 	return (
-		<div data-testid={testid} className={cn("flex items-center justify-between gap-4 py-1", dimmed && "opacity-40")}>
+		<div data-testid={testid} className={cn("lh-settings-row flex items-center justify-between gap-4 py-1", dimmed && "opacity-40")}>
 			<span className="min-w-0">
-				<span className="block font-prose text-(length:--lh-prose-size)">{label}</span>
-				{hint && <span className="block text-xs text-muted-foreground/70">{hint}</span>}
+				<span className="block font-prose text-(length:--lh-prose-size)"><UiText text={label} /></span>
+				{hint && <span className="block text-xs text-muted-foreground/70"><UiText text={hint} /></span>}
 			</span>
 			{children}
 		</div>
@@ -100,7 +102,7 @@ export function SettingsMenuTrigger({
 			className,
 		)}
 	>
-		<span className="min-w-0 flex-1 truncate">{value}</span>
+		<span className="min-w-0 flex-1 truncate"><UiText text={value} /></span>
 		<span aria-hidden className="text-muted-foreground">▾</span>
 	</button>;
 }
@@ -113,13 +115,14 @@ export function SettingsSegmentedControl<T extends string>({ label, options, val
 	testidPrefix?: string;
 	onChange: (value: T) => void;
 }) {
-	return <div role="radiogroup" aria-label={label} className="flex rounded-lg border border-border/60 bg-muted/30 p-0.5">
+	const tr = useTranslate();
+	return <div role="radiogroup" aria-label={tr(label)} className="flex rounded-lg border border-border/60 bg-muted/30 p-0.5">
 		{options.map(option => <button key={option.value} type="button" role="radio" aria-checked={option.value === value}
 			data-testid={testidPrefix ? `${testidPrefix}-${option.value}` : undefined}
 			disabled={disabled} onClick={() => onChange(option.value)}
 			className={cn("h-8 rounded-md px-3 text-sm font-medium transition-colors",
 				option.value === value ? "bg-background text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground")}>
-			{option.label}
+			<UiText text={option.label} />
 		</button>)}
 	</div>;
 }
@@ -145,12 +148,13 @@ export function Toggle({
 	/** Optional native tooltip on the switch. */
 	title?: string;
 }) {
+	const tr = useTranslate();
 	return (
 		<button
 			type="button"
 			role="switch"
 			aria-checked={checked}
-			aria-label={label}
+			aria-label={tr(label)}
 			{...(title ? { title } : {})}
 			disabled={disabled}
 			data-testid={`toggle-${label.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`}
@@ -205,10 +209,11 @@ export function ThinSelect({
 	testid?: string;
 	disabled?: boolean;
 }) {
+	const tr = useTranslate();
 	return (
 		<select
 			value={value}
-			aria-label={ariaLabel}
+			aria-label={tr(ariaLabel)}
 			data-testid={testid}
 			disabled={disabled}
 			onChange={(e) => onChange(e.target.value)}
@@ -235,11 +240,12 @@ export function SettingsSlider({ label, min, max, step, value, display, onChange
 	onChange: (value: number) => void;
 	disabled?: boolean;
 }) {
+	const tr = useTranslate();
 	return <label className={`flex flex-col gap-1${disabled ? " opacity-40" : ""}`}>
 		<span className="flex items-center justify-between text-[11px] text-muted-foreground">
 			{showLabel && label}<span className="tabular-nums">{display ?? value}</span>
 		</span>
-		<input type="range" aria-label={label} min={min} max={max} step={step} value={value} disabled={disabled}
+		<input type="range" aria-label={tr(label)} min={min} max={max} step={step} value={value} disabled={disabled}
 			onChange={(e) => onChange(Number(e.target.value))} className="h-1.5 w-full accent-primary" />
 	</label>;
 }
@@ -276,6 +282,7 @@ export function CommitInput({
 	max?: number;
 	step?: number;
 }) {
+	const tr = useTranslate();
 	// Keep the native editing buffer: number inputs can display an incomplete
 	// token while exposing value="" and badInput=true. Writing a controlled
 	// value back on blur/render would erase text we cannot reconstruct.
@@ -322,8 +329,8 @@ export function CommitInput({
 			ref={input}
 			type={type}
 			defaultValue={initialValue}
-			placeholder={placeholder}
-			aria-label={ariaLabel}
+			placeholder={tr(placeholder)}
+			aria-label={tr(ariaLabel)}
 			data-testid={testid}
 			disabled={disabled}
 			min={min}

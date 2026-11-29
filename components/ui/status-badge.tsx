@@ -1,3 +1,4 @@
+import { UiText } from "@/components/i18n";
 import { cn } from "@/lib/utils";
 
 /** Plain-text, noninteractive badge; callers supply any meaning and color. */
@@ -14,7 +15,7 @@ export function StatusBadge({ text, color }: { text: string; color?: string }) {
 				backgroundColor: `color-mix(in oklab, ${color} 15%, transparent)`,
 			}}
 		>
-			{text}
+			<UiText text={text} />
 		</span>
 	);
 }

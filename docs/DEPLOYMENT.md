@@ -1,0 +1,242 @@
+# Hébergement privé sur Mimtech
+
+L’entrée est **https://learning.mimtech.fr**. Chaque compte utilise ensuite sa
+propre origine, son processus LearnHarness, son profil et ses connexions IA.
+Le compte initial `mmr`, identifiant interne `owner`, utilise
+**https://owner.learning.mimtech.fr**.
+
+## Architecture et séparation des comptes
+
+```text
+Navigateur → HTTPS Nginx → passerelle de comptes 127.0.0.1:4110
+                              ├─ owner.learning.mimtech.fr → runtime owner :4109
+                              └─ <id>.learning.mimtech.fr  → runtime dédié :4200…4299
+```
+
+La passerelle Node valide les sessions et choisit le runtime à partir du registre
+serveur. Elle ne monte aucun profil pédagogique, aucune clé IA et aucun socket
+Docker. Les origines distinctes empêchent le JavaScript d’une extension du compte
+A de lire le compte B après un changement de connexion. Les cookies de session
+sont propres à chaque hôte ; aucun cookie d’authentification n’est partagé avec
+le domaine parent. Nginx impose `X-Frame-Options: DENY` et
+`Cross-Origin-Opener-Policy: same-origin`.
+
+| Élément | Emplacement serveur |
+| --- | --- |
+| Connexion SSH | `ssh -p 31292 mmr@163.172.111.35` |
+| Racine | `/var/www/learnharness` |
+| Sources de chaque version | `releases/<version>/` |
+| Registre de comptes et empreintes de mots de passe | `accounts/users.json` |
+| Sessions de la passerelle | `gateway-state/sessions.json` |
+| Profil du propriétaire, conservé sans déplacement | `profile/` |
+| Profils supplémentaires | `profiles/<id>/` |
+| Paramètres des runtimes | `deploy/users/<id>.env` |
+| Version active | `current-release.txt` |
+| Admission réseau persistante | `private/network-subnets.txt` |
+
+Les dossiers privés sont en mode `0700`, les fichiers de comptes et sessions en
+`0600`. Les mots de passe sont hachés avec scrypt. L’ajout de comptes est une
+opération d’administration du serveur ; l’interface publique ne fournit pas
+l’administration de Docker ni la création libre de comptes.
+
+Chaque runtime fonctionne comme utilisateur `node` non privilégié (UID 1000),
+avec uniquement son propre profil monté. Les mêmes UID dans les conteneurs ne
+signifient pas que leurs volumes sont partagés. Le système applicatif est en
+lecture seule ; les capacités Linux sont retirées. Un répertoire temporaire de
+512 Mio permet aux exercices natifs de lancer des programmes temporaires. La
+limite par runtime est de deux cœurs, 3 Gio et 256 processus. Les logs tournent sur
+trois fichiers de 10 Mio.
+
+La passerelle seule utilise le réseau hôte et écoute sur `127.0.0.1:4110`.
+Les runtimes pédagogiques utilisent chacun un bridge Docker distinct, avec
+communication interconteneurs désactivée, IPv6 désactivée et publication de port
+sur `127.0.0.1` uniquement. Le pool réservé est `172.30.240.0/22`, découpé en
+réseaux `/29` : port 4109 → indice 0 ; ports 4200…4299 → indices 1…100.
+Les collisions avec les routes existantes et les réseaux Docker sont refusées.
+
+## Protection réseau et redémarrages
+
+`deploy/network-guard.sh` installe seulement les chaînes LearnHarness et des sauts
+limités à ses sous-réseaux dans `DOCKER-USER` et `INPUT`. Il ne vide aucune règle
+ou chaîne d’un autre projet. Les mises à jour de ses propres chaînes se font par
+une transaction `iptables-restore --noflush`. Un marqueur d’appartenance empêche
+d’écraser une chaîne préexistante inconnue ; l’admission des sous-réseaux est
+conservée par remplacement atomique d’un registre privé.
+
+Les connexions établies passent d’abord. Les nouvelles connexions vers l’hôte,
+les autres runtimes, les réseaux privés, les adresses de métadonnées, les réseaux
+locaux et les adresses publiques de ce serveur sont refusées. Seuls HTTPS public
+(port 443) et DNS vers les résolveurs publics configurés sont autorisés.
+
+Cette restriction du déploiement est plus étroite que les possibilités natives
+de LearnHarness : un endpoint privé, Ollama sur `11434`, un service du Mac ou HTTP
+public ne sont pas accessibles depuis les runtimes serveur. Une future exception
+devra être explicitement limitée à un compte, une destination et un port après
+revue. Aucun serveur Ollama ni SDK ESP-IDF/PlatformIO/Wokwi n’est installé ici.
+
+Les runtimes ont une politique Docker `restart: no`. Leur unité
+`learnharness-runtime@<id>.service` applique le garde avant `docker start -a`,
+vérifie le nom, l’étiquette d’appartenance et la politique de redémarrage du
+conteneur, puis surveille ce conteneur uniquement. Elle attend Docker et le garde
+LearnHarness. Une défaillance du garde bloque les runtimes LearnHarness, sans
+bloquer les autres projets Docker. Aucune modification du démarrage global de
+Docker n’est requise.
+
+Le service `learnharness-network-guard.service` restaure les règles après Docker.
+Les unités sont vérifiées avec `systemd-analyze verify`. Aucun redémarrage global
+de Docker ni redémarrage du serveur n’a été effectué pour tester cette installation.
+Le scénario complet après reboot reste donc à vérifier séparément.
+
+Ces protections ne transforment pas LearnHarness en service public pour du code
+hostile. Les extensions et programmes restent du code de confiance dans le
+runtime du compte, avec accès à ses données et à HTTPS public.
+
+## HTTPS et accès aux comptes
+
+Le domaine central et chaque origine utilisateur reçoivent un certificat
+Let’s Encrypt individuel par validation HTTP-01. Le wildcard DNS ne nécessite
+aucune copie de secret DNS pour ce mécanisme. Le certificat du domaine central
+et celui de `owner.learning.mimtech.fr` expirent le **27 février 2027** ;
+`certbot.timer` assure le renouvellement. Le hook de déploiement recharge Nginx
+uniquement pour les domaines LearnHarness concernés.
+
+Nginx ne route en HTTPS que les vhosts enregistrés. Il réécrit `Host`,
+`X-Forwarded-Host`, `X-Forwarded-Proto`, `X-Real-IP` et `X-Forwarded-For` depuis les
+valeurs de confiance, retire les en-têtes d’identité entrants et ne transmet pas
+les anciens identifiants HTTP Basic. Le garde de compte appartient à la passerelle.
+
+Seuls le manifeste et les trois icônes d’installation sont publics. Les API et
+profils pédagogiques exigent une session correspondant à l’origine du compte.
+Les flux SSE ne sont pas bufferisés ; le proxy n’a aucun cache de contenu privé.
+La limite de requête Nginx est de 32 Mio, puis les bornes natives s’appliquent.
+
+Les informations de connexion initiales sont conservées localement, hors Git et
+hors des sources envoyées au serveur :
+
+```text
+.env.deployment-access
+```
+
+C’est un fichier JSON UTF-8 en mode `0600`, contenant `url`, `username` et
+`password`. Ne pas l’ajouter à Git, le coller dans un ticket ou mettre ses valeurs
+dans une URL. Il sert à la connexion du propriétaire et au helper SSH local.
+Il n’est jamais transmis à un autre utilisateur.
+
+## Connexions IA et données
+
+Aucune clé API n’est injectée dans les images ni dans Compose. Chaque compte doit
+configurer ses propres modèles et ses propres connexions. Les fichiers
+`auth.json` et `*-credentials.json` restent dans son profil, hors de la passerelle.
+Aucun token de Codex, Claude ou d’une autre application n’est importé.
+
+Le rappel ChatGPT écoute sur le loopback du conteneur concerné. Le helper
+[REMOTE_AUTH.md](REMOTE_AUTH.md) utilise une session du compte et un relais SSH
+administrateur vers ce seul conteneur. Il ne copie ni ne lit de token fournisseur.
+L’authentification personnelle réelle et l’éligibilité du forfait restent des
+étapes distinctes des tests hors ligne.
+
+Le profil du Mac est distinct de celui du serveur. Le Mac et le téléphone qui
+ouvrent l’origine du même compte utilisent ses mêmes données serveur ; aucune
+synchronisation du profil de développement local n’est réalisée.
+
+## Construire et publier
+
+Le Dockerfile construit sous Linux x86_64 avec Node **26.13.1**, indépendamment du
+Mac Apple Silicon. Les dépendances natives ne sont pas copiées depuis le Mac.
+Le runtime contient Chromium pour les démonstrations. Les commandes officielles
+sont conservées :
+
+```sh
+npm ci
+npm run plugins:setup
+npm run build
+node scripts/smoke-provider-runtime.mjs
+node scripts/build-server.mjs
+```
+
+Les données, comptes, clés, temporaires de clés, fichiers `.env`, dépendances du
+Mac et sorties générées sont exclus du contexte. Les distributions d’exemple
+suivies dans `examples/plugins/` restent présentes pour le guide d’extensions.
+Le packaging refuse un bundle qui contient des données ou clés de développement.
+Ne pas lancer en parallèle les tests qui écrivent le profil de test.
+
+Depuis le dépôt local, après validation :
+
+```sh
+sh deploy/publish.sh version-validee
+```
+
+Le script crée une source et une image distinctes, puis construit la passerelle
+avec un contexte minimal : `gateway/`, le manifeste et les icônes. Il n’écrase
+aucune source ou donnée précédente. Le serveur n’a pas Buildx ; le builder Docker
+classique est utilisé, limité à deux cœurs et 6 Gio de mémoire sans swap
+supplémentaire. Une construction de l’application seule peut être préparée avec
+`--build-only`.
+
+L’activation et les retours arrière utilisent un verrou serveur. Une image doit
+être construite avant remplacement. Les runtimes activés sont ceux des comptes
+autorisés du registre ; les profils sont conservés. Le script attend leur état
+sain et celui de la passerelle, puis remplace atomiquement le marqueur de version.
+Une version précédente peut être réactivée en cas d’échec. Cela ne restaure pas
+les données éventuellement écrites : sauvegarder les profils avant une évolution
+de format.
+
+Les configurations `deploy/` et les unités systemd sont installées explicitement
+sur le serveur. Une modification de ces fichiers exige une nouvelle vérification
+de Compose, des unités et de `nginx -t`. La publication des sources ne remplace pas
+silencieusement cette configuration de production.
+
+## Administration et maintenance
+
+L’administrateur fournit les comptes par le CLI de la passerelle. Les mots de
+passe sont saisis de manière masquée ou par entrée standard, jamais en argument.
+Le provisioning appelle explicitement :
+
+```sh
+sh deploy/launch-user.sh identifiant port /var/www/learnharness/profiles/identifiant
+sh deploy/stop-user.sh identifiant
+```
+
+Le premier prépare le certificat et le runtime ; l’enregistrement du compte ne
+doit devenir actif qu’après l’état sain du runtime. Le second désactive et arrête
+son unité uniquement. Ne jamais sélectionner un profil ou un port depuis une
+requête du navigateur.
+
+Commandes d’inspection sur le serveur :
+
+```sh
+systemctl status learnharness-runtime@owner.service
+journalctl -u learnharness-runtime@owner.service --no-pager -n 50
+docker logs --tail 80 learnharness-user-owner
+LH_RELEASE="$(cat current-release.txt)" docker compose -f deploy/gateway-compose.yaml ps
+```
+
+Les logs peuvent contenir des éléments de leçon ou des diagnostics fournisseur.
+Les vérifier avant tout partage. Pour sauvegarder un profil de façon cohérente,
+arrêter son unité seulement, créer une archive privée de ce profil puis redémarrer
+l’unité. Les sauvegardes contiennent des identifiants d’abonnement et doivent être
+stockées de façon chiffrée. La sauvegarde récurrente n’est pas automatisée.
+Ne pas nettoyer globalement Docker, ni utiliser de suppression de volumes.
+
+```sh
+sh deploy/rollback.sh version-precedente
+```
+
+Conserver les images et sources précédentes jusqu’à validation. Vérifier la
+compatibilité du format de données avant tout retour à une version plus ancienne.
+
+## État de validation
+
+La préparation a confirmé SSH, DNS, TLS central et propriétaire, configurations
+Nginx/systemd, permissions privées et isolation réseau réelle : DNS public et
+HTTPS autorisés, hôte, autre runtime joignable depuis l’hôte, métadonnées et LAN
+refusés. IPv6 est désactivée dans le namespace testé. Aucun autre service n’a été
+arrêté.
+
+La construction finale, la connexion au compte, la séparation des profils, les
+plugins activés et la persistance après redémarrage seront consignés ici après
+leurs contrôles. Cette section ne remplace pas une validation réelle du tuteur
+avec un fournisseur authentifié.
+
+Références : [authentification Nginx](https://nginx.org/en/docs/http/ngx_http_auth_basic_module.html),
+[image officielle Node](https://hub.docker.com/_/node), [développement LearnHarness](development.md).

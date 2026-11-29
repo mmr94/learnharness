@@ -52,11 +52,16 @@ const nextConfig: NextConfig = {
 	outputFileTracingExcludes: {
 		"*": [
 			"**/data/**/*",
-			"auth.json",
+			"auth.json*",
 			"chatgpt-credentials.json*",
 			"github-copilot-credentials.json*",
 			"xai-credentials.json*",
 			".env*",
+			"users.json*",
+			"./sessions.json*",
+			"./handoffs.json*",
+			"./gateway/private/**/*",
+			"./gateway/state/**/*",
 		],
 	},
 	// Empirically verified gaps (2026-09-17 standalone smoke): the tracer

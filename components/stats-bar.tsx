@@ -1,4 +1,7 @@
 "use client";
+import { UiText, useLocale, useTranslate } from "@/components/i18n";
+import { localeTag } from "@/lib/i18n";
+
 
 import { useCallback, useMemo, useRef, useState, type ReactNode } from "react";
 import { CLAUDE_CODE_PROVIDER, sessionCacheHitRate, subscriptionLabels, subscriptionLabel, type cliContextWindowOf, type SessionPricing, type TurnUsage } from "@/src/core";
@@ -7,9 +10,9 @@ import { ModelControl, catalogLimits, useModelCatalog } from "@/components/model
 import { usePopoverDismiss } from "@/components/popover-dismiss";
 import { INTERACTION_LAYER_Z_BASE } from "@/components/host-dialog";
 
-export function formatContextMeasurement(tokens: number | null, limit: number | null): string {
-	const numerator = tokens === null ? "?" : formatTokens(tokens);
-	return limit === null ? numerator : `${numerator} / ${formatTokens(limit)}`;
+export function formatContextMeasurement(tokens: number | null, limit: number | null, locale?: string): string {
+	const numerator = tokens === null ? "?" : formatTokens(tokens, locale);
+	return limit === null ? numerator : `${numerator} / ${formatTokens(limit, locale)}`;
 }
 
 /** CLI aliases have no global catalog limit: only this session's matching
@@ -70,6 +73,8 @@ export function StatsBar({
 	 *  data (which renders nothing pre-chat on that surface). */
 	leadingSlot?: ReactNode;
 }) {
+	const tr = useTranslate();
+	const { locale } = useLocale();
 	const [open, setOpen] = useState(false);
 	const [selectedModel, setSelectedModel] = useState<string | undefined>();
 	const modelChanged = useCallback((model: string | undefined) => {
@@ -86,7 +91,7 @@ export function StatsBar({
 	const { catalog } = useModelCatalog();
 	const limits = useMemo(() => (catalog ? catalogLimits(catalog) : undefined), [catalog]);
 	const limit = contextLimitForModel(selectedModel, limits, cliContextWindow);
-	const contextLabel = formatContextMeasurement(contextTokens, limit);
+	const contextLabel = formatContextMeasurement(contextTokens, limit, localeTag(locale));
 	const cacheHitRate = useMemo(() => sessionCacheHitRate({ turns }), [turns]);
 	const { cost = 0, unpriced = turns.length, subscription = 0 } = pricing ?? {};
 	// Honest cost: show dollars only when at least one turn priced;
@@ -94,7 +99,7 @@ export function StatsBar({
 	const pricedCount = turns.length - unpriced - subscription;
 	const providers = pricing?.subscriptionProviders ?? subscriptionLabels(turns.map((turn) => turn.model));
 	const cliBilled = turns.some((turn) => turn.model.startsWith(`${CLAUDE_CODE_PROVIDER}:`));
-	const costLabel = planCostLabel(pricedCount > 0 ? cost : null, cliBilled ? [...providers, "CLI"] : providers);
+	const costLabel = planCostLabel(pricedCount > 0 ? cost : null, cliBilled ? [...providers, "CLI"] : providers, value => formatUsd(value, localeTag(locale)));
 
 	return (
 		<div
@@ -140,42 +145,38 @@ export function StatsBar({
 						style={{ zIndex: INTERACTION_LAYER_Z_BASE + popupLayer.order }}
 						className="absolute bottom-full left-1/2 mb-1.5 w-72 -translate-x-1/2 rounded-xl border bg-card p-3 text-xs shadow-xl"
 					>
-						<div className="mb-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">
-							Session stats
-						</div>
+						<div className="mb-2 text-xs font-medium uppercase tracking-wide text-muted-foreground"><UiText text={"Session stats"} /></div>
 						<div className="flex flex-col gap-1 text-muted-foreground">
 							<div className="flex justify-between gap-2">
-								<span>Context (last call)</span>
+								<span><UiText text={"Context (last call)"} /></span>
 								<span className="tabular-nums text-card-foreground">
 									{contextLabel}
 								</span>
 							</div>
 							{selectedModel?.startsWith(`${CLAUDE_CODE_PROVIDER}:`) && (
-								<p>Window reported by Claude Code; may be lower for auto-compaction.</p>
+								<p><UiText text={"Window reported by Claude Code; may be lower for auto-compaction."} /></p>
 							)}
 							<div className="flex justify-between gap-2">
-								<span>{subscription ? "Usage" : "Total cost"}</span>
+								<span>{subscription ? tr("Usage") : tr("Total cost")}</span>
 								<span className="tabular-nums text-card-foreground">{costLabel}</span>
 							</div>
 							{cacheHitRate !== null && (
 								<div data-testid="stats-cache-hit-rate" className="flex justify-between gap-2">
-									<span>Cache hit rate</span>
-									<span className="tabular-nums text-card-foreground">{(cacheHitRate * 100).toFixed(1)}%</span>
+									<span><UiText text={"Cache hit rate"} /></span>
+									<span className="tabular-nums text-card-foreground">{new Intl.NumberFormat(localeTag(locale), { style: "percent", minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(cacheHitRate)}</span>
 								</div>
 							)}
-							{providers.includes("ChatGPT") && <a href="https://chatgpt.com/settings/usage" target="_blank" rel="noreferrer" className="underline underline-offset-2">Manage ChatGPT usage</a>}
+							{providers.includes("ChatGPT") && <a href="https://chatgpt.com/settings/usage" target="_blank" rel="noreferrer" className="underline underline-offset-2"><UiText text={"Manage ChatGPT usage"} /></a>}
 							{unpriced > 0 && (
 								<div className="flex justify-between gap-2">
-									<span>Unpriced turns</span>
+									<span><UiText text={"Unpriced turns"} /></span>
 									<span className="tabular-nums text-card-foreground">{unpriced}</span>
 								</div>
 							)}
 						</div>
 						{turns.length > 0 && (
 							<>
-								<div className="mb-1 mt-2.5 border-t pt-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">
-									Turns
-								</div>
+								<div className="mb-1 mt-2.5 border-t pt-2 text-xs font-medium uppercase tracking-wide text-muted-foreground"><UiText text={"Turns"} /></div>
 								<ul className="flex max-h-56 flex-col gap-1 overflow-y-auto">
 									{turns.map((turn, i) => {
 										const c = pricing?.turnCosts[turn.id] ?? null;
@@ -185,8 +186,8 @@ export function StatsBar({
 													#{i + 1} · {prettyModel(turn.model, true)}
 												</span>
 												<span className="flex shrink-0 items-center gap-2 tabular-nums text-card-foreground">
-													<span className="text-muted-foreground">{turn.steps.length} steps</span>
-													<span>{turn.model.startsWith(`${CLAUDE_CODE_PROVIDER}:`) ? "CLI" : subscriptionLabel(turn.model) ?? (c === null ? "—" : formatUsd(c))}</span>
+													<span className="text-muted-foreground">{turn.steps.length}<UiText text={" steps"} /></span>
+													<span>{turn.model.startsWith(`${CLAUDE_CODE_PROVIDER}:`) ? tr("CLI") : subscriptionLabel(turn.model) ?? (c === null ? "—" : formatUsd(c, localeTag(locale)))}</span>
 												</span>
 											</li>
 										);

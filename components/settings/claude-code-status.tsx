@@ -1,20 +1,26 @@
 "use client";
+import { UiText, useLocale, useTranslate } from "@/components/i18n";
+import { translateUi, type UiLocale } from "@/lib/i18n";
+
 import { useCallback, useEffect, useRef, useState } from "react";
 import { CLAUDE_CODE_MINIMUM_VERSION, type ClaudeCodeStatus, type UserSettings } from "@/src/core";
 import { notifySettingsSaved, useSettingsSaved } from "@/components/settings-signal";
 import { Button } from "@/components/ui/button";
 import { Toggle } from "./controls";
 
-export function claudeCodeStatusLabel(status: ClaudeCodeStatus | null): string {
+export function claudeCodeStatusLabel(status: ClaudeCodeStatus | null, locale: UiLocale = "en"): string {
+	const tr = (message: string, values?: Record<string, string | number>) => translateUi(message, locale, values);
 	switch (status?.state) {
-		case "not-found": return "Not found";
-		case "meets-minimum": return `Version ${status.version} · meets minimum`;
-		case "update-required": return `Version ${status.version} · update required`;
-		default: return "Version could not be checked";
+		case "not-found": return tr("Not found");
+		case "meets-minimum": return tr("Version {version} · meets minimum", { version: status.version ?? "—" });
+		case "update-required": return tr("Version {version} · update required", { version: status.version ?? "—" });
+		default: return tr("Version could not be checked");
 	}
 }
 
 export function ClaudeCodeInstallationStatus() {
+	const tr = useTranslate();
+	const { locale } = useLocale();
 	const [enabled, setEnabled] = useState(false);
 	const [loaded, setLoaded] = useState(false);
 	const [saving, setSaving] = useState(false);
@@ -100,18 +106,18 @@ export function ClaudeCodeInstallationStatus() {
 
 	return <div className="space-y-2" data-testid="claude-code-installation">
 		<div className="flex items-center gap-3">
-			<span className="font-prose text-(length:--lh-prose-size) text-foreground">Claude Code</span>
-			<Toggle label="Claude Code" checked={enabled} disabled={!loaded || saving} onChange={(next) => void save(next)} />
+			<span className="font-prose text-(length:--lh-prose-size) text-foreground"><UiText text={"Claude Code"} /></span>
+			<Toggle label={tr("Claude Code")} checked={enabled} disabled={!loaded || saving} onChange={(next) => void save(next)} />
 		</div>
-		{error && <p role="alert" className="text-xs text-error">{error}</p>}
+		{error && <p role="alert" className="text-xs text-error"><UiText text={error} /></p>}
 		{enabled && <>
 			<div className="flex flex-wrap items-center gap-3">
-				<span role="status" className="text-xs text-muted-foreground">{busy ? "Checking…" : claudeCodeStatusLabel(status)}</span>
-				<Button type="button" size="xs" variant="outline" className="cursor-pointer disabled:cursor-not-allowed" disabled={busy} onClick={() => void refresh()} data-testid="claude-code-check-again">Check again</Button>
+				<span role="status" className="text-xs text-muted-foreground">{busy ? tr("Checking…") : claudeCodeStatusLabel(status, locale)}</span>
+				<Button type="button" size="xs" variant="outline" className="cursor-pointer disabled:cursor-not-allowed" disabled={busy} onClick={() => void refresh()} data-testid="claude-code-check-again"><UiText text={"Check again"} /></Button>
 			</div>
-			<p className="text-xs leading-relaxed text-muted-foreground"><strong className="font-medium">Install and authenticate Claude Code in your terminal, then select a Claude Code model here.</strong> LearnHarness starts it when needed—no background process required.</p>
-			<p className="text-xs leading-relaxed text-muted-foreground">Checks installation/version only—not authentication, model access, or quota. Claude Code controls billing. Requires v{CLAUDE_CODE_MINIMUM_VERSION}+. <a href="https://code.claude.com/docs/en/setup" target="_blank" rel="noreferrer" className="underline underline-offset-2 hover:text-foreground">Setup ↗</a></p>
-			<p className="text-xs leading-relaxed text-muted-foreground">Verify AI claims independently—they may be inaccurate, incomplete, misleading, or outdated.</p>
+			<p className="text-xs leading-relaxed text-muted-foreground"><strong className="font-medium"><UiText text={"Install and authenticate Claude Code in your terminal, then select a Claude Code model here."} /></strong><UiText text={" LearnHarness starts it when needed—no background process required."} /></p>
+			<p className="text-xs leading-relaxed text-muted-foreground"><UiText text={"Checks installation/version only—not authentication, model access, or quota. Claude Code controls billing. Requires v"} />{CLAUDE_CODE_MINIMUM_VERSION}+. <a href="https://code.claude.com/docs/en/setup" target="_blank" rel="noreferrer" className="underline underline-offset-2 hover:text-foreground"><UiText text={"Setup ↗"} /></a></p>
+			<p className="text-xs leading-relaxed text-muted-foreground"><UiText text={"Verify AI claims independently—they may be inaccurate, incomplete, misleading, or outdated."} /></p>
 		</>}
 	</div>;
 }

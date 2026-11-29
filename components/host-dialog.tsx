@@ -1,4 +1,6 @@
 "use client";
+import { useTranslate } from "@/components/i18n";
+
 
 import {
 	cloneElement, useCallback, useLayoutEffect, useRef, useState,
@@ -50,6 +52,7 @@ function OpenHostDialog({
 	onClose, layerId, ownerId, openingLease, initialFocusRef, headingRef, returnFocusFallback,
 	frame = <div />, backdropProps = {}, children, ...labels
 }: HostDialogProps) {
+	const tr = useTranslate();
 	const controller = useInteractionLayers();
 	const boundaryRef = useRef<HTMLDivElement>(null);
 	const popupRef = useRef<HTMLDivElement>(null);
@@ -149,7 +152,7 @@ function OpenHostDialog({
 					onUnmountAutoFocus={event => { event.preventDefault(); }}>
 					<div ref={boundaryRef} role="dialog" tabIndex={-1}
 						aria-modal={layer.active || undefined}
-						aria-label={labels["aria-label"] ?? frame.props["aria-label"]}
+						aria-label={tr(labels["aria-label"] ?? frame.props["aria-label"])}
 						aria-labelledby={labels["aria-labelledby"] ?? frame.props["aria-labelledby"]}
 						aria-describedby={labels["aria-describedby"] ?? frame.props["aria-describedby"]}
 						aria-hidden={!layer.active || undefined} inert={!layer.active}

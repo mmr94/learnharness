@@ -1,4 +1,6 @@
 "use client";
+import { UiText, useTranslate } from "@/components/i18n";
+
 
 import { useContext, useEffect, useMemo, useRef, useState } from "react";
 import { DownloadIcon } from "lucide-react";
@@ -100,23 +102,20 @@ export function DemoOutputCard({
 	messageId?: string;
 	initialInverted?: boolean;
 }) {
+	const tr = useTranslate();
 	const result = output as DemoResult | undefined;
 	if (!result || typeof result.html !== "string" || typeof result.title !== "string") {
 		return (
-			<div className="rounded-xl border bg-card p-4 text-sm text-muted-foreground">
-				Demo completed, but the result could not be displayed.
-			</div>
+			<div className="rounded-xl border bg-card p-4 text-sm text-muted-foreground"><UiText text={"Demo completed, but the result could not be displayed."} /></div>
 		);
 	}
 	const failed = result.html.length === 0;
 	if (failed) {
 		return (
 			<div className="rounded-xl border bg-card p-4 text-card-foreground" data-testid="demo-card-failed">
-				<div className="flex items-center gap-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">
-					Interactive demo
-					<span className="rounded bg-error/15 px-1.5 py-0.5 text-error">failed</span>
+				<div className="flex items-center gap-2 text-xs font-medium uppercase tracking-wide text-muted-foreground"><UiText text={"Interactive demo"} /><span className="rounded bg-error/15 px-1.5 py-0.5 text-error"><UiText text={"failed"} /></span>
 				</div>
-				<p className="mt-2 text-sm text-muted-foreground">{result.notes ?? "The demo could not be built."}</p>
+				<p className="mt-2 text-sm text-muted-foreground">{result.notes ?? tr("The demo could not be built.")}</p>
 			</div>
 		);
 	}
@@ -136,6 +135,7 @@ function DemoFrame({
 	messageId?: string;
 	initialInverted?: boolean;
 }) {
+	const tr = useTranslate();
 	const actions = useContext(ChatActionsContext);
 	const iframeRef = useRef<HTMLIFrameElement | null>(null);
 	const [state, setState] = useState<DemoBridgeState>(INITIAL_DEMO_BRIDGE_STATE);
@@ -176,23 +176,21 @@ function DemoFrame({
 			   figure card's grammar plus a name. Switch + download far right. */}
 			<div className="flex items-center justify-between gap-2">
 				<div className="flex min-w-0 items-baseline gap-2">
-					<span className="shrink-0 text-xs font-medium uppercase tracking-wide text-muted-foreground">
-						interactive demo
-					</span>
+					<span className="shrink-0 text-xs font-medium uppercase tracking-wide text-muted-foreground"><UiText text={"interactive demo"} /></span>
 					<span className="truncate text-xs font-medium tracking-wide text-foreground">{title}</span>
 				</div>
 				<div className="flex shrink-0 items-center gap-1.5">
 					<Toggle
 						checked={inverted}
 						onChange={toggleInverted}
-						label="Invert demo brightness"
-						title="Invert colors"
+						label={tr("Invert demo brightness")}
+						title={tr("Invert colors")}
 						discIcon={<InvertDiscIcon className="size-3" />}
 					/>
 					<button
 						type="button"
-						aria-label="Download demo as HTML"
-						title="Download as HTML"
+						aria-label={tr("Download demo as HTML")}
+						title={tr("Download as HTML")}
 						onClick={() => downloadFile(`${slugFilename(title)}.html`, html, "text/html")}
 						data-testid="demo-download"
 						className="rounded-md p-1.5 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
@@ -245,13 +243,14 @@ export function DemoErrorChip({
 	message: string;
 	onSend?: () => void;
 }) {
+	const tr = useTranslate();
 	return (
 		<div
 			className="mt-2 flex flex-wrap items-center gap-2 rounded-lg bg-error/10 px-3 py-2 text-sm text-error"
 			data-testid="demo-error-chip"
 		>
-			<span className="font-medium">This demo threw an error</span>
-			<span className="min-w-0 flex-1 truncate font-mono text-xs" title={message}>
+			<span className="font-medium"><UiText text={"This demo threw an error"} /></span>
+			<span className="min-w-0 flex-1 truncate font-mono text-xs" title={tr(message)}>
 				{message}
 			</span>
 			{onSend && (
@@ -260,9 +259,7 @@ export function DemoErrorChip({
 					onClick={onSend}
 					className="rounded-md border border-error/40 px-2 py-1 text-xs font-medium hover:bg-error/15"
 					data-testid="demo-error-send"
-				>
-					Send to teacher
-				</button>
+				><UiText text={"Send to teacher"} /></button>
 			)}
 		</div>
 	);

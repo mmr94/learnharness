@@ -1,4 +1,6 @@
 "use client";
+import { UiText, useTranslate } from "@/components/i18n";
+
 
 import { blurAfterPointerClick } from "@/components/focus-hygiene";
 import { kindOpen, useDisclosure } from "@/components/disclosure-store";
@@ -139,12 +141,14 @@ export type ReasoningTriggerProps = ComponentProps<
    for a few seconds"), bookkeeping for information we knowingly lose. The
    label pairs with the user's collapsed "Your thinking" rows — one
    language; motion (spinner + shimmer) stays the working signal. */
-const defaultGetThinkingMessage = (isStreaming: boolean) => {
+function DefaultThinkingMessage({ isStreaming }: { isStreaming: boolean }) {
+  const tr = useTranslate();
   if (isStreaming) {
-    return <Shimmer duration={1}>Thinking...</Shimmer>;
+    return <Shimmer duration={1}>{tr("Thinking...")}</Shimmer>;
   }
-  return <p>AGENT’S THINKING</p>;
-};
+  return <p><UiText text={"AGENT’S THINKING"} /></p>;
+}
+const defaultGetThinkingMessage = (isStreaming: boolean) => <DefaultThinkingMessage isStreaming={isStreaming} />;
 
 export const ReasoningTrigger = memo(
   ({
@@ -153,6 +157,7 @@ export const ReasoningTrigger = memo(
     getThinkingMessage = defaultGetThinkingMessage,
     ...props
   }: ReasoningTriggerProps) => {
+	const tr = useTranslate();
     const { isStreaming, isOpen } = useReasoning();
 
     return (
@@ -180,7 +185,7 @@ export const ReasoningTrigger = memo(
                 the component default (h-3) — IDENTICAL to the placeholder
                 spinner (owner, 2026-10-02): the handoff between the two
                 states must be visually seamless, one size everywhere. */}
-            {isStreaming && <BrailleSpinner label="Thinking" />}
+            {isStreaming && <BrailleSpinner label={tr("Thinking")} />}
             {getThinkingMessage(isStreaming)}
             <ChevronDownIcon
               className={cn(

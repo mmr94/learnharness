@@ -1,3 +1,4 @@
+import { msg, resolve, translate, bindText, bindAttribute, onLocaleChange, locale, setLocaleLifetime } from './i18n.js';
 import { mountLibraryTree } from './library-tree.js';
 import { createReviewController } from './review.js';
 import { mountDashboard } from './dashboard.js';
@@ -6,11 +7,11 @@ import { buildPracticeCards } from './practice-queue.js';
 const el = (tag, className, text) => {
   const node = document.createElement(tag);
   if (className) node.className = className;
-  if (text !== undefined) node.textContent = text;
+  if (text !== undefined) bindText(node, text);
   return node;
 };
 const message = error => error instanceof Error ? error.message : String(error);
-const generationSummary = (source, tokens) => `${source} (approximately ${tokens.toLocaleString()} input tokens)`;
+const generationSummary = (source, tokens, propositions = false) => msg(() => `${propositions ? translate(source) : source} (approximately ${tokens.toLocaleString(locale())} input tokens)`);
 const uuid = () => crypto.randomUUID();
 const flashcardsIcon = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M7 4h12a1 1 0 0 1 1 1v12"/><rect x="3" y="8" width="14" height="13" rx="2"/><path d="M6 12h8M6 16h5"/></svg>';
 const trashIcon = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7M14 10v7"/></svg>';
@@ -36,6 +37,7 @@ function parseSteps(text) {
 }
 
 export function activate(ctx) {
+  setLocaleLifetime(ctx.signal);
   for (const capability of ['mountMarkdown', 'mountKnowledgePicker', 'mountTree', 'openSurface', 'openMenu']) {
     if (typeof ctx.ui?.[capability] !== 'function') throw new Error(`Flashcards requires a newer LearnHarness host with ctx.ui.${capability}. Please update LearnHarness.`);
   }
@@ -69,16 +71,21 @@ export function activate(ctx) {
   function button(parent, label, action, signal, options = {}) {
     const slot = el('span', 'fc-button'); parent.append(slot);
     let pending = false, disabled = !!options.disabled;
-    const handle = widget(ctx.ui.mountButton(slot, { label, size: 'sm', variant: 'outline', ...options, onClick: async () => {
+    let current = { label, ...options };
+    const localized = () => ({ ...current, disabled: pending || disabled, label: translate(resolve(current.label)), ...(current.title === undefined ? {} : { title: translate(resolve(current.title)) }) });
+    const handle = widget(ctx.ui.mountButton(slot, { size: 'sm', variant: 'outline', ...localized(), onClick: async () => {
       if (pending || signal.aborted || disabled) return;
       pending = true; handle.update({ disabled: true });
       try { await action(); } finally { pending = false; if (!signal.aborted) handle.update({ disabled }); }
     } }, { signal }), signal);
-    return { update(props) { if (Object.hasOwn(props, 'disabled')) disabled = props.disabled; handle.update({ ...props, disabled: pending || disabled }); }, dispose: () => handle.dispose() };
+    const unlisten = onLocaleChange(() => handle.update(localized()), signal);
+    return { update(props) { current = { ...current, ...props }; if (Object.hasOwn(props, 'disabled')) disabled = props.disabled; handle.update({ ...localized(), disabled: pending || disabled }); }, dispose: () => { unlisten(); handle.dispose(); } };
   }
   function markdown(parent, text, signal) {
     const slot = el('div', 'fc-markdown'); parent.append(slot);
-    return widget(ctx.ui.mountMarkdown(slot, { text: text || '' }, { signal }), signal);
+    const handle = widget(ctx.ui.mountMarkdown(slot, { text: resolve(text) || '' }, { signal }), signal);
+    if (typeof text === 'object' && text) onLocaleChange(() => handle.update({ text: resolve(text) }), signal);
+    return handle;
   }
   async function mutate(operation, input, signal) {
     const value = await ctx.call(operation, input);
@@ -88,16 +95,17 @@ export function activate(ctx) {
   function field(parent, label, value, type = 'text') {
     const wrapper = el('label', 'fc-field'), input = el(type === 'textarea' ? 'textarea' : 'input', 'fc-input');
     if (type !== 'textarea') input.type = type;
-    input.value = String(value ?? ''); wrapper.append(el('span', 'fc-label', label), input); parent.append(wrapper); return input;
+    input.value = String(value ?? ''); wrapper.append(el('span', 'fc-label', msg(label)), input); parent.append(wrapper); return input;
   }
   function dialog(title, parentSignal, build, closeLabel = 'Cancel') {
     let handle;
-    handle = ctx.ui.openDialog({ title, content: (container, hostSignal) => {
+    handle = ctx.ui.openDialog({ title: resolve(title), content: (container, hostSignal) => {
       const scope = lifetime(parentSignal, hostSignal, ctx.signal), root = el('div', 'fc-root fc-dialog');
+      onLocaleChange(() => handle?.update({ title: resolve(title) }), scope.signal);
       const error = el('p', 'fc-error'); error.setAttribute('role', 'alert');
       root.append(el('h2', 'fc-dialog-heading', title)); container.append(root);
       const actions = el('div', 'fc-actions');
-      const run = action => async () => { try { await action(); } catch (cause) { if (!scope.signal.aborted) error.textContent = message(cause); } };
+      const run = action => async () => { try { await action(); } catch (cause) { if (!scope.signal.aborted) bindText(error, msg(message(cause))); } };
       build({ root, actions, signal: scope.signal, run, close: () => handle?.dispose() });
       root.append(error, actions); button(actions, closeLabel, () => handle?.dispose(), scope.signal, { variant: 'ghost' });
       return () => { scope.abort(); root.remove(); };
@@ -109,15 +117,15 @@ export function activate(ctx) {
       const preflight = await ctx.call('preflight', { propositionIds: [...propositionIds] });
       if (signal.aborted) return;
       const requestId = uuid();
-      dialog('Generate flashcards', signal, ({ root, actions, signal: ds, run, close }) => {
-        root.append(el('p', 'fc-muted', generationSummary(`${preflight.propositionCount} propositions`, preflight.estimatedTokens)));
+      dialog(msg('Generate flashcards'), signal, ({ root, actions, signal: ds, run, close }) => {
+        root.append(el('p', 'fc-muted', generationSummary(`${preflight.propositionCount} propositions`, preflight.estimatedTokens, true)));
         button(actions, 'Start', run(async () => { if (await mutate('start-generation', { preflightId: preflight.id, requestId }, ds)) close(); }), ds, { variant: 'default' });
       });
     } catch (error) { if (!signal.aborted) showError(message(error)); }
   }
   function confirmFileGeneration(preflight, notices, signal, onStarted) {
     const requestId = uuid();
-    dialog('Generate flashcards', signal, ({ root, actions, signal: ds, run, close }) => {
+    dialog(msg('Generate flashcards'), signal, ({ root, actions, signal: ds, run, close }) => {
       root.append(el('p', 'fc-muted fc-file-name', generationSummary(preflight.name, preflight.estimatedTokens)));
       for (const notice of notices) root.append(el('p', 'fc-muted', notice));
       button(actions, 'Start', run(async () => {
@@ -129,14 +137,14 @@ export function activate(ctx) {
   }
   function cueFields(root, cue = {}) {
     return {
-      question: field(root, 'Question (Markdown)', cue.question, 'textarea'),
-      answer: field(root, 'Answer (Markdown)', cue.answer, 'textarea'),
+      question: field(root, msg('Question (Markdown)'), cue.question, 'textarea'),
+      answer: field(root, msg('Answer (Markdown)'), cue.answer, 'textarea'),
     };
   }
   function createCard(deck, proposition, signal, onCreated) {
     const requestId = uuid();
-    dialog(proposition ? 'Add cue' : 'Create card', signal, ({ root, actions, signal: ds, run, close }) => {
-      const name = proposition ? null : field(root, 'Name', '');
+    dialog(proposition ? msg('Add cue') : msg('Create card'), signal, ({ root, actions, signal: ds, run, close }) => {
+      const name = proposition ? null : field(root, msg('Name'), '');
       const { question, answer } = cueFields(root);
       button(actions, 'Save', run(async () => {
         const created = await ctx.call(proposition ? 'create-cue' : 'create-card', {
@@ -149,7 +157,7 @@ export function activate(ctx) {
     });
   }
   function editCue(proposition, cue, signal) {
-    dialog('Edit cue', signal, ({ root, actions, signal: ds, run, close }) => {
+    dialog(msg('Edit cue'), signal, ({ root, actions, signal: ds, run, close }) => {
       const { question, answer } = cueFields(root, cue);
       button(actions, 'Save', run(async () => { if (await mutate('save-cue', { propositionId: proposition.id, cueId: cue.id, question: question.value, answer: answer.value, version: proposition.version }, ds)) close(); }), ds, { variant: 'default' });
     });
@@ -162,11 +170,11 @@ export function activate(ctx) {
     const selected = new Set(scope.cueIds ?? []);
     const count = state.propositions.reduce((n, p) => n + p.cues.filter(c => !c.deleted && (whole.has(p.id) || selected.has(c.id))).length, 0);
     const request = { ...structuredClone(scope), revision: state.revision, requestId: uuid() };
-    dialog('Delete flashcards?', signal, ({ root, actions, signal: ds, run, close }) => {
+    dialog(msg('Delete flashcards?'), signal, ({ root, actions, signal: ds, run, close }) => {
       const description = el('div', 'fc-muted fc-delete-description'); root.append(description);
-      markdown(description, `${count} ${count === 1 ? 'cue' : 'cues'} will be deleted from every deck. Targets with no remaining cues and their schedules will be removed. Past review statistics are kept. Learning-graph data is unchanged.`, ds);
+      markdown(description, msg(`${count} ${count === 1 ? 'cue' : 'cues'} will be deleted from every deck. Targets with no remaining cues and their schedules will be removed. Past review statistics are kept. Learning-graph data is unchanged.`), ds);
       const label = el('label', 'fc-check'), emptyDecks = el('input'); emptyDecks.type = 'checkbox'; emptyDecks.checked = true;
-      label.append(emptyDecks, document.createTextNode('Delete empty decks too')); root.append(label);
+      label.append(emptyDecks, el('span', '', msg('Delete empty decks too'))); root.append(label);
       const note = el('p', 'fc-muted'); root.append(note);
       let submitted;
       const confirm = button(actions, 'Delete', run(async () => {
@@ -177,7 +185,7 @@ export function activate(ctx) {
       observe(current => {
         if (!current) return;
         const blocked = !!activeBatch(current.batch);
-        note.textContent = blocked ? deletionBlocked : '';
+        bindText(note, msg(blocked ? deletionBlocked : ''));
         confirm.update({ disabled: blocked, title: blocked ? deletionBlocked : undefined });
       }, ds);
     });
@@ -197,8 +205,8 @@ export function activate(ctx) {
     }, 'Close');
   }
   function memberships(proposition, state, signal) {
-    dialog('Deck memberships', signal, ({ root, actions, signal: ds, run, close }) => {
-      root.append(el('p', 'fc-muted', 'Memberships share the same cues, schedule, and history. Keep at least one deck.'));
+    dialog(msg('Deck memberships'), signal, ({ root, actions, signal: ds, run, close }) => {
+      root.append(el('p', 'fc-muted', msg('Memberships share the same cues, schedule, and history. Keep at least one deck.')));
       const choices = state.decks.map(deck => {
         const label = el('label', 'fc-check'), input = el('input'); input.type = 'checkbox'; input.checked = proposition.memberships.includes(deck.id);
         label.append(input, document.createTextNode(deck.name)); root.append(label); return { id: deck.id, input };
@@ -211,8 +219,8 @@ export function activate(ctx) {
     });
   }
   function editDeck(deck, signal) {
-    dialog(deck ? 'Deck settings' : 'Create deck', signal, ({ root, actions, signal: ds, run, close }) => {
-      const name = field(root, 'Deck name', deck?.name || ''), limit = deck ? field(root, 'New propositions per day', deck.newLimit, 'number') : null;
+    dialog(deck ? msg('Deck settings') : msg('Create deck'), signal, ({ root, actions, signal: ds, run, close }) => {
+      const name = field(root, msg('Deck name'), deck?.name || ''), limit = deck ? field(root, msg('New propositions per day'), deck.newLimit, 'number') : null;
       if (limit) { limit.min = '0'; limit.step = '1'; }
       button(actions, deck ? 'Save' : 'Create', run(async () => {
         if (!name.value.trim()) throw new Error('Enter a deck name.');
@@ -230,13 +238,13 @@ export function activate(ctx) {
     const view = lifetime(hostSignal, ctx.signal), signal = view.signal;
     const root = el('div', 'fc-root fc-library'), toolbar = el('div', 'fc-toolbar'), error = el('p', 'fc-error');
     error.setAttribute('role', 'alert');
-    const showError = text => { if (!signal.aborted) error.textContent = text; };
+    const showError = text => { if (!signal.aborted) bindText(error, msg(text)); };
     const guarded = action => async () => { try { await action(); } catch (cause) { showError(message(cause)); } };
     const review = createReviewController({ ctx, signal, button, markdown, onRated: () => { void refresh(); } });
     const practice = scope => review.openPractice(buildPracticeCards(snapshot, scope));
     const pickerSlot = el('div', 'fc-picker'), fileInput = el('input'), fileStatus = el('p', 'fc-muted fc-file-status');
     const canConvertFiles = typeof ctx.documents?.toMarkdown === 'function';
-    fileInput.type = 'file'; fileInput.multiple = false; fileInput.hidden = true; fileInput.setAttribute('aria-label', 'Choose a file for flashcards');
+    fileInput.type = 'file'; fileInput.multiple = false; fileInput.hidden = true; bindAttribute(fileInput, 'aria-label', 'Choose a file for flashcards');
     fileStatus.setAttribute('role', 'status');
     let generationIds = [], generationButton, fileButton, filePreparing = false, cleanupMessage = null;
     function updateGenerationButtons() {
@@ -252,9 +260,9 @@ export function activate(ctx) {
     fileButton = button(toolbar, 'Generate from file…', () => fileInput.click(), signal, { disabled: !canConvertFiles, title: canConvertFiles ? undefined : 'Update LearnHarness to generate flashcards from files.' });
     toolbar.append(fileInput);
     const deckPanel = el('section', 'fc-deck-panel'), deckToolbar = el('div', 'fc-deck-toolbar');
-    deckPanel.setAttribute('aria-label', 'Decks');
+    bindAttribute(deckPanel, 'aria-label', 'Decks');
     const searchLabel = el('label', 'fc-search'), search = el('input', 'fc-input');
-    search.type = 'search'; search.placeholder = 'Search decks, propositions, and cues'; search.setAttribute('aria-label', 'Search flashcards'); searchLabel.append(search);
+    search.type = 'search'; bindAttribute(search, 'placeholder', 'Search decks, propositions, and cues'); bindAttribute(search, 'aria-label', 'Search flashcards'); searchLabel.append(search);
     const batchArea = el('div'), selectionActions = el('div', 'fc-actions fc-selection-actions'), selectionCount = el('span', 'fc-muted'), treeSlot = el('div', 'fc-tree');
     const scopeActions = el('div', 'fc-actions fc-scope-actions'), selectionSummary = el('div', 'fc-selection-summary');
     selectionSummary.append(selectionCount); selectionActions.append(scopeActions, selectionSummary);
@@ -267,7 +275,7 @@ export function activate(ctx) {
     const clearSelection = button(selectionSummary, 'Clear', () => tree.clearSelection(), signal, { variant: 'ghost', disabled: true });
     const updateSelection = () => {
       const selected = selection.count > 0;
-      selectionCount.textContent = `${selection.count} selected`;
+      bindText(selectionCount, msg(`${selection.count} selected`));
       reviewAction.update({ label: selected ? 'Review selected' : 'Review all', disabled: selected && !selection.cueIds.length });
       practiceAction.update({ label: selected ? 'Practice selected' : 'Practice all', disabled: selected ? !selection.cueIds.length : !hasPracticeCards });
       const blocked = !!activeBatch(snapshot?.batch);
@@ -305,11 +313,11 @@ export function activate(ctx) {
       const files = [...(fileInput.files || [])]; fileInput.value = '';
       if (signal.aborted || !canConvertFiles || filePreparing || activeBatch(snapshot?.batch) || !files.length) return;
       if (files.length !== 1) { showError('Choose one file at a time.'); return; }
-      filePreparing = true; error.textContent = ''; fileStatus.textContent = 'Converting file…'; updateGenerationButtons();
+      filePreparing = true; error.textContent = ''; bindText(fileStatus, msg('Converting file…')); updateGenerationButtons();
       try {
         const converted = await ctx.documents.toMarkdown(files[0], { signal });
         if (signal.aborted) return;
-        fileStatus.textContent = 'Preparing generation…';
+        bindText(fileStatus, msg('Preparing generation…'));
         const preflight = await ctx.call('preflight-file', { name: converted.name, markdown: converted.markdown });
         if (signal.aborted) return;
         if (preflight.existingSourceId) {
@@ -333,10 +341,10 @@ export function activate(ctx) {
       if (!batch || (batch.status === 'completed' && !batch.error && !batch.chunks.some(chunk => chunk.error) && !emptyFileResult)) return;
       const bs = batchScope.signal, panel = el('section', 'fc-batch'); batchArea.append(panel);
       if (batch.kind === 'file') panel.append(el('p', 'fc-muted fc-file-name', batch.name));
-      panel.append(el('p', '', `Generation: ${batch.status} · ${batch.completed}/${batch.total} chunks · ${batch.added} cues added`));
-      if (emptyFileResult) panel.append(el('p', '', 'No flashcards were generated from this file.'));
-      for (const chunk of batch.chunks.filter(chunk => chunk.error)) panel.append(el('p', 'fc-error', `Chunk ${chunk.id}: ${chunk.error}`));
-      if (batch.error) panel.append(el('p', 'fc-error', batch.error));
+      panel.append(el('p', '', msg(`Generation: ${batch.status} · ${batch.completed}/${batch.total} chunks · ${batch.added} cues added`)));
+      if (emptyFileResult) panel.append(el('p', '', msg('No flashcards were generated from this file.')));
+      for (const chunk of batch.chunks.filter(chunk => chunk.error)) panel.append(el('p', 'fc-error', msg(`Chunk ${chunk.id}: ${chunk.error}`)));
+      if (batch.error) panel.append(el('p', 'fc-error', msg(batch.error)));
       const controls = el('div', 'fc-actions'); panel.append(controls);
       if (activeBatch(batch)) button(controls, 'Cancel generation', guarded(() => mutate('cancel-generation', { batchId: batch.id }, signal)), bs);
       if (!activeBatch(batch) && (batch.kind === 'file' ? batch.failedChunkIds?.length : batch.failedTargetIds?.length)) button(controls, 'Retry failed…', () => batch.kind === 'file' ? retryFileGeneration(batch.id) : confirmGeneration(batch.failedTargetIds, signal, showError), bs);
@@ -346,7 +354,7 @@ export function activate(ctx) {
     observe((state, loadError) => {
       if (signal.aborted) return; if (loadError) { showError(loadError); return; }
       if (state.cleanupError) { cleanupMessage = state.cleanupError; showError(cleanupMessage); }
-      else if (cleanupMessage && error.textContent === cleanupMessage) { error.textContent = ''; cleanupMessage = null; }
+      else if (cleanupMessage && error.textContent === translate(cleanupMessage)) { error.textContent = ''; cleanupMessage = null; }
       updateGenerationButtons(); renderBatch(state.batch); tree.update(state, search.value);
       hasPracticeCards = state.propositions.some(p => !p.archived && p.cues.some(c => !c.deleted)); updateSelection();
       dashboard.update(state.statistics);
@@ -361,13 +369,13 @@ export function activate(ctx) {
     let initialized = false, rows, followRows, modelPicker, thinkingPicker, modelPickers, modelRow, thinkingRow, catalog = null;
     let overrideDraft = false, modelBusy = false;
     const followingCheap = settings => !overrideDraft && !settings.modelOverride && settings.thinkingOverride == null;
-    const showError = cause => { if (!signal.aborted) error.textContent = message(cause); };
+    const showError = cause => { if (!signal.aborted) bindText(error, msg(message(cause))); };
     const save = async patch => {
       try { const state = await ctx.call('save-settings', patch); if (signal.aborted) return; error.textContent = ''; publish(state); rows?.update({ rows: settingsRows(snapshot.settings) }); updateModels(snapshot.settings); }
       catch (cause) { showError(cause); throw cause; }
     };
     const settingsRows = settings => {
-      const row = (key, label, value, type, parse = value => value, extras = {}) => ({ key, label, value, type, ...extras, onChange: async value => { try { await save({ [key]: parse(value) }); } catch (cause) { showError(cause); throw cause; } } });
+      const row = (key, label, value, type, parse = value => value, extras = {}) => ({ key, label: translate(label), value, type, ...extras, onChange: async value => { try { await save({ [key]: parse(value) }); } catch (cause) { showError(cause); throw cause; } } });
       return [
         row('retention', 'Desired retention (%)', settings.retention * 100, 'number', value => Number(value) / 100, { min: 70, max: 99, step: 1 }),
         row('learningSteps', 'Learning steps (minutes)', settings.learningSteps.map(value => `${value}m`).join(' '), 'text', parseSteps),
@@ -382,7 +390,7 @@ export function activate(ctx) {
       try { await save(patch); if (!signal.aborted) overrideDraft = false; }
       finally { modelBusy = false; if (!signal.aborted) updateModels(snapshot.settings); }
     };
-    const followCheapRow = settings => ({ key: 'followCheapSlot', label: 'Model', description: 'Follow cheap slot', type: 'toggle', value: followingCheap(settings), disabled: modelBusy,
+    const followCheapRow = settings => ({ key: 'followCheapSlot', label: translate('Model'), description: translate('Follow cheap slot'), type: 'toggle', value: followingCheap(settings), disabled: modelBusy,
       onChange: async follow => {
         if (modelBusy || signal.aborted) return;
         if (follow) await changeModels({ modelOverride: null, thinkingOverride: null });
@@ -416,6 +424,7 @@ export function activate(ctx) {
         void ctx.call('get-catalog').then(value => { if (!signal.aborted) { catalog = value; updateModels(snapshot.settings); } }).catch(showError);
       } else { rows.update({ rows: settingsRows(state.settings) }); updateModels(state.settings); }
     }, signal);
+    onLocaleChange(() => { if (snapshot) { rows?.update({ rows: settingsRows(snapshot.settings) }); updateModels(snapshot.settings); } }, signal);
     return () => { scope.abort(); root.remove(); };
   }
   registrations.push(ctx.registerView({ id: 'library', name: 'Flashcards', mount: mountLibrary }));

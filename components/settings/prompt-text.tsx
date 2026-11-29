@@ -1,4 +1,6 @@
 "use client";
+import { useTranslate } from "@/components/i18n";
+
 
 import { useLayoutEffect, useRef, type RefObject } from "react";
 import { HostMarkdown } from "@/components/host-markdown";
@@ -11,6 +13,7 @@ export function PromptText({ text, preview, fieldRef, onChange, busy }: {
 	onChange?: (text: string) => void;
 	busy?: boolean;
 }) {
+	const tr = useTranslate();
 	const gutter = useRef<HTMLDivElement>(null);
 	const lines = text.split(/\r\n|\r|\n/);
 	const wrapping = "whitespace-pre-wrap [overflow-wrap:anywhere]";
@@ -46,7 +49,7 @@ export function PromptText({ text, preview, fieldRef, onChange, busy }: {
 				</div>
 				<textarea
 					ref={fieldRef}
-					aria-label={onChange ? "Override Markdown" : "Default Markdown"}
+					aria-label={tr(onChange ? "Override Markdown" : "Default Markdown")}
 					value={text}
 					readOnly={!onChange || busy}
 					spellCheck={false}
@@ -57,7 +60,7 @@ export function PromptText({ text, preview, fieldRef, onChange, busy }: {
 				/>
 			</div>
 		</div>
-		{preview && <div className="h-full overflow-auto p-4" tabIndex={0} aria-label="Rendered Markdown">
+		{preview && <div className="h-full overflow-auto p-4" tabIndex={0} aria-label={tr("Rendered Markdown")}>
 			<HostMarkdown text={text} />
 		</div>}
 	</div>;

@@ -1,4 +1,6 @@
 "use client";
+import { UiText, useTranslate } from "@/components/i18n";
+
 
 /**
  * Keyboard shortcuts — window-bubble fallback and registry dispatch.
@@ -170,6 +172,7 @@ export function KeyboardShortcuts() {
  *  Until the settings milestone ships an editor, this is how shortcuts
  *  stay discoverable. */
 function CheatSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
+	const tr = useTranslate();
 	const headingId = useId();
 	const { rows: pluginRows } = usePluginShortcutRows();
 	const scopes = ["global", "chat", "graph"] as const;
@@ -190,8 +193,8 @@ function CheatSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
 			/>}
 		>
 				<div className="mb-4 flex items-baseline justify-between">
-					<span id={headingId} role="heading" aria-level={2} className="text-sm font-medium text-card-foreground">Keyboard shortcuts</span>
-					<span className="text-xs text-muted-foreground">Esc to close</span>
+					<span id={headingId} role="heading" aria-level={2} className="text-sm font-medium text-card-foreground"><UiText text={"Keyboard shortcuts"} /></span>
+					<span className="text-xs text-muted-foreground"><UiText text={"Esc to close"} /></span>
 				</div>
 				{scopes.map((scope) => {
 					const actions = KEYBOARD_ACTIONS.filter((a) => a.scope === scope);
@@ -199,16 +202,16 @@ function CheatSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
 					return (
 						<div key={scope} className="mb-4">
 							<div className="mb-1.5 text-xs uppercase tracking-widest text-muted-foreground/70">
-								{scopeLabels[scope]}
+								<UiText text={scopeLabels[scope]} />
 							</div>
 							<div className="flex flex-col gap-1">
 								{actions.map((a) => {
 									const binding = bindingForAction(a.id);
 									return (
 										<div key={a.id} className="flex items-center justify-between gap-4 text-sm">
-											<span className="text-muted-foreground">{a.label}</span>
+											<span className="text-muted-foreground"><UiText text={a.label} /></span>
 											<kbd className="rounded-md border border-border bg-background px-1.5 py-0.5 font-mono text-xs text-card-foreground">
-												{binding ? formatBinding(binding) : "Unbound"}
+												{binding ? formatBinding(binding) : tr("Unbound")}
 											</kbd>
 										</div>
 									);
@@ -220,8 +223,8 @@ function CheatSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
 				{[...new Set(pluginRows.map(row => row.pluginId))].map(pluginId => <div key={pluginId} className="mb-4" data-testid={`kbd-cheat-plugin-${pluginId}`}>
 					<div className="mb-1.5 text-xs uppercase tracking-widest text-muted-foreground/70">{pluginRows.find(row => row.pluginId === pluginId)!.pluginName}</div>
 					{pluginRows.filter(row => row.pluginId === pluginId).map(row => <div key={row.id} className="mb-1 text-sm">
-						<div className="flex items-center justify-between gap-4"><span className="text-muted-foreground">{row.name}</span><kbd className="rounded-md border border-border bg-background px-1.5 py-0.5 font-mono text-xs text-card-foreground">{row.binding ? formatBinding(row.binding) : "Unbound"}</kbd></div>
-						<div className="text-xs text-muted-foreground/70">{pluginShortcutScopeLabel(row)}{row.reason ? ` · Inactive: ${row.reason}` : ""}</div>
+						<div className="flex items-center justify-between gap-4"><span className="text-muted-foreground"><UiText text={row.name} /></span><kbd className="rounded-md border border-border bg-background px-1.5 py-0.5 font-mono text-xs text-card-foreground">{row.binding ? formatBinding(row.binding) : tr("Unbound")}</kbd></div>
+						<div className="text-xs text-muted-foreground/70"><UiText text={pluginShortcutScopeLabel(row)} />{row.reason ? tr(" · Inactive: {value0}", { value0: tr(row.reason) }) : ""}</div>
 					</div>)}
 				</div>)}
 		</HostDialog>

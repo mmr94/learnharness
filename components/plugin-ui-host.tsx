@@ -1,4 +1,6 @@
 "use client";
+import { UiText, useTranslate } from "@/components/i18n";
+
 
 import { Component, useEffect, useLayoutEffect, useRef, useSyncExternalStore, type ReactNode } from "react";
 import { createPortal } from "react-dom";
@@ -282,6 +284,7 @@ export function PluginUiHost({ store }: { store: PluginUiStore }) {
 }
 
 function PluginMenu({ anchor, items, label, preferredSide = "down", closeMenu, runtime }: PluginMenuProps & { anchor: HTMLElement; runtime: Runtime; closeMenu(): boolean }) {
+	const tr = useTranslate();
 	const root = useRef<HTMLDivElement>(null);
 	const anchorRef = useRef(anchor);
 	const controller = useInteractionLayers();
@@ -300,11 +303,11 @@ function PluginMenu({ anchor, items, label, preferredSide = "down", closeMenu, r
 		return () => document.removeEventListener("pointerdown", pointer);
 	});
 	return <MenuShell anchorRef={anchorRef} testid="plugin-menu" onClose={close} preferredSide={preferredSide} menuClass="flex w-56 flex-col gap-0.5 rounded-xl border bg-card p-2 text-xs shadow-xl">
-		<div ref={root} role="menu" aria-label={label}>{items.map((item) => <button type="button" role="menuitem" key={item.key} disabled={item.disabled}
+		<div ref={root} role="menu" aria-label={tr(label)}>{items.map((item) => <button type="button" role="menuitem" key={item.key} disabled={item.disabled}
 			className="flex w-full rounded-lg px-2 py-1.5 text-left text-card-foreground transition-colors hover:bg-muted disabled:opacity-40"
 			onClick={() => {
 				try { void Promise.resolve(item.onSelect()).then(() => close()).catch(runtime.report); } catch (error) { runtime.report(error); }
-			}}>{item.label}</button>)}</div>
+			}}><UiText text={item.label} /></button>)}</div>
 	</MenuShell>;
 }
 
@@ -336,6 +339,7 @@ function PluginContent({ content, runtime, className }: Pick<PluginDialogProps, 
 }
 
 function PluginDialog({ title, content, onClose, runtime, opener }: PluginDialogProps & { runtime: Runtime; opener: HTMLElement | null }) {
+	const tr = useTranslate();
 	const controller = useInteractionLayers();
 	const ownerId = useRef(controller.ownerOf(opener)?.id ?? null);
 	const closing = useRef(false);
@@ -348,13 +352,13 @@ function PluginDialog({ title, content, onClose, runtime, opener }: PluginDialog
 		runtime.dispose();
 		return "closed";
 	};
-	return <HostDialog open onClose={close} ownerId={ownerId.current} aria-label={title}
+	return <HostDialog open onClose={close} ownerId={ownerId.current} aria-label={tr(title)}
 		backdropProps={{ className: "fixed inset-0 z-50 flex items-center justify-center bg-background/80 backdrop-blur-sm" }}
 		frame={<div data-plugin-ui-dialog="" tabIndex={-1} className="relative mx-4 flex max-h-[85vh] w-full max-w-lg flex-col overflow-hidden rounded-xl border bg-card shadow-lg outline-none" />}>
 		<div data-plugin-ui-dialog-scroll="" className="min-h-0 overflow-y-auto p-5">
 			<PluginContent content={content} runtime={runtime} />
 		</div>
-		<button type="button" aria-label="Close dialog" title="Close" onClick={close}
+		<button type="button" aria-label={tr("Close dialog")} title={tr("Close")} onClick={close}
 			className="absolute right-2 top-2 z-10 size-7 rounded-sm text-muted-foreground transition-colors hover:bg-accent hover:text-foreground">
 			<svg viewBox="0 0 16 16" className="mx-auto size-3.5" fill="none" stroke="currentColor" strokeWidth="1.5">
 				<path d="M4 4l8 8M12 4l-8 8" />

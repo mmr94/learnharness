@@ -1,3 +1,4 @@
+import { msg, resolve, translate, bindText, bindAttribute, onLocaleChange, locale } from './i18n.js';
 // Page-bound review, using only the public plugin UI and RPC contracts.
 const ratings = ["Again", "Hard", "Good", "Easy"];
 const ratingOptions = label => {
@@ -14,7 +15,7 @@ const message = error => error instanceof Error ? error.message : String(error);
 const el = (tag, className, text) => {
   const node = document.createElement(tag);
   if (className) node.className = className;
-  if (text !== undefined) node.textContent = text;
+  if (text !== undefined) bindText(node, text);
   return node;
 };
 const interval = ms => {
@@ -70,11 +71,11 @@ export function createReviewController({ ctx, signal, button, markdown, onRated 
       const stage = el("div", "fc-review-stage"), title = el("h2", "fc-review-title");
       stage.tabIndex = -1;
       stage.setAttribute("role", "group");
-      stage.setAttribute("aria-label", practice ? "Flashcard practice" : "Flashcard review");
+      bindAttribute(stage, "aria-label", practice ? "Flashcard practice" : "Flashcard review");
       stage.setAttribute("data-plugin-initial-focus", "");
       title.hidden = true;
       const card = el("div", "fc-review-card"), footer = el("div", "fc-review-footer"), bottom = el("div", "fc-review-bottom");
-      const practiceNote = practice ? el("p", "fc-review-meta fc-practice-note", "Practice mode does not change your review schedule.") : null;
+      const practiceNote = practice ? el("p", "fc-review-meta fc-practice-note", msg("Practice mode does not change your review schedule.")) : null;
       stage.append(title, card, bottom, footer);
       root.append(stage);
       if (practiceNote) root.append(practiceNote);
@@ -103,13 +104,13 @@ export function createReviewController({ ctx, signal, button, markdown, onRated 
         const answer = el("div", "fc-answer"), actions = el("div", "fc-actions"), error = el("p", "fc-error");
         error.setAttribute("role", "alert");
         card.append(answer); footer.append(actions, error);
-        if (count !== undefined) bottom.append(el("p", "fc-review-remaining", count));
+        if (count !== undefined) bottom.append(el("p", "fc-review-remaining", msg(count)));
         return { answer, actions, error };
       }
       function control(parent, label, action, cs, hint, options = {}) {
         const wrapper = el("div", "fc-rating"); parent.append(wrapper);
         const handle = button(wrapper, label, action, cs, options);
-        wrapper.append(el("span", "fc-shortcut", hint));
+        wrapper.append(el("span", "fc-shortcut", msg(hint)));
         return handle;
       }
       function nextPractice() {
@@ -117,7 +118,7 @@ export function createReviewController({ ctx, signal, button, markdown, onRated 
         // Capture this presentation's cue so an overlapping stale control cannot
         // reveal consumed material or advance the shared queue a second time.
         const cs = reset(), index = practiceIndex, cue = practiceCards[index];
-        if (!cue) { footer.append(el("p", "fc-review-meta", "Practice complete.")); return; }
+        if (!cue) { footer.append(el("p", "fc-review-meta", msg("Practice complete."))); return; }
         const remaining = practiceCards.length - index - 1;
         const { answer, actions } = question(cue, cs, `${remaining} ${remaining === 1 ? 'card' : 'cards'} remaining`);
         let revealButton;
@@ -139,13 +140,13 @@ export function createReviewController({ ctx, signal, button, markdown, onRated 
       async function nextReview() {
         if (content.signal.aborted) return;
         const pending = reset();
-        footer.append(el("p", "fc-review-meta", "Loading next card…"));
+        footer.append(el("p", "fc-review-meta", msg("Loading next card…")));
         try {
           const result = await ctx.call("next-review", scope);
           if (pending.aborted) return;
           const cs = reset();
           if (!result.ticket) {
-            footer.append(el("p", "fc-review-meta", result.nextDue ? `No cards ready. Next due ${new Date(result.nextDue).toLocaleString()}.` : "No cards due in this selection."));
+            footer.append(el("p", "fc-review-meta", result.nextDue ? msg(() => `No cards ready. Next due ${new Date(result.nextDue).toLocaleString(locale())}.`) : msg("No cards due in this selection.")));
             if (result.nextDue) {
               const arm = () => {
                 if (cs.aborted) return;
@@ -162,7 +163,7 @@ export function createReviewController({ ctx, signal, button, markdown, onRated 
           const requests = new Map();
           const failed = cause => {
             if (cs.aborted) return;
-            error.textContent = message(cause);
+            bindText(error, msg(message(cause)));
             if (!retryButton) retryButton = retry(footer, cs);
           };
           revealAction = async () => {
@@ -214,7 +215,7 @@ export function createReviewController({ ctx, signal, button, markdown, onRated 
         } catch (cause) {
           if (pending.aborted) return;
           const cs = reset();
-          const error = el("p", "fc-error", message(cause)); error.setAttribute("role", "alert"); footer.append(error);
+          const error = el("p", "fc-error", msg(message(cause))); error.setAttribute("role", "alert"); footer.append(error);
           retry(footer, cs);
         }
       }
@@ -245,7 +246,8 @@ export function createReviewController({ ctx, signal, button, markdown, onRated 
     try {
       // Capture the active page now, never after awaiting a review RPC. Content
       // can mount either during this call or later; it owns starting the request.
-      handle = ctx.ui.openSurface({ title: practice ? "Flashcard practice" : "Flashcard review", background: "dimmed", content: mount, onClose: close }, { signal: session.signal });
+      handle = ctx.ui.openSurface({ title: translate(practice ? "Flashcard practice" : "Flashcard review"), background: "dimmed", content: mount, onClose: close }, { signal: session.signal });
+      onLocaleChange(() => handle.update({ title: translate(practice ? "Flashcard practice" : "Flashcard review") }), session.signal);
       if (closed) handle.dispose();
     } catch (cause) { close(); throw cause; }
   }

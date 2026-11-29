@@ -1,4 +1,6 @@
 "use client";
+import { useTranslate } from "@/components/i18n";
+
 
 import { useLayoutEffect, useRef, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
 import type { PluginTreeContent, PluginTreeProps, PluginTreeRow, PluginUiCallback, PluginUiContent } from "@/src/core";
@@ -38,6 +40,7 @@ export function PluginTree({ label, rows, header, columns = [], signal, onError,
 	onError?: (error: unknown) => void;
 	renderContent(content: PluginUiContent): ReactNode;
 }) {
+	const tr = useTranslate();
 	const root = useRef<HTMLDivElement>(null);
 	const controller = useOptionalInteractionLayers();
 	const active = useRef<string | null>(null);
@@ -136,9 +139,9 @@ export function PluginTree({ label, rows, header, columns = [], signal, onError,
 		return <div key={row.key} {...treeBranchLayout()}>
 			<TreeRow depth={depth} data-plugin-tree-row={row.key} data-plugin-tree-depth={depth} data-plugin-tree-expanded={row.disclosure?.expanded ?? (row.children?.length ? true : undefined)} tabIndex={-1}
 				className="outline-none [&>div]:text-sm [&>div]:font-medium data-[plugin-tree-active=true]:bg-accent/50" selectionColumn={selectionColumn}
-				selection={row.selection && <TreeCheckbox data-plugin-tree-control="selection" aria-label={row.selection.label} checked={row.selection.checked} indeterminate={row.selection.indeterminate} disabled={row.selection.disabled}
+				selection={row.selection && <TreeCheckbox data-plugin-tree-control="selection" aria-label={tr(row.selection.label)} checked={row.selection.checked} indeterminate={row.selection.indeterminate} disabled={row.selection.disabled}
 					onChange={event => { invoke(row.selection!.onChange, event.currentTarget.checked, row.selection!.disabled); }} />}
-				disclosure={row.disclosure ? <TreeDisclosure data-plugin-tree-control="disclosure" aria-label={row.disclosure.label} open={row.disclosure.expanded}
+				disclosure={row.disclosure ? <TreeDisclosure data-plugin-tree-control="disclosure" aria-label={tr(row.disclosure.label)} open={row.disclosure.expanded}
 					onClick={() => { invoke(row.disclosure!.onChange, !row.disclosure!.expanded); }} /> : disclosureColumn ? spacer() : undefined}
 				trailing={columns.map(column => <TreeCell key={column.key} data-plugin-tree-cell={column.key} align={column.align ?? "left"} style={{ width: column.width }} className="min-w-0 font-ui text-xs font-normal tabular-nums text-muted-foreground">
 					{row.cells && Object.hasOwn(row.cells, column.key) && <Content value={row.cells[column.key]!} renderContent={renderContent} />}
@@ -149,7 +152,7 @@ export function PluginTree({ label, rows, header, columns = [], signal, onError,
 			{depth === 0 && index < entries.length - 1 && <TreeSeparator aria-hidden="true" />}
 		</div>;
 	});
-	return <div ref={root} data-plugin-tree="" role="group" aria-label={label} className="min-w-0 w-full font-ui font-normal" onKeyDown={keyDown} onPointerDown={pointerDown}
+	return <div ref={root} data-plugin-tree="" role="group" aria-label={tr(label)} className="min-w-0 w-full font-ui font-normal" onKeyDown={keyDown} onPointerDown={pointerDown}
 		onFocus={event => {
 			const row = ownRow(event.target);
 			if (pendingEnter.current !== null && (event.target !== row || row?.dataset.pluginTreeRow !== pendingEnter.current)) pendingEnter.current = null;

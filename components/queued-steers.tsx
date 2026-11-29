@@ -1,3 +1,5 @@
+"use client";
+import { useTranslate } from "@/components/i18n";
 /**
  * THE QUEUED-STEER INDICATOR (owner spec 2026-10-03): steers sent but not
  * yet drained render as quiet one-liners ABOVE the composer shell —
@@ -19,6 +21,7 @@ export interface QueuedSteerLine {
 /** The pure body (SSR-pinnable): one right-aligned truncated line per
  *  queued steer, stacked. */
 export function QueuedSteersBody({ steers }: { steers: QueuedSteerLine[] }) {
+	const tr = useTranslate();
 	if (steers.length === 0) return null;
 	return (
 		<div className="flex flex-col items-end gap-0.5 pb-1 pr-4" data-testid="queued-steers">

@@ -1,4 +1,6 @@
 "use client";
+import { UiText, useTranslate } from "@/components/i18n";
+
 
 import type { ReactNode } from "react";
 import { CheckIcon, CircleX, XIcon } from "lucide-react";
@@ -15,24 +17,25 @@ export function PluginWorkerResultSurface({ label, status, text, children, prese
 	children?: ReactNode;
 	presentation?: "collapsed" | "card" | "plain";
 }) {
+	const tr = useTranslate();
 	const icon = status === "succeeded" ? <CheckIcon aria-hidden="true" className="size-3.5" />
 		: status === "failed" ? <XIcon aria-hidden="true" className="size-3.5 text-error" />
 			: <CircleX aria-hidden="true" className="size-3.5" />;
-	const tooltip = `${label}: ${status}`;
+	const tooltip = `${tr(label)}: ${tr(status)}`;
 	const heading = <>
-		<span className="font-medium tracking-wide text-foreground">{label}</span>
-		<span className="sr-only"> {status}</span>
+		<span className="font-medium tracking-wide text-foreground"><UiText text={label} /></span>
+		<span className="sr-only"> <UiText text={status} /></span>
 	</>;
 	const body = children ?? <div className="text-sm [&_p:first-child]:mt-0 [&_p:last-child]:mb-0"><MessageResponse>{text}</MessageResponse></div>;
 	if (presentation === "card") return (
 		<div data-testid="plugin-worker-result-card" className="rounded-xl border bg-card p-4 text-card-foreground">
-			<Hint label={tooltip}><div data-testid="plugin-worker-header" className="relative mb-1 flex items-center gap-2 text-xs text-muted-foreground">{icon}{heading}</div></Hint>
+			<Hint label={tr(tooltip)}><div data-testid="plugin-worker-header" className="relative mb-1 flex items-center gap-2 text-xs text-muted-foreground">{icon}{heading}</div></Hint>
 			{body}
 		</div>
 	);
 	if (presentation === "plain") return (
 		<div data-testid="plugin-worker-result-plain">
-			<Hint label={tooltip}><div data-testid="plugin-worker-header" className="relative mb-1 flex items-center gap-2 text-xs text-muted-foreground">{icon}{heading}</div></Hint>
+			<Hint label={tr(tooltip)}><div data-testid="plugin-worker-header" className="relative mb-1 flex items-center gap-2 text-xs text-muted-foreground">{icon}{heading}</div></Hint>
 			{body}
 		</div>
 	);

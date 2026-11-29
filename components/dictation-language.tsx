@@ -1,4 +1,7 @@
 "use client";
+import { UiText, useLocale, useTranslate } from "@/components/i18n";
+import { localeTag, translateUi, type UiLocale } from "@/lib/i18n";
+
 
 import { useEffect, useRef, useState } from "react";
 import { DICTATION_LANGUAGES, type DictationLanguage } from "@/src/core";
@@ -12,10 +15,21 @@ import { useDictationLanguage } from "@/components/dictation-preference";
 
 type LanguagePreference = ReturnType<typeof useDictationLanguage>;
 
+/** Provider language codes stay unchanged; only the human-facing name is
+ * translated. Preserve explicit Cantonese/Mandarin and script distinctions. */
+export function dictationLanguageLabel(item: { code: string; label: string }, locale: UiLocale): string {
+	if (locale === "en") return item.label;
+	const suffix = ` (${item.code})`;
+	const aliased = item.label.endsWith(suffix);
+	const name = aliased ? item.label.slice(0, -suffix.length) : item.label;
+	return `${translateUi(name, locale)}${aliased ? suffix : ""}`;
+}
+
 export function DictationLanguageSetting() {
+	const tr = useTranslate();
 	const preference = useDictationLanguage();
 	const active = useDictationActive();
-	return <SettingsRow label="Language" testid="row-dictation-language" dimmed={active}>
+	return <SettingsRow label={tr("Language")} testid="row-dictation-language" dimmed={active}>
 		<DictationLanguagePicker preference={preference} disabled={active} />
 	</SettingsRow>;
 }
@@ -24,11 +38,15 @@ function DictationLanguagePicker({ preference, disabled }: {
 	preference: LanguagePreference;
 	disabled: boolean;
 }) {
+	const tr = useTranslate();
+	const { locale } = useLocale();
 	const { language, saving, error, load, save } = preference;
 	const [open, setOpen] = useState(false);
 	const triggerRef = useRef<HTMLButtonElement>(null);
 	const interactions = useInteractionLayers();
-	const label = DICTATION_LANGUAGES.find((item) => item.code === language)?.label ?? "—";
+	const languages = DICTATION_LANGUAGES.map(item => ({ ...item, displayLabel: dictationLanguageLabel(item, locale) }))
+		.sort((a, b) => a.code === "multi" ? -1 : b.code === "multi" ? 1 : a.displayLabel.localeCompare(b.displayLabel, localeTag(locale)));
+	const label = languages.find((item) => item.code === language)?.displayLabel ?? "—";
 
 	useEffect(() => { if (disabled) setOpen(false); }, [disabled]);
 	useEffect(() => {
@@ -52,12 +70,12 @@ function DictationLanguagePicker({ preference, disabled }: {
 	};
 
 	return <>
-		<Hint label={error ?? `Dictation language: ${label}`} side="top">
+		<Hint label={error ? tr(error) : tr("Dictation language: {value0}", { value0: label })} side="top">
 			<SettingsMenuTrigger
 				ref={triggerRef}
 				value={label}
 				data-testid="dictation-language"
-				aria-label={`Dictation language: ${label}`}
+				aria-label={tr("Dictation language: {value0}", { value0: label })}
 				aria-expanded={open && !disabled}
 				disabled={disabled || saving}
 				onClick={() => {
@@ -82,21 +100,21 @@ function DictationLanguagePicker({ preference, disabled }: {
 					event.stopPropagation();
 				}
 			}}>
-				{error && <div role="alert" className="mb-1.5 text-destructive">{error}</div>}
+				{error && <div role="alert" className="mb-1.5 text-destructive"><UiText text={error} /></div>}
 				<SearchMenuList
-					items={DICTATION_LANGUAGES}
+					items={languages}
 					itemKey={(item) => item.code}
-					searchTerms={(item) => [item.code, item.label]}
+					searchTerms={(item) => [item.code, item.label, item.displayLabel]}
 					isSelected={(item) => item.code === language}
 					onPick={(item) => { void pick(item.code); }}
 					disabled={saving || language === undefined}
 					searchTestid="dictation-language-search"
 					listTestid="dictation-language-list"
 					optionTestid={(item) => `dictation-language-${item.code}`}
-					ariaLabel="Search dictation languages"
-					placeholder="Search languages…"
+					ariaLabel={tr("Search dictation languages")}
+					placeholder={tr("Search languages…")}
 					empty="No languages match."
-					renderItem={(item) => <span className="text-card-foreground">{item.label}</span>}
+					renderItem={(item) => <span className="text-card-foreground">{item.displayLabel}</span>}
 				/>
 			</div>
 		</MenuShell>}

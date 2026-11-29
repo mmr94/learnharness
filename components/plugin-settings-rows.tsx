@@ -1,10 +1,13 @@
 "use client";
+import { UiText, useTranslate } from "@/components/i18n";
+
 
 import { useRef, useState } from "react";
 import type { PluginSettingsRow, PluginSettingsSchema } from "@/src/core";
 import { CommitInput, SettingsRow, SettingsSlider, ThinSelect, Toggle } from "@/components/settings/controls";
 
 function SchemaRow({ row, onError }: { row: PluginSettingsRow; onError?: (error: unknown) => void }) {
+	const tr = useTranslate();
 	const [error, setError] = useState<string>();
 	const [pending, setPending] = useState(false);
 	const changing = useRef(false);
@@ -39,17 +42,17 @@ function SchemaRow({ row, onError }: { row: PluginSettingsRow; onError?: (error:
 	const disabled = row.disabled || pending;
 	let control;
 	switch (row.type) {
-		case "toggle": control = <Toggle label={row.label} checked={row.value} disabled={disabled} onChange={(value) => { void change(value); }} />; break;
+		case "toggle": control = <Toggle label={tr(row.label)} checked={row.value} disabled={disabled} onChange={(value) => { void change(value); }} />; break;
 		case "dropdown": control = <ThinSelect ariaLabel={row.label} value={row.value} disabled={disabled} onChange={(value) => { void change(value); }}>
-			{row.options.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+			{row.options.map((option) => <option key={option.value} value={option.value}><UiText text={option.label} /></option>)}
 		</ThinSelect>; break;
-		case "slider": control = <SettingsSlider label={row.label} showLabel={false} value={row.value} min={row.min} max={row.max} step={row.step} disabled={disabled} onChange={(value) => { void change(value); }} />; break;
+		case "slider": control = <SettingsSlider label={tr(row.label)} showLabel={false} value={row.value} min={row.min} max={row.max} step={row.step} disabled={disabled} onChange={(value) => { void change(value); }} />; break;
 		case "number": control = <CommitInput ariaLabel={row.label} type="number" value={String(row.value)} min={row.min} max={row.max} step={row.step} disabled={disabled} onCommit={(value) => change(value.trim() ? Number(value) : NaN)} />; break;
 		case "text": control = <CommitInput ariaLabel={row.label} value={row.value} disabled={disabled} onCommit={(value) => change(value)} />; break;
 	}
 	return <div data-plugin-setting={row.key}>
-		<SettingsRow label={row.label} hint={row.description} dimmed={disabled}>{control}</SettingsRow>
-		{error && <p role="alert" className="text-xs text-destructive">{error}</p>}
+		<SettingsRow label={tr(row.label)} hint={tr(row.description)} dimmed={disabled}>{control}</SettingsRow>
+		{error && <p role="alert" className="text-xs text-destructive"><UiText text={error} /></p>}
 	</div>;
 }
 

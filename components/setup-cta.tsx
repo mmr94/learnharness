@@ -1,4 +1,6 @@
 "use client";
+import { UiText } from "@/components/i18n";
+
 /**
  * The zero-keys surfaces (zero-keys wave, 2026-09-25, owner-locked over
  * Platform's 66dbea9 key-presence gate): when NO model-provider key
@@ -85,9 +87,7 @@ export function ZeroKeysPill({ onOpen, inline = false }: { onOpen: () => void; i
 			data-testid="setup-cta-keys"
 			onClick={onOpen}
 			className="rounded-sm border border-border bg-card px-3 py-1.5 font-ui text-xs text-foreground transition-colors hover:border-muted-foreground/50 hover:bg-accent cursor-pointer"
-		>
-			Add a provider key
-		</button>
+		><UiText text={"Add a provider key"} /></button>
 	);
 	return inline ? button : <div className="pointer-events-auto mb-2 flex justify-center">{button}</div>;
 }

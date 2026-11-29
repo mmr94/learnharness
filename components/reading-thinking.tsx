@@ -1,4 +1,6 @@
 "use client";
+import { UiText, useTranslate } from "@/components/i18n";
+
 
 import { useCallback, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { joinDictation, useDictationTarget } from "@/components/dictation";
@@ -45,6 +47,7 @@ export function ReadingThinkingField({
 	claim: boolean;
 	inputRef?: RefObject<HTMLDivElement | null>;
 }) {
+	const tr = useTranslate();
 	const controller = useOptionalInteractionLayers();
 	const [draft, setDraft] = useState(value);
 	// Appends may arrive back-to-back before React commits. Like Chat's
@@ -65,9 +68,7 @@ export function ReadingThinkingField({
 			data-testid="reading-thinking-field"
 			className="pointer-events-auto mb-2 rounded-2xl border bg-card/60 px-3 py-2 transition-colors focus-within:border-primary/50"
 		>
-			<div className="pb-1 text-xs font-medium uppercase tracking-wide text-muted-foreground">
-				Thinking while reading
-			</div>
+			<div className="pb-1 text-xs font-medium uppercase tracking-wide text-muted-foreground"><UiText text={"Thinking while reading"} /></div>
 			<PathInput
 				ref={inputRef}
 				value={draft}
@@ -112,7 +113,7 @@ export function ReadingThinkingField({
 						e.currentTarget.blur();
 					}
 				}}
-				placeholder="Whatever comes to mind as you read."
+				placeholder={tr("Whatever comes to mind as you read.")}
 				className="field-sizing-content lh-input max-h-40 w-full resize-none bg-transparent py-0.5 outline-none placeholder:text-muted-foreground/70"
 			/>
 		</div>

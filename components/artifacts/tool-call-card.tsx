@@ -1,4 +1,6 @@
 "use client";
+import { UiText } from "@/components/i18n";
+
 
 import { ChevronRight } from "lucide-react";
 import type { ArtifactPartProps } from "@/src/core";
@@ -83,9 +85,7 @@ export function ToolCallCard({ part }: ArtifactPartProps) {
 			<div className="mt-2 space-y-2 rounded-xl border bg-card p-3 text-xs">
 				{p.input != null && (
 					<div>
-						<div className="mb-1 font-medium uppercase tracking-wide text-muted-foreground">
-							Input
-						</div>
+						<div className="mb-1 font-medium uppercase tracking-wide text-muted-foreground"><UiText text={"Input"} /></div>
 						<pre className="max-h-32 overflow-auto whitespace-pre-wrap break-all font-mono text-[11px] leading-relaxed">
 							{JSON.stringify(p.input, null, 2)}
 						</pre>
@@ -93,25 +93,21 @@ export function ToolCallCard({ part }: ArtifactPartProps) {
 				)}
 				{typeof p.errorText === "string" ? (
 					<div>
-						<div className="mb-1 font-medium uppercase tracking-wide text-muted-foreground">
-							Error
-						</div>
+						<div className="mb-1 font-medium uppercase tracking-wide text-muted-foreground"><UiText text={"Error"} /></div>
 						<pre className="whitespace-pre-wrap break-all font-mono text-[11px] text-error">
 							{p.errorText}
 						</pre>
 					</div>
 				) : out != null ? (
 					<div>
-						<div className="mb-1 font-medium uppercase tracking-wide text-muted-foreground">
-							Output
-						</div>
+						<div className="mb-1 font-medium uppercase tracking-wide text-muted-foreground"><UiText text={"Output"} /></div>
 						<pre className="max-h-64 overflow-auto whitespace-pre-wrap break-all font-mono text-[11px] leading-relaxed">
 							{out}
 						</pre>
 					</div>
 				) : (
 					p.state !== "output-available" && (
-						<div className="text-muted-foreground italic">running…</div>
+						<div className="text-muted-foreground italic"><UiText text={"running…"} /></div>
 					)
 				)}
 			</div>

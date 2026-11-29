@@ -1,4 +1,6 @@
 "use client";
+import { UiText, useTranslate } from "@/components/i18n";
+
 
 import type { ReactNode } from "react";
 import { CheckIcon, ChevronRight } from "lucide-react";
@@ -18,6 +20,7 @@ export function WorkerResultDetails({ heading, children, icon = <CheckIcon class
 	viewLabel?: string;
 	hideLabel?: string;
 }) {
+	const tr = useTranslate();
 	const summary = (
 		<summary data-testid={headerTestId} className="relative flex cursor-pointer select-none list-none items-center gap-2 [&::-webkit-details-marker]:hidden">
 			{icon}
@@ -25,14 +28,14 @@ export function WorkerResultDetails({ heading, children, icon = <CheckIcon class
 			{disclosure === "chevron" ? (
 				<ChevronRight aria-hidden="true" className="size-3 shrink-0 opacity-50 transition-transform group-open:rotate-90" />
 			) : <>
-				<span className="ml-1 text-xs text-muted-foreground/70 group-open:hidden">{viewLabel}</span>
-				<span className="ml-1 hidden text-xs text-muted-foreground/70 group-open:inline">{hideLabel}</span>
+				<span className="ml-1 text-xs text-muted-foreground/70 group-open:hidden"><UiText text={viewLabel} /></span>
+				<span className="ml-1 hidden text-xs text-muted-foreground/70 group-open:inline"><UiText text={hideLabel} /></span>
 			</>}
 		</summary>
 	);
 	return (
 		<details data-testid={testId} className="group w-full text-xs text-muted-foreground">
-			{headerTooltip ? <Hint label={headerTooltip}>{summary}</Hint> : summary}
+			{headerTooltip ? <Hint label={tr(headerTooltip)}>{summary}</Hint> : summary}
 			<div className="mt-2">{children}</div>
 		</details>
 	);

@@ -1,0 +1,31 @@
+name: learnharness-accounts
+services:
+  gateway:
+    image: learnharness-gateway:${LH_RELEASE:?required}
+    container_name: learnharness-account-gateway
+    restart: unless-stopped
+    init: true
+    network_mode: host
+    environment:
+      LH_GATEWAY_PORT: "4110"
+      LH_PUBLIC_ORIGIN: https://learning.mimtech.fr
+      LH_USERS_FILE: /accounts/users.json
+      LH_SESSIONS_FILE: /state/sessions.json
+    volumes:
+      - ../accounts:/accounts:ro
+      - ../gateway-state:/state
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=32m,mode=1777
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 512m
+    cpus: 0.5
+    pids_limit: 64
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"

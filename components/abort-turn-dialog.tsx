@@ -1,4 +1,6 @@
 "use client";
+import { UiText, useTranslate } from "@/components/i18n";
+
 
 import type { ReactElement, ReactNode } from "react";
 import { HostDialog } from "@/components/host-dialog";
@@ -62,6 +64,7 @@ export function AbortTurnBody({
 	busy?: boolean;
 	renderFrame?: (frame: ReactElement<{ children: ReactNode }>) => ReactNode;
 }) {
+	const tr = useTranslate();
 	const backdropDismiss = useBackdropDismiss(onClose);
 	const copy = COPY[mode];
 	const frame = (
@@ -70,11 +73,11 @@ export function AbortTurnBody({
 				onClick={(e) => e.stopPropagation()}
 			>
 				<h2 className="text-sm font-semibold text-card-foreground" data-testid="abort-turn-title">
-					{copy.title}
+					{tr(copy.title)}
 				</h2>
 				<p className="mt-1.5 text-xs text-muted-foreground" data-testid="abort-turn-line">
-					{copy.line}
-					{busy && mode !== "turn" ? " The working turn stops too." : ""}
+					{tr(copy.line)}
+					{busy && mode !== "turn" ? tr(" The working turn stops too.") : ""}
 				</p>
 				<div className="mt-4 flex justify-end gap-2">
 					<button
@@ -82,9 +85,7 @@ export function AbortTurnBody({
 						data-testid="abort-turn-cancel"
 						onClick={onClose}
 						className="rounded-sm px-3 py-1.5 text-xs text-muted-foreground transition-colors hover:text-foreground"
-					>
-						Cancel
-					</button>
+					><UiText text={"Cancel"} /></button>
 					<button
 						type="button"
 						data-testid="abort-turn-confirm"
@@ -92,13 +93,13 @@ export function AbortTurnBody({
 						// Destructive red — the app's established destructive pair.
 						className="rounded-sm border border-destructive/50 bg-destructive/10 px-3 py-1.5 text-xs text-destructive transition-colors hover:bg-destructive/20"
 					>
-						{copy.action}
+						{tr(copy.action)}
 					</button>
 				</div>
 			</div>
 	);
 	if (renderFrame) return renderFrame(frame);
-	return <div role="dialog" aria-modal="true" aria-label={copy.title} data-testid="abort-turn-dialog"
+	return <div role="dialog" aria-modal="true" aria-label={tr(copy.title)} data-testid="abort-turn-dialog"
 		className="fixed inset-0 z-50 flex items-center justify-center bg-background/80 backdrop-blur-sm"
 		{...backdropDismiss}>{frame}</div>;
 }
@@ -115,9 +116,10 @@ export function AbortTurnDialog({
 	onConfirm: (mode: AbortMode) => void;
 	busy?: boolean;
 }) {
+	const tr = useTranslate();
 	if (mode === null) return null;
 	return <AbortTurnBody mode={mode} onClose={onClose} onConfirm={() => onConfirm(mode)} busy={busy}
-		renderFrame={(frame) => <HostDialog open frame={frame} aria-label={COPY[mode].title}
+		renderFrame={(frame) => <HostDialog open frame={frame} aria-label={tr(COPY[mode].title)}
 			onClose={() => { onClose(); return "closed"; }}
 			backdropProps={{ className: "fixed inset-0 z-50 flex items-center justify-center bg-background/80 backdrop-blur-sm", "data-testid": "abort-turn-dialog" }}>
 			{frame.props.children}
