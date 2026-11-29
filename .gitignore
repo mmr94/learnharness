@@ -35,3 +35,8 @@ gateway/state/
 
 # dev-fresh launcher scratch (fresh-user sim): disposable per launch
 .fresh-data/
+
+# Raw browser/mobile QA evidence must never enter source control.
+/playwright-report/
+/test-results/
+/blob-report/

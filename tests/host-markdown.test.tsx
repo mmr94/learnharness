@@ -81,6 +81,8 @@ it("SSRs the real host message pipeline with prose, math, code, callouts, tables
 	assert.equal(doc.querySelectorAll(".katex").length, 3); assert.ok(doc.querySelector(".katex-display")); assert.equal(doc.querySelector(".katex-error"), null);
 	const block = doc.querySelector("[data-streamdown='code-block-body']")!;
 	assert.ok(block.textContent?.includes("const answer = 42;")); assert.match(block.innerHTML, /counter-reset:line 3/);
+	assert.equal(block.getAttribute("tabindex"), "0", "the actual code scroller accepts keyboard focus");
+	assert.equal(doc.querySelector("[data-testid='md-table'] > .overflow-x-auto")?.getAttribute("tabindex"), "0", "the table scroller accepts keyboard focus");
 	assert.equal(doc.querySelector("img, link[rel='preload'][as='image']"), null);
 	assert.ok(doc.body.textContent?.includes("[Image blocked: Alt text]"));
 	assert.ok(!html.includes("https://example.invalid/image.png"));

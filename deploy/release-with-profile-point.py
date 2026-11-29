@@ -295,30 +295,44 @@ class SystemController:
             raise ReleaseError('An administrative release command failed or timed out.') from None
         require(result.returncode == 0, 'An administrative release command failed.')
         return result.stdout
-    def images(self, release):
+    def gateway_release(self):
+        item = json.loads(self.run(['docker', 'inspect', 'learnharness-account-gateway']))[0]
+        labels = item['Config'].get('Labels') or {}
+        gateway = valid_release(labels.get('learnharness.release'))
+        require(labels.get('learnharness.gateway') == 'accounts'
+                and item['Config']['Image'] == f'learnharness-gateway:{gateway}',
+                'The active gateway release does not match its owned image reference.')
+        return gateway
+    def images(self, release, gateway_release=None):
         result = {}
         for kind, prefix in (('app', 'learnharness-personal'), ('gateway', 'learnharness-gateway')):
-            image = json.loads(self.run(['docker', 'image', 'inspect', f'{prefix}:{release}']))[0]
+            tag = valid_release(gateway_release) if kind == 'gateway' and gateway_release is not None else release
+            image = json.loads(self.run(['docker', 'image', 'inspect', f'{prefix}:{tag}']))[0]
             require(re.fullmatch(r'sha256:[a-f0-9]{64}', image['Id']) is not None, 'An image identity is invalid.')
             result[kind] = image['Id']
         return result
-    def inventory(self, release):
+    def inventory(self, release, gateway_release=None):
         names = self.run(['docker', 'ps', '--filter', 'name=learnharness-user-', '--format', '{{.Names}}']).decode().split()
         require(names == ['learnharness-user-owner'], 'Another runtime is active, or the owner runtime is unavailable.')
         items = json.loads(self.run(['docker', 'inspect', 'learnharness-user-owner', 'learnharness-account-gateway']))
         require(len(items) == 2, 'The owner gateway/runtime inventory is incomplete.')
-        image_ids = self.images(release)
+        gateway_args = {} if gateway_release is None else {'gateway_release': gateway_release}
+        image_ids = self.images(release, **gateway_args)
         expected = {'/learnharness-user-owner': ('learnharness.user', 'owner', 'learnharness-personal'),
                     '/learnharness-account-gateway': ('learnharness.gateway', 'accounts', 'learnharness-gateway')}
         for item in items:
             key, label, image = expected.pop(item['Name'])
+            tag = gateway_release if label == 'accounts' and gateway_release is not None else release
             require((item['Config'].get('Labels') or {}).get(key) == label
-                    and item['Config']['Image'] == f'{image}:{release}'
+                    and item['Config']['Image'] == f'{image}:{tag}'
                     and item['Image'] == image_ids['app' if label == 'owner' else 'gateway']
                     and item['HostConfig']['RestartPolicy']['Name'] == 'no'
                     and item['State']['Running'] is True
                     and item['State'].get('Health', {}).get('Status') == 'healthy',
                     'An owner service does not match the active, healthy deployment.')
+            if label == 'accounts' and gateway_release is not None:
+                require((item['Config'].get('Labels') or {}).get('learnharness.release') == gateway_release,
+                        'The independent gateway release label does not match its image reference.')
             mounts = {mount['Destination']: (mount['Source'], mount['RW'], mount['Type']) for mount in item['Mounts']}
             require(len(mounts) == len(item['Mounts']), 'An owner service has ambiguous mounts.')
             if label == 'owner':
@@ -343,7 +357,7 @@ class SystemController:
         self.run(['systemctl', 'start', OWNER, GATEWAY])
     def daemon_reload(self):
         self.run(['systemctl', 'daemon-reload'])
-    def activate(self, release, script):
+    def activate(self, release, script, gateway_release=None):
         # A transient cgroup contains every administrative descendant. Stop and
         # await it before allowing profile restoration, even if its client fails.
         unit = 'learnharness-upgrade-' + uuid.uuid4().hex + '.service'
@@ -354,6 +368,8 @@ class SystemController:
                    '--property=TimeoutStopSec=20s', '--property=MemoryMax=512M',
                    '--property=WorkingDirectory=' + str(self.root),
                    '--', '/bin/sh', str(script), release, '--defer-rollback']
+        if gateway_release is not None:
+            command.extend(['--gateway-release', valid_release(gateway_release)])
         result = None
         try:
             # SIGINT/TERM/HUP are recorded while the bounded command completes.
@@ -389,9 +405,10 @@ class SystemController:
             if events.exists():
                 values = dict(line.split() for line in events.read_text().splitlines())
                 require(values.get('populated') == '0', 'The activation cgroup still contains a writer.')
-    def verify(self, release, candidate, expected_images):
-        require(self.images(release) == expected_images, 'Release image identities changed during activation.')
-        self.inventory(release)
+    def verify(self, release, candidate, expected_images, gateway_release=None):
+        gateway_args = {} if gateway_release is None else {'gateway_release': gateway_release}
+        require(self.images(release, **gateway_args) == expected_images, 'Release image identities changed during activation.')
+        self.inventory(release, **gateway_args)
         for route in ('/api/settings', '/api/chats', '/api/plugins'):
             with urllib.request.urlopen('http://127.0.0.1:4109' + route, timeout=20) as response:
                 require(response.status == 200, 'The local owner API did not become healthy.')
@@ -447,9 +464,10 @@ def read_verdict(timeout, stream=None):
 
 class Transaction:
     def __init__(self, root, release, controller, *, units_directory=Path('/etc/systemd/system'),
-                 ops_owner=(1000, 1000), unit_owner=(0, 0), emit=None):
+                 ops_owner=(1000, 1000), unit_owner=(0, 0), emit=None, gateway_release=None):
         self.root = root
         self.release = valid_release(release)
+        self.gateway_release = None if gateway_release is None else valid_release(gateway_release)
         self.controller = controller
         self.units_directory = units_directory
         self.ops_owner, self.unit_owner = ops_owner, unit_owner
@@ -558,10 +576,11 @@ class Transaction:
             self.restore_ops()
             self.restore_marker()
             self.phase('previous-ops-restored')
-        require(self.controller.images(self.state['previousRelease']) == self.state['previousImages'],
+        gateway_args = {} if self.gateway_release is None else {'gateway_release': self.state['previousGatewayRelease']}
+        require(self.controller.images(self.state['previousRelease'], **gateway_args) == self.state['previousImages'],
                 'The previous image identities changed; rollback writers remain stopped.')
-        self.controller.activate(self.state['previousRelease'], self.script)
-        self.controller.inventory(self.state['previousRelease'])
+        self.controller.activate(self.state['previousRelease'], self.script, **gateway_args)
+        self.controller.inventory(self.state['previousRelease'], **gateway_args)
         self.phase('rolled-back', point=str(self.point))
     def run(self, verdict):
         no_links(self.root)
@@ -580,9 +599,12 @@ class Transaction:
                 owner_registry(self.root)
                 old = valid_release((self.root / 'current-release.txt').read_text().strip())
                 require(old != self.release, 'The candidate must differ from the active release.')
-                self.controller.inventory(old)
-                old_images = self.controller.images(old)
-                new_images = self.controller.images(self.release)
+                old_gateway = old if self.gateway_release is None else self.controller.gateway_release()
+                old_gateway_args = {} if self.gateway_release is None else {'gateway_release': old_gateway}
+                candidate_gateway_args = {} if self.gateway_release is None else {'gateway_release': self.gateway_release}
+                self.controller.inventory(old, **old_gateway_args)
+                old_images = self.controller.images(old, **old_gateway_args)
+                new_images = self.controller.images(self.release, **candidate_gateway_args)
                 parent = self.root / 'private/upgrade-points'
                 no_links(parent)
                 parent.mkdir(mode=0o700, exist_ok=True)
@@ -591,6 +613,7 @@ class Transaction:
                 self.point.mkdir(mode=0o700)
                 self.state = {'version': 1, 'created': dt.datetime.now(dt.timezone.utc).isoformat(),
                     'pid': os.getpid(), 'candidateRelease': self.release, 'previousRelease': old,
+                    'previousGatewayRelease': old_gateway, 'candidateGatewayRelease': self.gateway_release or self.release,
                     'previousImages': old_images, 'candidateImages': new_images,
                     'previousMarker': metadata(self.root / 'current-release.txt'),
                     'candidateOps': candidate_ops, 'profileRestored': False}
@@ -615,8 +638,8 @@ class Transaction:
                 self.phase('writers-stopped')
             release_lock.close()
             self.phase('activating-candidate')
-            self.controller.activate(self.release, self.script)
-            self.controller.verify(self.release, self.candidate, new_images)
+            self.controller.activate(self.release, self.script, **candidate_gateway_args)
+            self.controller.verify(self.release, self.candidate, new_images, **candidate_gateway_args)
             self.phase('await-verdict', point=str(self.point))
             require(verdict() == 'commit', 'The operator requested profile rollback.')
             self.phase('committed', point=str(self.point))
@@ -656,6 +679,7 @@ class Transaction:
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('release')
+    parser.add_argument('--gateway-release')
     parser.add_argument('--operator-verdict-stdin', action='store_true', required=True)
     parser.add_argument('--verdict-timeout-seconds', type=int, required=True)
     args = parser.parse_args()
@@ -668,7 +692,7 @@ def main():
             raise ReleaseInterrupted('The release transaction was interrupted.')
         for signum in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
             signal.signal(signum, interrupted)
-        transaction = Transaction(ROOT, args.release, SystemController(ROOT))
+        transaction = Transaction(ROOT, args.release, SystemController(ROOT), gateway_release=args.gateway_release)
         transaction.run(lambda: read_verdict(args.verdict_timeout_seconds))
         return 0
     except (ReleaseError, OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError):

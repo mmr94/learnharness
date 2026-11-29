@@ -28,6 +28,7 @@ class FakeController:
     def __init__(self, root, events):
         self.root, self.events = root, events
         self.current = 'phase1'
+        self.current_gateway = 'phase1'
         self.running = True
         self.other_runtime = False
         self.fail_new = False
@@ -36,12 +37,16 @@ class FakeController:
         self.fail_group = False
         self.late_child = False
 
-    def images(self, tag):
-        return {'app': 'sha256:' + ('a' if tag == 'phase1' else 'b') * 64,
-                'gateway': 'sha256:' + ('c' if tag == 'phase1' else 'd') * 64}
+    def gateway_release(self):
+        return self.current_gateway
 
-    def inventory(self, tag):
-        if self.other_runtime or not self.running or self.current != tag:
+    def images(self, tag, gateway_release=None):
+        gateway = gateway_release or tag
+        return {'app': 'sha256:' + ('a' if tag == 'phase1' else 'b') * 64,
+                'gateway': 'sha256:' + {'phase1': 'c', 'phase2': 'd', 'origin-hotfix': 'e', 'candidate-gateway': 'f'}[gateway] * 64}
+
+    def inventory(self, tag, gateway_release=None):
+        if self.other_runtime or not self.running or self.current != tag or self.current_gateway != (gateway_release or tag):
             raise release.ReleaseError('Synthetic inventory refuses another runtime or inactive service.')
 
     def stop(self):
@@ -55,11 +60,13 @@ class FakeController:
     def daemon_reload(self):
         self.events.append('daemon-reload')
 
-    def activate(self, tag, script):
+    def activate(self, tag, script, gateway_release=None):
         self.events.append('activate:' + tag)
+        self.events.append('gateway:' + (gateway_release or tag))
         self.assert_only_candidate_script(script)
         if tag == 'phase2':
             self.current = tag
+            self.current_gateway = gateway_release or tag
             self.running = True
             self.late_child = True
             write(self.root / 'profile/phase2-only.json', '{"synthetic":"phase2"}')
@@ -86,6 +93,7 @@ class FakeController:
             if self.fail_old:
                 raise release.ReleaseError('Synthetic old activation failure.')
             self.current = tag
+            self.current_gateway = gateway_release or tag
             self.running = True
             write(self.root / 'current-release.txt', tag + '\n')
 
@@ -93,9 +101,9 @@ class FakeController:
         if script != self.root / 'releases/phase2/deploy/activate.sh':
             raise AssertionError('Activation did not retain the immutable candidate script.')
 
-    def verify(self, tag, candidate, expected):
+    def verify(self, tag, candidate, expected, gateway_release=None):
         self.events.append('verify-candidate')
-        self.inventory(tag)
+        self.inventory(tag, gateway_release)
         if self.fail_verify:
             raise release.ReleaseError('Synthetic SSR or public verification failure.')
 
@@ -201,6 +209,60 @@ class TransactionTests(unittest.TestCase):
         self.assertFalse((self.root / 'accounts/users.json.lock').exists())
         self.assertEqual((self.root / 'deploy/users/owner.env').read_text(), 'PRIVATE_DESCRIPTOR_PRESERVED\n')
 
+    def independent_gateway(self, candidate='origin-hotfix'):
+        self.controller.current_gateway = 'origin-hotfix'
+        self.transaction = release.Transaction(self.root, 'phase2', self.controller,
+            units_directory=self.units, ops_owner=(os.getuid(), os.getgid()),
+            unit_owner=(os.getuid(), os.getgid()), emit=self.observe,
+            gateway_release=candidate)
+
+    def test_independent_gateway_commit_preserves_actual_hotfix_and_private_point(self):
+        self.independent_gateway()
+        result = self.transaction.run(lambda: 'commit')
+        self.assertEqual(result['status'], 'committed')
+        self.assertEqual(self.controller.current_gateway, 'origin-hotfix')
+        manifest = json.loads((self.point() / 'manifest.json').read_text())
+        self.assertEqual(manifest['previousGatewayRelease'], 'origin-hotfix')
+        self.assertEqual(manifest['candidateGatewayRelease'], 'origin-hotfix')
+        self.assertEqual(manifest['previousImages']['gateway'], 'sha256:' + 'e' * 64)
+        self.assertEqual(manifest['candidateImages']['gateway'], 'sha256:' + 'e' * 64)
+        self.assertEqual(release.tree_manifest(self.point() / 'profile'), self.before_profile)
+        self.assertEqual([e for e in self.events if e.startswith('gateway:')], ['gateway:origin-hotfix'])
+
+    def test_independent_gateway_failure_restores_profile_before_previous_hotfix_writer(self):
+        for index, failure in enumerate(('fail_new', 'fail_verify', 'verdict')):
+            with self.subTest(failure=failure):
+                if index:
+                    self.tearDown()
+                    self.setUp()
+                self.independent_gateway()
+                if failure != 'verdict':
+                    setattr(self.controller, failure, True)
+                with self.assertRaises(release.ReleaseError):
+                    self.transaction.run(lambda: 'rollback')
+                self.assert_rollback()
+                self.assertEqual(self.controller.current_gateway, 'origin-hotfix')
+                self.assertEqual([e for e in self.events if e.startswith('gateway:')],
+                                 ['gateway:origin-hotfix', 'gateway:origin-hotfix'])
+
+    def test_independent_gateway_rollback_restores_actual_previous_not_candidate_gateway(self):
+        self.independent_gateway('candidate-gateway')
+        self.controller.fail_verify = True
+        with self.assertRaises(release.ReleaseError):
+            self.transaction.run(lambda: 'commit')
+        self.assert_rollback()
+        self.assertEqual(self.controller.current_gateway, 'origin-hotfix')
+        self.assertEqual([e for e in self.events if e.startswith('gateway:')],
+                         ['gateway:candidate-gateway', 'gateway:origin-hotfix'])
+
+    def test_default_does_not_accept_independent_gateway_implicitly(self):
+        self.controller.current_gateway = 'origin-hotfix'
+        with self.assertRaises(release.ReleaseError):
+            self.transaction.run(lambda: 'commit')
+        self.assertEqual(self.events, [])
+        self.assertTrue(self.controller.running)
+        self.assertEqual(release.tree_manifest(self.root / 'profile'), self.before_profile)
+
     def test_rejected_verdict_restores_before_old_writer(self):
         with self.assertRaises(release.ReleaseError):
             self.transaction.run(lambda: 'rollback')
@@ -289,6 +351,20 @@ class VerdictTests(unittest.TestCase):
 
 
 class RunnerTests(unittest.TestCase):
+    def test_independent_gateway_forwarded_to_contained_activation(self):
+        events = []
+        def runner(args, **_):
+            events.append(args)
+            stdout = b'LoadState=not-found\nActiveState=inactive\nControlGroup=\n' if args[:2] == ['systemctl', 'show'] else b''
+            return subprocess.CompletedProcess(args, 0, stdout)
+        controller = release.SystemController(Path('/synthetic'), runner=runner,
+            actor_record=types.SimpleNamespace(pw_name='mmr', pw_uid=1000))
+        controller.activate('phase2', Path('/synthetic/releases/phase2/deploy/activate.sh'),
+                            gateway_release='origin-hotfix')
+        self.assertEqual(events[0][-3:], ['--defer-rollback', '--gateway-release', 'origin-hotfix'])
+        self.assertIn('--property=KillMode=control-group', events[0])
+        self.assertEqual(events[1][:2], ['systemctl', 'stop'])
+
     def test_late_child_group_stopped_before_activation_error_returns(self):
         events = []
         alive = {'child': False}
@@ -315,7 +391,170 @@ class RunnerTests(unittest.TestCase):
         self.assertIn('--defer-rollback', events[0])
 
 
+class IndependentInventoryTests(unittest.TestCase):
+    def setUp(self):
+        self.root = Path('/synthetic')
+        self.gateway = {
+            'Name': '/learnharness-account-gateway', 'Image': 'sha256:' + 'e' * 64,
+            'Config': {'Image': 'learnharness-gateway:origin-hotfix',
+                       'Labels': {'learnharness.gateway': 'accounts', 'learnharness.release': 'origin-hotfix'}},
+            'HostConfig': {'RestartPolicy': {'Name': 'no'}},
+            'State': {'Running': True, 'Health': {'Status': 'healthy'}},
+            'Mounts': [{'Destination': '/accounts', 'Source': '/synthetic/accounts', 'RW': False, 'Type': 'bind'},
+                       {'Destination': '/state', 'Source': '/synthetic/gateway-state', 'RW': True, 'Type': 'bind'}]}
+        self.owner = {
+            'Name': '/learnharness-user-owner', 'Image': 'sha256:' + 'a' * 64,
+            'Config': {'Image': 'learnharness-personal:phase1', 'Labels': {'learnharness.user': 'owner'}},
+            'HostConfig': {'RestartPolicy': {'Name': 'no'}},
+            'State': {'Running': True, 'Health': {'Status': 'healthy'}},
+            'Mounts': [{'Destination': '/profile', 'Source': '/synthetic/profile', 'RW': True, 'Type': 'bind'},
+                       {'Destination': '/account-status', 'Source': '/synthetic/gateway-state/account-status/owner',
+                        'RW': False, 'Type': 'bind'}]}
+        self.events = []
+        self.controller = release.SystemController(self.root, runner=self.runner,
+            actor_record=types.SimpleNamespace(pw_name='mmr', pw_uid=1000))
+
+    def runner(self, args, **_):
+        self.events.append(args)
+        if args[:2] == ['docker', 'ps']:
+            data = b'learnharness-user-owner\n'
+        elif args[:3] == ['docker', 'image', 'inspect']:
+            value = {'learnharness-personal:phase1': 'a', 'learnharness-gateway:phase1': 'c',
+                     'learnharness-gateway:origin-hotfix': 'e'}[args[3]]
+            data = json.dumps([{'Id': 'sha256:' + value * 64}]).encode()
+        elif args[:2] == ['docker', 'inspect']:
+            data = json.dumps([self.gateway] if args[2:] == ['learnharness-account-gateway']
+                              else [self.owner, self.gateway]).encode()
+        elif args[:2] == ['systemctl', 'is-active']:
+            data = b'active\n'
+        elif args[:2] == ['systemctl', 'is-enabled']:
+            data = b'enabled\n'
+        else:
+            self.fail('Unexpected administrative command in inventory fixture.')
+        return subprocess.CompletedProcess(args, 0, data)
+
+    def test_inventory_accepts_hotfix_only_when_explicit(self):
+        self.assertEqual(self.controller.gateway_release(), 'origin-hotfix')
+        self.controller.inventory('phase1', gateway_release='origin-hotfix')
+        with self.assertRaises(release.ReleaseError):
+            self.controller.inventory('phase1')
+
+    def test_gateway_reference_label_or_ownership_mismatch_refused(self):
+        for field, value in (('Image', 'untrusted:origin-hotfix'), ('learnharness.release', 'other'),
+                             ('learnharness.gateway', 'unowned')):
+            with self.subTest(field=field):
+                config = self.gateway['Config']
+                target = config if field == 'Image' else config['Labels']
+                old = target[field]
+                target[field] = value
+                with self.assertRaises(release.ReleaseError):
+                    self.controller.gateway_release()
+                target[field] = old
+
+    def test_independent_inventory_refuses_retagged_image_and_extra_private_mount(self):
+        self.gateway['Image'] = 'sha256:' + 'f' * 64
+        with self.assertRaises(release.ReleaseError):
+            self.controller.inventory('phase1', gateway_release='origin-hotfix')
+        self.gateway['Image'] = 'sha256:' + 'e' * 64
+        self.gateway['Mounts'].append({'Destination': '/other-profile', 'Source': '/synthetic/profiles/other',
+                                      'RW': True, 'Type': 'bind'})
+        with self.assertRaises(release.ReleaseError):
+            self.controller.inventory('phase1', gateway_release='origin-hotfix')
+
+
 class ActivationOptionTests(unittest.TestCase):
+    def independent_fixture(self, root, *, fail_candidate=False, invalid_gateway=False):
+        write(root / 'accounts/users.json', json.dumps({'users': [{'id': 'owner', 'enabled': True, 'upstreamPort': 4109}]}))
+        write(root / 'current-release.txt', 'phase1\n')
+        write(root / 'gateway-tag', 'origin-hotfix\n')
+        write(root / 'events', '')
+        write(root / 'deploy/user-runtime.sh', '#!/bin/sh\nprintf "runtime:%s\\n" "$3" >> "$LH_TEST_ROOT/events"\n', 0o700)
+        source = (REPO / 'deploy/activate.sh').read_text().replace('cd /var/www/learnharness', 'cd "$LH_TEST_ROOT"')
+        write(root / 'deploy/activate.sh', source, 0o700)
+        binary = root / 'bin'
+        binary.mkdir()
+        write(binary / 'docker', '''#!/usr/bin/env python3
+import os,pathlib,sys
+root=pathlib.Path(os.environ['LH_TEST_ROOT']);args=sys.argv[1:]
+if args[:2]==['image','inspect']:sys.exit(0)
+if args[0]=='compose':
+ tag=os.environ['LH_RELEASE'];(root/'gateway-tag').write_text(tag+'\\n')
+ with (root/'events').open('a') as f:f.write('gateway:'+tag+'\\n')
+elif args[0]=='inspect':
+ tag=(root/'gateway-tag').read_text().strip();fmt=args[args.index('--format')+1]
+ if 'State.Health' in fmt:print('unhealthy' if os.environ.get('FAIL_CANDIDATE') and tag=='candidate-gateway' else 'healthy')
+ elif 'learnharness.release' in fmt:print(tag)
+ elif fmt=='{{.Config.Image}}':print('untrusted:'+tag if os.environ.get('INVALID_GATEWAY') else 'learnharness-gateway:'+tag)
+ elif 'learnharness.gateway' in fmt:print('accounts')
+ else:sys.exit(1)
+else:sys.exit(1)
+''', 0o700)
+        write(binary / 'systemctl', '#!/bin/sh\n[ "$1" != show ] || echo loaded\nexit 0\n', 0o700)
+        for name in ('flock', 'sleep'):
+            write(binary / name, '#!/bin/sh\nexit 0\n', 0o700)
+        write(binary / 'sudo', '#!/bin/sh\nshift\nexec "$@"\n', 0o700)
+        env = {**os.environ, 'PATH': str(binary) + ':' + os.environ['PATH'], 'LH_TEST_ROOT': str(root)}
+        if fail_candidate:
+            env['FAIL_CANDIDATE'] = '1'
+        if invalid_gateway:
+            env['INVALID_GATEWAY'] = '1'
+        return env
+
+    def test_explicit_gateway_success_uses_hotfix_with_new_app(self):
+        with tempfile.TemporaryDirectory(prefix='lh-independent-gateway-') as directory:
+            root = Path(directory)
+            env = self.independent_fixture(root)
+            result = subprocess.run(['sh', str(root / 'deploy/activate.sh'), 'phase2', '--gateway-release', 'origin-hotfix'],
+                                    env=env, capture_output=True, text=True, timeout=15)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual((root / 'events').read_text().splitlines(), ['runtime:phase2', 'gateway:origin-hotfix'])
+            self.assertEqual((root / 'current-release.txt').read_text(), 'phase2\n')
+
+    def test_explicit_gateway_standard_failure_restores_actual_previous_hotfix(self):
+        with tempfile.TemporaryDirectory(prefix='lh-independent-gateway-') as directory:
+            root = Path(directory)
+            env = self.independent_fixture(root, fail_candidate=True)
+            result = subprocess.run(['sh', str(root / 'deploy/activate.sh'), 'phase2', '--gateway-release', 'candidate-gateway'],
+                                    env=env, capture_output=True, text=True, timeout=15)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertEqual((root / 'events').read_text().splitlines(),
+                             ['runtime:phase2', 'gateway:candidate-gateway', 'runtime:phase1', 'gateway:origin-hotfix'])
+            self.assertEqual((root / 'current-release.txt').read_text(), 'phase1\n')
+
+    def test_explicit_gateway_deferred_failure_never_starts_previous_writers(self):
+        with tempfile.TemporaryDirectory(prefix='lh-independent-gateway-') as directory:
+            root = Path(directory)
+            env = self.independent_fixture(root, fail_candidate=True)
+            result = subprocess.run(['sh', str(root / 'deploy/activate.sh'), 'phase2', '--defer-rollback',
+                                     '--gateway-release', 'candidate-gateway'], env=env, capture_output=True, text=True, timeout=15)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertEqual((root / 'events').read_text().splitlines(), ['runtime:phase2', 'gateway:candidate-gateway'])
+            self.assertEqual((root / 'current-release.txt').read_text(), 'phase1\n')
+
+    def test_explicit_gateway_invalid_current_reference_fails_before_writers(self):
+        with tempfile.TemporaryDirectory(prefix='lh-independent-gateway-') as directory:
+            root = Path(directory)
+            env = self.independent_fixture(root, invalid_gateway=True)
+            result = subprocess.run(['sh', str(root / 'deploy/activate.sh'), 'phase2', '--gateway-release', 'origin-hotfix'],
+                                    env=env, capture_output=True, text=True, timeout=15)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertEqual((root / 'events').read_text(), '')
+
+    def test_invalid_or_duplicate_gateway_option_fails_before_writers(self):
+        with tempfile.TemporaryDirectory(prefix='lh-independent-gateway-') as directory:
+            root = Path(directory)
+            env = self.independent_fixture(root)
+            for options in (['--gateway-release'], ['--gateway-release', '../other'],
+                            ['--gateway-release', 'x' * 121],
+                            ['--gateway-release', 'origin-hotfix', '--gateway-release', 'other'],
+                            ['--defer-rollback', '--defer-rollback']):
+                with self.subTest(options=options):
+                    result = subprocess.run(['sh', str(root / 'deploy/activate.sh'), 'phase2', *options],
+                                            env=env, capture_output=True, text=True, timeout=15)
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertEqual((root / 'events').read_text(), '')
+                    self.assertEqual((root / 'current-release.txt').read_text(), 'phase1\n')
+
     def test_standard_rollback_preserved_and_deferred_mode_never_starts_old(self):
         with tempfile.TemporaryDirectory(prefix='lh-activate-option-') as directory:
             root = Path(directory)

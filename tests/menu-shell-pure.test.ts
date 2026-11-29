@@ -80,6 +80,31 @@ describe("computeMenuPlacement — cap + position", () => {
 		assert.ok(!("right" in p.style));
 	});
 });
+
+describe("computeMenuPlacement — horizontal collision", () => {
+	it("keeps a 22rem model menu inside a 320px viewport when its trigger is on the left", () => {
+		const p = computeMenuPlacement({ top: 285, bottom: 314, left: 25, right: 105 }, { width: 320, height: 568 }, 150, "down", "right", 352);
+		assert.equal(p.style.right, 8);
+		assert.equal(320 - Number(p.style.right) - 304, 8);
+	});
+
+	it("moves a phone menu only enough to preserve the left margin", () => {
+		const p = computeMenuPlacement({ top: 285, bottom: 314, left: 25, right: 105 }, { width: 390, height: 844 }, 150, "down", "right", 352);
+		assert.equal(p.style.right, 30);
+		assert.equal(390 - Number(p.style.right) - 352, 8);
+	});
+
+	it("preserves right alignment on desktop when the full menu fits", () => {
+		const p = computeMenuPlacement({ top: 400, bottom: 440, left: 800, right: 1000 }, viewport(800), 300, "down", "right", 352);
+		assert.equal(p.style.right, 280);
+	});
+
+	it("keeps left-aligned menus within the right margin", () => {
+		const p = computeMenuPlacement({ top: 400, bottom: 440, left: 1230, right: 1260 }, viewport(800), 300, "down", "left", 200);
+		assert.equal(p.style.left, 1072);
+	});
+});
+
 describe("menuAnchorRect — the anchor seam", () => {
 	const doc = { querySelector: () => ({ getBoundingClientRect: () => ({ top: 1, bottom: 2, left: 3, right: 4 }) }) } as unknown as Pick<Document, "querySelector">;
 	it("prefers a virtual anchor rect when it yields one", () => {

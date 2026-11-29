@@ -154,7 +154,7 @@ export const BUILTIN_THEMES: readonly Theme[] = [
 		},
 	},
 	builtin("Catppuccin Latte", "light", {
-		background: "#eff1f5", surface: "#e6e9ef", border: "#ccd0da", text: "#4c4f69", textMuted: "#6c6f85",
+		background: "#eff1f5", surface: "#e6e9ef", border: "#ccd0da", text: "#4c4f69", textMuted: "#5c5f75",
 		accent: "#8839ef", bold: "#7287fd", italic: "#ea76cb", code: "#fe640b",
 		error: "#d20f39", success: "#40a02b", warning: "#df8e1d",
 	}),
@@ -189,7 +189,7 @@ export const BUILTIN_THEMES: readonly Theme[] = [
 		error: "#fb4934", success: "#b8bb26", warning: "#fabd2f",
 	}),
 	builtin("Ivory", "light", {
-		background: "#faf9f5", surface: "#f0eee6", border: "#e0ddd2", text: "#3d3d3a", textMuted: "#83827d",
+		background: "#faf9f5", surface: "#f0eee6", border: "#e0ddd2", text: "#3d3d3a", textMuted: "#64635e",
 		accent: "#d97757", bold: "#3266c9", italic: "#3f8f6b", code: "#c4613f",
 		error: "#c43d3d", success: "#3f8f6b", warning: "#b8822a",
 	}),

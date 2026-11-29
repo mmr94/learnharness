@@ -191,6 +191,19 @@ describe("shared tree presentation", () => {
 		assert.match(renderToStaticMarkup(<TreeHeader sticky />), /sticky top-0 z-10/);
 	});
 
+	it("adds a native touch label only when requested and leaves caller labels valid", () => {
+		const defaultTree = parseHTML(`<html><body>${renderToStaticMarkup(<label><TreeCheckbox checked readOnly aria-label="Select source" />Source</label>)}</body></html>`).document;
+		assert.equal(defaultTree.querySelectorAll("label").length, 1);
+		assert.equal(defaultTree.querySelector("label > input[type='checkbox']")?.getAttribute("aria-label"), "Select source");
+		const touchTree = parseHTML(`<html><body>${renderToStaticMarkup(<TreeCheckbox touchTarget checked disabled aria-label="Select card" />)}</body></html>`).document;
+		assert.equal(touchTree.querySelectorAll("label").length, 1);
+		const input = touchTree.querySelector("label > input[type='checkbox']")!;
+		assert.equal(input.getAttribute("aria-label"), "Select card");
+		assert.equal(input.hasAttribute("checked"), true);
+		assert.equal(input.hasAttribute("disabled"), true);
+		assert.equal(input.hasAttribute("tabindex"), false);
+	});
+
 	it("preserves optional aligned cells, including empty reserved columns", () => {
 		const html = renderToStaticMarkup(<TreeRow selectionColumn={false} trailing={<>
 			<TreeCell widthClassName="w-14" align="right">42</TreeCell>

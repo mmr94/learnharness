@@ -21,6 +21,11 @@ chiffrement ou destination externe.
   actif : la transaction doit capturer les opérations antérieures avant leur
   remplacement.
 
+Une passerelle ayant reçu un correctif indépendant peut conserver son tag lors
+d’une livraison de l’application. Ce cas exige l’option explicite décrite
+ci-dessous ; sans cette option, les deux images doivent toujours porter le même
+tag que la version applicative, comme dans la procédure historique.
+
 Le verrou du registre utilise exactement le contrat `O_EXCL` du CLI de comptes.
 Il reste présent du début de la copie à la fin de la validation ou du rollback.
 Les CLI ordinaires de modification des comptes échouent pendant cette période.
@@ -38,6 +43,22 @@ Depuis `/var/www/learnharness`, après validation des images et du créneau :
 release=VERSION_CANDIDATE_VALIDEE
 sudo -n python3 -I "releases/$release/deploy/release-with-profile-point.py" "$release" --operator-verdict-stdin --verdict-timeout-seconds 600
 ```
+
+Pour conserver la passerelle corrigée existante pendant une livraison de
+l’application seule, ajouter sa version validée :
+
+```sh
+sudo -n python3 -I "releases/$release/deploy/release-with-profile-point.py" "$release" --gateway-release 20261129-origin-hotfix --operator-verdict-stdin --verdict-timeout-seconds 600
+```
+
+Cette option sélectionne une image déjà présente ; elle ne construit ni ne retague
+la passerelle. La version précédente réelle est lue depuis sa référence Docker et
+son label, puis enregistrée dans le point privé avec la version candidate et les
+identités des images. Le rollback réutilise cette version précédente réelle,
+même si la version candidate explicitement choisie est différente. Le profil est
+restauré avant le redémarrage des anciens writers. La passerelle peut être recréée
+avec la même image pendant la transaction : cette option ne promet pas une
+connexion sans interruption.
 
 Le délai de validation est un argument obligatoire, compris entre 1 et
 1 800 secondes. La commande s’exécute comme root pour préserver les propriétaires

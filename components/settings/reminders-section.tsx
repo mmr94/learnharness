@@ -16,7 +16,7 @@ import {
 } from "@/lib/study-push-client";
 
 const INPUT = "min-h-11 w-full rounded-md border border-border bg-background px-3 font-prose text-base text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50";
-const ACTION = "min-h-11 cursor-pointer whitespace-normal";
+const ACTION = "min-h-11 cursor-pointer whitespace-normal max-[928px]:h-auto max-[928px]:max-w-full";
 const DAY_LABELS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"] as const;
 const DAY_ORDER = [1, 2, 3, 4, 5, 6, 0];
 
@@ -293,12 +293,12 @@ export function RemindersSection({ runtime }: { runtime?: RemindersSectionRuntim
 		{error && !open && <p role="alert" className="font-prose text-sm text-(--lh-error)">{tr(reminderErrorMessage(error.code))}</p>}
 		<HostDialog open={open} onClose={requestClose} aria-labelledby={`${id}-title`} aria-describedby={`${id}-description`}
 			frame={<div data-testid="reminder-dialog" className="mx-2 flex max-h-[calc(var(--lh-mobile-height,100dvh)-2rem)] w-full max-w-2xl flex-col overflow-hidden rounded-md border border-border bg-card font-ui shadow-xl" />}
-			backdropProps={{ className: "fixed inset-0 flex items-center justify-center bg-background/80 px-2 py-4" }}>
+			backdropProps={{ className: "fixed inset-0 flex items-center justify-center bg-background/80 px-2 py-4 max-[928px]:bottom-auto max-[928px]:h-[var(--lh-mobile-height,100dvh)]" }}>
 			<header className="shrink-0 border-b border-border px-4 py-3">
 				<h2 id={`${id}-title`} className="font-prose text-lg font-semibold">{tr("Review reminders")}</h2>
 				<p id={`${id}-description`} className="mt-1 font-prose text-sm leading-relaxed text-muted-foreground">{tr("Choose when to be reminded, then enable notifications on each device. No AI is used to send reminders.")}</p>
 			</header>
-			<div className="min-h-0 overflow-y-auto px-4 py-3" inert={discard}>
+			<div className="min-h-0 overflow-y-auto px-4 py-3" tabIndex={0} inert={discard}>
 				<div className="min-h-6 font-prose text-sm" role="status" aria-live="polite">
 					{loading ? tr("Loading reminder settings…") : busy === "enable" ? tr("Choose a notification permission in your browser if asked…") : busy ? tr("Saving…") : notice ? tr(notice) : null}
 				</div>
@@ -381,8 +381,8 @@ export function RemindersSection({ runtime }: { runtime?: RemindersSectionRuntim
 		</HostDialog>
 		<HostDialog open={removal !== null} onClose={() => { if (pending.current) return "blocked"; setRemoval(null); setRemovalPartial(false); return "closed"; }} initialFocusRef={removalCancel} aria-labelledby={`${id}-remove-title`} aria-describedby={`${id}-remove-description`}
 			frame={<div className="mx-3 w-full max-w-md rounded-md border border-border bg-card p-4 font-prose shadow-xl" />}
-			backdropProps={{ className: "fixed inset-0 flex items-center justify-center bg-background/80 px-2 py-4" }}>
-			<h3 id={`${id}-remove-title`} className="text-lg font-semibold">{tr("Disable reminders on {device}?", { device: removal?.label ?? "" })}</h3>
+			backdropProps={{ className: "fixed inset-0 flex items-center justify-center bg-background/80 px-2 py-4 max-[928px]:bottom-auto max-[928px]:h-[var(--lh-mobile-height,100dvh)]" }}>
+			<h3 id={`${id}-remove-title`} className="break-words text-lg font-semibold">{tr("Disable reminders on {device}?", { device: removal?.label ?? "" })}</h3>
 			<p id={`${id}-remove-description`} className="mt-2 text-sm leading-relaxed text-muted-foreground">{tr("Scheduled reminders will stop on this device. You can enable them again later. A notification already sent may still arrive.")}</p>
 			{removalPartial && <p role="alert" className="mt-3 text-sm leading-relaxed text-(--lh-error)">{tr(notice ?? "Removal could not be confirmed on both the server and browser. Retry to finish disabling this device.")}</p>}
 			{error && !removalPartial && <p role="alert" className="mt-3 text-sm text-(--lh-error)">{tr(reminderErrorMessage(error.code))}</p>}

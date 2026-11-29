@@ -20,8 +20,20 @@ class TestObserver {
 	observe(el: Element) { this.elements.add(el); }
 	disconnect() { this.disconnected = true; this.elements.clear(); }
 }
+const animationFrames = new Map<number, FrameRequestCallback>();
+let nextFrame = 0;
+function flushAnimationFrame() {
+	const ready = [...animationFrames.values()];
+	animationFrames.clear();
+	for (const callback of ready) callback(0);
+}
+async function deliver(observer = observers.at(-1)!) {
+	await act(async () => { observer.callback(); flushAnimationFrame(); });
+}
 Object.assign(globalThis, {
 	ResizeObserver: TestObserver,
+	requestAnimationFrame: (callback: FrameRequestCallback) => { const id = ++nextFrame; animationFrames.set(id, callback); return id; },
+	cancelAnimationFrame: (id: number) => { animationFrames.delete(id); },
 	getComputedStyle: (el: HTMLElement) => ({
 		borderTopWidth: el.dataset.part === "shell" ? "1px" : "0px",
 		borderBottomWidth: el.dataset.part === "shell" ? "1px" : "0px",
@@ -35,7 +47,7 @@ Object.assign(globalThis, {
 // dock import would select the hook's SSR effect before this setup ever runs.
 const { QuestionDock } = await import("../components/question-dock.tsx");
 const { PracticeDock } = await import("../components/practice-dock.tsx");
-const { dockHeightBudget, minContentHeight, regionChrome, syncDockHeight, useDockHeight, forwardDockWheel } = await import("../components/dock-height.ts");
+const { dockHeightBudget, minContentHeight, regionChrome, syncDockHeight, useDockHeight, revealDockFocus, forwardDockWheel } = await import("../components/dock-height.ts");
 
 const normal = {
 	columnHeight: 700, outsideHeight: 60, beforeShellHeight: 0,
@@ -46,7 +58,7 @@ const normal = {
 describe("dockHeightBudget — whole dock, not just its question", () => {
 	it("subtracts answer controls, toolbar, borders and breathing gap", () => {
 		assert.deepEqual(dockHeightBudget(normal), {
-			viewportMaxHeight: 608, shellMaxHeight: 608, questionMaxHeight: 406, scrollWholeContent: false,
+			viewportMaxHeight: 608, shellMaxHeight: 608, questionMaxHeight: 406, scrollWholeContent: false, scrollWholeBlock: false,
 		});
 	});
 	it("accounts for growing answer fields and the separate reading draft", () => {
@@ -58,6 +70,16 @@ describe("dockHeightBudget — whole dock, not just its question", () => {
 		const result = dockHeightBudget({ ...normal, columnHeight: 292 });
 		assert.equal(result.questionMaxHeight, 0);
 		assert.equal(result.scrollWholeContent, true);
+	});
+	it("shares the column with the toolbar only when the content budget reaches zero", () => {
+		for (const columnHeight of [62, 94]) {
+			const result = dockHeightBudget({ ...normal, columnHeight, outsideHeight: 72 });
+			assert.equal(result.viewportMaxHeight, 0);
+			assert.equal(result.scrollWholeBlock, true, "122/154px windows leave 62/94px below their 60px header");
+		}
+		assert.equal(dockHeightBudget({ ...normal, columnHeight: 300, outsideHeight: 72 }).scrollWholeBlock, false, "360px remains the ordinary whole-content policy");
+		assert.equal(dockHeightBudget({ ...normal, columnHeight: 784, outsideHeight: 72 }).scrollWholeBlock, false, "844px remains unchanged");
+		assert.equal(dockHeightBudget({ ...normal, columnHeight: 0 }).scrollWholeBlock, false, "unmeasured columns do not establish a scroll mode");
 	});
 	it("switches before padding would leave a zero-sized content viewport (no line minimum given)", () => {
 		assert.equal(dockHeightBudget({ ...normal, columnHeight: 306 }).scrollWholeContent, true);
@@ -188,6 +210,66 @@ async function withFixture(run: (host: HTMLElement, render: (props?: React.Compo
 }
 const part = (host: HTMLElement, name: string) => host.querySelector<HTMLElement>(`[data-part="${name}"]`)!;
 
+const rectAt = (top: number, height: number): DOMRect => ({ x: 0, y: top, top, bottom: top + height, height, width: 700, left: 0, right: 700, toJSON() {} });
+
+function focusGeometry({ height = 279, scale = 1, wrapperTop = 1314, wrapperHeight = 141, fieldTop = 1339, fieldHeight = 64 } = {}) {
+	const scroller = document.createElement("div");
+	const content = document.createElement("div");
+	const wrapper = document.createElement("div");
+	const field = document.createElement("div"); field.setAttribute("contenteditable", "plaintext-only");
+	const send = document.createElement("button");
+	scroller.append(content); content.append(wrapper); wrapper.append(field, send);
+	scroller.dataset.clientHeight = String(height);
+	scroller.dataset.scrollHeight = "1600";
+	scroller.scrollTop = 0;
+	Object.defineProperty(scroller, "offsetHeight", { value: height });
+	Object.defineProperty(scroller, "getBoundingClientRect", { value: () => rectAt(92, height * scale) });
+	for (const [element, top, boxHeight] of [[wrapper, wrapperTop, wrapperHeight], [field, fieldTop, fieldHeight], [send, fieldTop + fieldHeight + 4, 44]] as const) {
+		Object.defineProperty(element, "getBoundingClientRect", { value: () => rectAt(92 + (top - 92 - scroller.scrollTop) * scale, boxHeight * scale) });
+	}
+	return { scroller, content, wrapper, field, send };
+}
+
+describe("focused editor visibility inside a reduced dock", () => {
+	it("reveals the existing field wrapper and Send by the nearest internal scroll, without moving focus or the document", () => {
+		const { scroller, content, wrapper, field, send } = focusGeometry();
+		const focus = field.focus;
+		field.focus = () => { assert.fail("revealing the active field must not change focus"); };
+		const documentScroll = document.documentElement.scrollTop;
+		try {
+			revealDockFocus(scroller, content, field);
+			assert.equal(scroller.scrollTop, 1084);
+			assert.equal(wrapper.getBoundingClientRect().bottom, scroller.getBoundingClientRect().bottom);
+			assert.ok(field.getBoundingClientRect().top >= 92);
+			assert.ok(send.getBoundingClientRect().bottom <= 371);
+			assert.equal(field.textContent, "", "an empty editor remains empty");
+			assert.equal(document.documentElement.scrollTop, documentScroll);
+		} finally { field.focus = focus; }
+	});
+	it("uses the editor itself when its wrapper cannot fit, including the complete 62px block fallback", () => {
+		const { scroller, content, field } = focusGeometry({ height: 62, fieldHeight: 40 });
+		revealDockFocus(scroller, content, field);
+		assert.equal(scroller.scrollTop, 1225);
+		assert.equal(field.getBoundingClientRect().bottom, scroller.getBoundingClientRect().bottom);
+		assert.ok(field.getBoundingClientRect().top >= 92);
+	});
+	it("converts painted distances back to scroll pixels under CSS enlargement", () => {
+		const { scroller, content, wrapper, field } = focusGeometry({ scale: 2 });
+		revealDockFocus(scroller, content, field);
+		assert.equal(scroller.scrollTop, 1084);
+		assert.equal(wrapper.getBoundingClientRect().bottom, scroller.getBoundingClientRect().bottom);
+	});
+	it("preserves an already visible field and ignores controls or fields outside the owned content", () => {
+		const { scroller, content, field, send } = focusGeometry({ wrapperTop: 110, wrapperHeight: 141, fieldTop: 135 });
+		revealDockFocus(scroller, content, field);
+		assert.equal(scroller.scrollTop, 0);
+		revealDockFocus(scroller, content, send);
+		const outside = document.createElement("textarea");
+		revealDockFocus(scroller, content, outside);
+		assert.equal(scroller.scrollTop, 0);
+	});
+});
+
 describe("measured question/practice DOM and observer lifecycle", () => {
 	it("applies constraints before the morph layout effect and handles classic scrollbar insets", async () => {
 		await withFixture(async (host, render) => {
@@ -201,7 +283,7 @@ describe("measured question/practice DOM and observer lifecycle", () => {
 		await withFixture(async (host, render) => {
 			await render();
 			Object.assign(sizes, { block: 160, viewport: 100, body: 100, shell: 100 });
-			await act(async () => observers.at(-1)!.callback());
+			await deliver();
 			assert.equal(part(host, "block").style.getPropertyValue("--dock-max-h"), "406px");
 		});
 	});
@@ -238,9 +320,48 @@ describe("measured question/practice DOM and observer lifecycle", () => {
 			assert.equal(part(host, "viewport").style.maxHeight, "200px");
 			assert.equal(part(host, "shell").style.maxHeight, "none");
 			sizes.column = 700;
-			await act(async () => observers.at(-1)!.callback());
+			await deliver();
 			assert.equal(part(host, "block").style.getPropertyValue("--dock-max-h"), "406px");
 			assert.equal(part(host, "viewport").style.overflowY, "visible");
+		});
+	});
+	for (const columnHeight of [62, 94]) it(`keeps the complete ${columnHeight}px dock scrollable without observer oscillation, then restores ordinary geometry`, async () => {
+		await withFixture(async (host, render) => {
+			Object.assign(sizes, { column: columnHeight, block: 874 });
+			await render();
+			const block = part(host, "block");
+			const viewport = part(host, "viewport");
+			const editor = host.querySelector("[data-file-path-input]");
+			assert.equal(block.hasAttribute("data-dock-block-scroll"), true);
+			assert.equal(block.style.maxHeight, `${columnHeight}px`);
+			assert.equal(block.style.overflowY, "auto");
+			assert.equal(block.style.pointerEvents, "auto");
+			assert.equal(viewport.style.maxHeight, "none");
+			assert.equal(viewport.style.overflowY, "visible");
+			assert.equal(part(host, "shell").style.maxHeight, "none");
+			assert.equal(block.contains(host.querySelector('[data-testid="toolbar"]')), true);
+			assert.equal(viewport.contains(host.querySelector('[data-testid="toolbar"]')), false, "the DOM order and toolbar ownership are preserved");
+			// The browser now paints only the column, while scrollHeight still
+			// includes the whole natural dock and its 72px outside chrome.
+			sizes.block = columnHeight;
+			block.dataset.scrollHeight = "874";
+			block.scrollTop = 41;
+			for (let index = 0; index < 3; index++) {
+				await deliver();
+				assert.equal(block.hasAttribute("data-dock-block-scroll"), true);
+				assert.equal(viewport.style.maxHeight, "none");
+				assert.equal(block.scrollTop, 41, "observer deliveries do not reset the learner's dock scroll");
+			}
+			sizes.column = 300;
+			await deliver();
+			assert.equal(block.hasAttribute("data-dock-block-scroll"), false);
+			assert.equal(block.style.maxHeight || "", "");
+			assert.equal(block.style.overflowY || "", "");
+			assert.equal(block.style.pointerEvents || "", "");
+			assert.equal(block.scrollTop, 0);
+			assert.equal(viewport.style.maxHeight, "196px");
+			assert.equal(viewport.style.overflowY, "auto");
+			assert.equal(host.querySelector("[data-file-path-input]"), editor, "resizing never remounts the draft editor");
 		});
 	});
 	it("removes constraints in composer mode and disconnects observers on unmount", async () => {
@@ -262,12 +383,115 @@ describe("measured question/practice DOM and observer lifecycle", () => {
 			animating = true;
 			try {
 				sizes.block = 900;
-				await act(async () => observers.at(-1)!.callback());
+				await deliver();
 				assert.equal(heights.at(-1), 862, "animated block height was not reserved");
 			} finally { animating = false; }
-			await act(async () => observers.at(-1)!.callback());
+			await deliver();
 			assert.equal(heights.at(-1), 900, "settled child resize reaches the reserve without a parent render");
 		});
+	});
+	it("coalesces ResizeObserver deliveries outside their callback and cancels a queued frame on unmount", async () => {
+		let layouts = 0;
+		await withFixture(async (host, render) => {
+			await render({ onLayout: () => { layouts++; } });
+			const before = layouts;
+			const observer = observers.at(-1)!;
+			sizes.column = 500;
+			await act(async () => { observer.callback(); observer.callback(); observer.callback(); });
+			assert.equal(layouts, before, "RO delivery never writes constraints itself");
+			assert.equal(animationFrames.size, 1, "all deliveries share one pending frame");
+			assert.equal(part(host, "viewport").style.maxHeight, "608px", "the last applied layout remains until the next frame");
+			await act(async () => flushAnimationFrame());
+			assert.equal(layouts, before + 1);
+			assert.equal(part(host, "viewport").style.maxHeight, "408px", "the frame measures the latest dimensions");
+			await act(async () => observer.callback());
+			assert.equal(animationFrames.size, 1);
+		});
+		const afterUnmount = layouts;
+		assert.equal(animationFrames.size, 0, "unmount cancels the pending measurement");
+		await act(async () => flushAnimationFrame());
+		assert.equal(layouts, afterUnmount, "no departing observer can retarget a later dock");
+	});
+	it("keeps window resize synchronous and supersedes a queued observer measurement", async () => {
+		await withFixture(async (host, render) => {
+			await render();
+			const observer = observers.at(-1)!;
+			await act(async () => observer.callback());
+			assert.equal(animationFrames.size, 1);
+			sizes.column = 500;
+			await act(async () => {
+				window.dispatchEvent(new dom.window.Event("resize"));
+				assert.equal(part(host, "viewport").style.maxHeight, "408px", "keyboard/window geometry applies before the event returns");
+			});
+			assert.equal(animationFrames.size, 0, "the synchronous resize already measured the latest layout");
+		});
+	});
+	it("reveals the already active Practice field only after a real column reduction, preserving manual reading and growth", async () => {
+		await withFixture(async (host, render) => {
+			await render({ practice: true });
+			const viewport = part(host, "viewport");
+			const block = part(host, "block");
+			const field = host.querySelector<HTMLElement>('[data-testid="practice-thinking-field"] [data-file-path-input]')!;
+			field.setAttribute("contenteditable", "plaintext-only");
+			const wrapper = field.parentElement!;
+			const send = host.querySelector<HTMLElement>('[data-testid="practice-send"]')!;
+			const height = () => Number.parseFloat(viewport.style.maxHeight) || sizes.viewport!;
+			Object.defineProperty(viewport, "clientHeight", { configurable: true, get: height });
+			Object.defineProperty(viewport, "offsetHeight", { configurable: true, get: height });
+			Object.defineProperty(viewport, "getBoundingClientRect", { value: () => rectAt(92, height()) });
+			Object.defineProperty(block, "getBoundingClientRect", { value: () => rectAt(92, height() + 60) });
+			viewport.dataset.scrollHeight = "1600";
+			viewport.scrollTop = 0;
+			for (const [element, top, boxHeight] of [[wrapper, 700, 141], [field, 725, 64], [send, 793, 44]] as const) {
+				Object.defineProperty(element, "getBoundingClientRect", { value: () => rectAt(top - viewport.scrollTop, boxHeight) });
+			}
+			const saved = Object.getOwnPropertyDescriptor(document, "activeElement");
+			Object.defineProperty(document, "activeElement", { configurable: true, get: () => field });
+			try {
+				sizes.column = 292;
+				await deliver();
+				assert.equal(viewport.style.overflowY, "auto", "the constraints choose the actual whole-content scroll owner");
+				assert.equal(viewport.scrollTop, 549, "the wrapper's bottom meets the 200px viewport bottom");
+				assert.ok(field.getBoundingClientRect().top >= 92);
+				assert.ok(send.getBoundingClientRect().bottom <= 292);
+				assert.equal(field.textContent, "");
+				viewport.scrollTop = 80;
+				await deliver();
+				assert.equal(viewport.scrollTop, 80, "same-height RO delivery preserves deliberate reading away from the active editor");
+				sizes.content = sizes.content! + 20;
+				await deliver();
+				assert.equal(viewport.scrollTop, 80, "typing or content growth alone does not recenter the field");
+				sizes.column = 320;
+				await deliver();
+				assert.equal(viewport.scrollTop, 80, "a growing visual viewport does not force a reading jump");
+			} finally {
+				if (saved) Object.defineProperty(document, "activeElement", saved);
+				else delete (document as unknown as Record<string, unknown>).activeElement;
+			}
+		});
+	});
+	it("does not reveal a field from a queued reduction after unmount", async () => {
+		let viewport: HTMLElement;
+		let field: HTMLElement;
+		let previous: PropertyDescriptor | undefined;
+		try {
+			await withFixture(async (host, render) => {
+				await render({ practice: true });
+				viewport = part(host, "viewport");
+				field = host.querySelector<HTMLElement>('[data-testid="practice-thinking-field"] [data-file-path-input]')!;
+				previous = Object.getOwnPropertyDescriptor(document, "activeElement");
+				Object.defineProperty(document, "activeElement", { configurable: true, get: () => field });
+				viewport.scrollTop = 41;
+				sizes.column = 292;
+				await act(async () => observers.at(-1)!.callback());
+				assert.equal(animationFrames.size, 1);
+			});
+			await act(async () => flushAnimationFrame());
+			assert.equal(viewport!.scrollTop, 41, "cleanup prevents both late constraints and focus reveal");
+		} finally {
+			if (previous) Object.defineProperty(document, "activeElement", previous);
+			else delete (document as unknown as Record<string, unknown>).activeElement;
+		}
 	});
 	it("reconnects to a new keyed mode even when expansion is unchanged", async () => {
 		await withFixture(async (host, render) => {
@@ -292,7 +516,7 @@ describe("measured question/practice DOM and observer lifecycle", () => {
 				// Late editor/preparation DOM changes: no Fixture/parent render.
 				sizes.content = sizes.content! + 150;
 				sizes.column = 500;
-				await act(async () => observers.at(-1)!.callback());
+				await deliver();
 				assert.equal(measuredCaps.length, before + 1);
 				assert.equal(measuredCaps.at(-1), "408px", "constraints precede the opening retarget notification");
 				assert.equal(part(host, "block").style.getPropertyValue("--dock-max-h"), "56px");
@@ -311,13 +535,13 @@ describe("measured question/practice DOM and observer lifecycle", () => {
 			await render({ practice: true, onLayout });
 			current = observers.at(-1)!;
 			const before = count;
-			await act(async () => old.callback());
+			await deliver(old);
 			assert.equal(count, before);
-			await act(async () => current.callback());
+			await deliver(current);
 			assert.equal(count, before + 1);
 		});
 		const before = count;
-		await act(async () => current!.callback());
+		await deliver(current!);
 		assert.equal(count, before);
 	});
 	it("disconnects on Activity hide, retains the DOM, and reconnects on show", async () => {
@@ -337,7 +561,7 @@ describe("measured question/practice DOM and observer lifecycle", () => {
 			assert.equal(old.disconnected, true);
 			assert.equal(part(host, "content"), content);
 			const before = count;
-			await act(async () => old.callback());
+			await deliver(old);
 			assert.equal(count, before);
 			await render(false);
 			assert.notEqual(observers.at(-1), old);
@@ -356,6 +580,29 @@ describe("measured question/practice DOM and observer lifecycle", () => {
 });
 
 describe("wheel routing — question, short-window content, then transcript", () => {
+	it("keeps wheel input in the complete short-column block until its edge", () => {
+		const parent = document.createElement("div"); parent.style.overflowY = "auto";
+		parent.dataset.scrollHeight = "1000"; parent.dataset.clientHeight = "100"; parent.scrollTop = 50;
+		const block = document.createElement("div"); block.style.overflowY = "auto";
+		block.dataset.scrollHeight = "400"; block.dataset.clientHeight = "62"; block.scrollTop = 50;
+		const child = document.createElement("span"); block.append(child); parent.append(block);
+		const transcript = document.createElement("div"); transcript.scrollTop = 100;
+		const wheel = (deltaY: number, target = child) => {
+			let prevented = false;
+			forwardDockWheel({ target, deltaY, deltaMode: 0, preventDefault() { prevented = true; } } as unknown as WheelEvent, block, transcript);
+			return prevented;
+		};
+		assert.equal(wheel(-20), false);
+		assert.equal(wheel(20, block), false, "the block's own empty space can scroll too");
+		assert.equal(transcript.scrollTop, 100);
+		block.scrollTop = 0;
+		assert.equal(wheel(-20), true);
+		assert.equal(transcript.scrollTop, 80);
+		block.scrollTop = 338;
+		assert.equal(wheel(20), true);
+		assert.equal(transcript.scrollTop, 100);
+		assert.equal(parent.scrollTop, 50, "wheel routing stops at the owned dock root");
+	});
 	it("keeps native wheel input in the question and then the whole-content viewport", () => {
 		const root = document.createElement("div");
 		root.innerHTML = '<div data-viewport style="overflow-y:auto"><div data-question style="overflow-y:auto"><span>text</span></div></div>';

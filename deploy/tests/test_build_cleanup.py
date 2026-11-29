@@ -97,6 +97,38 @@ class BuildCleanupTests(unittest.TestCase):
         self.assertEqual(value['receipt']['maintenance']['result']['removed'], ['sha256:' + 'd' * 64])
         self.assert_private_evidence(value)
 
+    def test_build_argv_labels_both_images_with_verified_app_commit(self):
+        self.source()
+        for scenario, memory, quota, image in (
+            ('simulation', '6g', '200000', 'learnharness-personal:candidate'),
+            ('gateway', '1g', '100000', 'learnharness-gateway:candidate'),
+        ):
+            with self.subTest(scenario=scenario):
+                value = self.execute(scenario)
+                builds = [call[1:] for call in value['calls'] if call[0] == 'build']
+                self.assertEqual(builds, [[
+                    'build', '--force-rm', '--label', 'org.opencontainers.image.revision=' + COMMIT,
+                    '--memory=' + memory, '--memory-swap=' + memory,
+                    '--cpu-period=100000', '--cpu-quota=' + quota,
+                    '--iidfile', value['receipt']['build']['iidFile'], '-t', image,
+                    '-f', 'Dockerfile', '-',
+                ]])
+                self.assertEqual(value['receipt']['appCommit'], COMMIT)
+
+    def test_invalid_commit_provenance_never_reaches_docker_build(self):
+        self.source()
+        report_file = self.root / 'source.json'
+        report = json.loads(report_file.read_text())
+        for invalid in ('short', 'A' * 40, COMMIT + '\n--label=unexpected', None):
+            with self.subTest(invalid=invalid):
+                report['commit'] = invalid
+                report_file.write_text(json.dumps(report))
+                value = self.execute('bad-source')
+                self.assertEqual(value['exitCode'], 2)
+                self.assertEqual(value['receipt']['maintenance']['error'], 'INVALID_EXPORT_REPORT')
+                self.assertFalse(value['built'])
+                self.assertFalse(any(call[0] == 'build' for call in value['calls']))
+
     def test_failed_build_keeps_original_exit_status_and_curates_its_cache(self):
         self.source()
         value = self.execute('build-failure')

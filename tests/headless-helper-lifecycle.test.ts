@@ -1,11 +1,14 @@
 import assert from "node:assert/strict";
 import childProcess from "node:child_process";
 import { EventEmitter } from "node:events";
-import { syncBuiltinESMExports } from "node:module";
+import Module, { createRequire, syncBuiltinESMExports } from "node:module";
+import path from "node:path";
 import { setImmediate } from "node:timers/promises";
 import { it, mock } from "node:test";
 import puppeteer, { type Browser } from "puppeteer-core";
 import { realHeadless } from "../src/agent/subagents/headless.ts";
+
+const require = createRequire(import.meta.url);
 
 function deferred() {
 	let resolve!: () => void;
@@ -16,6 +19,15 @@ function deferred() {
 /** Production entry point, with only process/CDP transport mocked. No process,
  * browser, DNS lookup or socket is actually opened by this fixture. */
 function lifecycleFixture() {
+	// Resolve without executing Electron's lazy binary installer after npm ci.
+	const electronModuleId = require.resolve("electron");
+	const originalElectronEntry = Object.getOwnPropertyDescriptor(require.cache, electronModuleId);
+	const electronBinary = "/__lh_lifecycle_fixture__/electron-not-installed";
+	const electronModule = new Module(electronModuleId);
+	electronModule.filename = electronModuleId;
+	electronModule.loaded = true;
+	electronModule.exports = electronBinary;
+	require.cache[electronModuleId] = electronModule;
 	const killed: number[] = [];
 	const spawned = deferred(), heldLoad = deferred(), releaseLoad = deferred();
 	let pauseHandshake = false, connections = 0;
@@ -50,7 +62,12 @@ function lifecycleFixture() {
 		const handshake = () => proc.stdout.emit("data", Buffer.from(`BROWSER_SERVICE_CDP ${46000 + id}\n`));
 		return { id, owner, proc, page, browser, handshake, guarded: () => guarded };
 	}
-	mock.method(childProcess, "spawn", (() => {
+	mock.method(childProcess, "spawnSync", () => assert.fail("The lifecycle fixture forbids installer or other synchronous processes."));
+	mock.method(puppeteer, "launch", () => assert.fail("The lifecycle fixture must use the owned helper, not launch a fallback browser."));
+	mock.method(childProcess, "spawn", ((command: string, args: readonly string[], options: childProcess.SpawnOptions) => {
+		assert.equal(command, electronBinary);
+		assert.deepEqual(args, [path.resolve(import.meta.dirname, ".."), "--browser-service"]);
+		assert.deepEqual(options.stdio, ["ignore", "pipe", "pipe", "ipc"]);
 		const helper = makeHelper(helpers.length + 1);
 		helpers.push(helper);
 		spawned.resolve();
@@ -72,10 +89,15 @@ function lifecycleFixture() {
 		pauseHandshake() { pauseHandshake = true; },
 		releaseHandshakes() { pauseHandshake = false; for (const helper of helpers) helper.handshake(); },
 		dispose() {
-			// Mark mocks dead before restoring spawn: the next test must not reuse
-			// this fixture's module-global helper, or start a real process.
-			for (const helper of helpers) { helper.owner.alive = false; helper.proc.exitCode = 0; }
-			mock.restoreAll(); syncBuiltinESMExports();
+			try {
+				// Mark mocks dead before restoring spawn: the next test must not reuse
+				// this fixture's module-global helper, or start a real process.
+				for (const helper of helpers) { helper.owner.alive = false; helper.proc.exitCode = 0; }
+				mock.restoreAll(); syncBuiltinESMExports();
+			} finally {
+				if (originalElectronEntry) Object.defineProperty(require.cache, electronModuleId, originalElectronEntry);
+				else delete require.cache[electronModuleId];
+			}
 		},
 	};
 }

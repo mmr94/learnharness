@@ -91,8 +91,44 @@ export function SideThreadBody({ state, chatId, draft, readDraft, dictation, onD
 	useLayoutEffect(() => {
 		if (draft !== undefined && draft !== draftRef.current) { draftRef.current = draft; setQuestion(draft); }
 	}, [draft]);
+	const bodyRef = useRef<HTMLDivElement>(null);
 	const inputRef = useRef<HTMLTextAreaElement>(null);
 	const scrollRef = useRef<HTMLDivElement>(null);
+	useLayoutEffect(() => {
+		const body = bodyRef.current;
+		const input = inputRef.current;
+		const messages = scrollRef.current;
+		const container = body?.parentElement;
+		const mobile = window.matchMedia?.("(width < 928px)");
+		if (!body || !input || !messages || !container || !mobile) return;
+		// The textarea still grows naturally. Its ceiling is the popup's real
+		// available body, excluding header, quotes and controls; long drafts
+		// scroll inside the input rather than pushing Send past the keyboard.
+		const measure = () => {
+			if (!mobile.matches) { input.style.removeProperty("max-height"); return; }
+			const css = getComputedStyle(container);
+			const px = (value: string) => Number.parseFloat(value) || 0;
+			const maxHeight = Number.parseFloat(css.maxHeight);
+			const boundedHeight = Number.isFinite(maxHeight) && !container.style.height ? maxHeight : container.offsetHeight;
+			if (boundedHeight <= 0) return;
+			const inset = px(css.paddingTop) + px(css.paddingBottom) + px(css.borderTopWidth) + px(css.borderBottomWidth);
+			const chrome = Math.max(0, body.scrollHeight - messages.clientHeight - input.offsetHeight);
+			input.style.maxHeight = `${Math.max(px(getComputedStyle(input).minHeight), boundedHeight - inset - chrome)}px`;
+		};
+		measure();
+		const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(measure);
+		for (const element of [body, input, messages]) observer?.observe(element);
+		mobile.addEventListener("change", measure);
+		window.addEventListener("resize", measure);
+		window.visualViewport?.addEventListener("resize", measure);
+		return () => {
+			observer?.disconnect();
+			mobile.removeEventListener("change", measure);
+			window.removeEventListener("resize", measure);
+			window.visualViewport?.removeEventListener("resize", measure);
+			input.style.removeProperty("max-height");
+		};
+	}, []);
 	useEffect(() => { if (isInteractionScopeEligible(inputRef.current, controller)) inputRef.current?.focus({ preventScroll: true }); }, [state.mode, controller]);
 	useEffect(() => {
 		const scroll = scrollRef.current;
@@ -110,7 +146,7 @@ export function SideThreadBody({ state, chatId, draft, readDraft, dictation, onD
 	};
 	const last = state.messages.at(-1);
 	return (
-		<div className="flex min-h-0 flex-1 flex-col gap-3" data-testid="side-thread" onKeyDown={(event) => {
+		<div ref={bodyRef} className="flex min-h-0 flex-1 flex-col gap-3" data-testid="side-thread" onKeyDown={(event) => {
 				if (!isInteractionScopeEligible(event.currentTarget, controller)) return;
 				if (dictation && actionForBinding(eventBinding(event.nativeEvent)) === "toggle-dictation") {
 					event.preventDefault(); event.stopPropagation(); dictation.toggle();
@@ -129,7 +165,7 @@ export function SideThreadBody({ state, chatId, draft, readDraft, dictation, onD
 					title={tr(state.mode === "popover" ? "Pin to side" : "Unpin to float")} onClick={state.mode === "popover" ? onExpand : onFloat}>
 					{state.mode === "popover" ? <Pin aria-hidden="true" /> : <PinOff aria-hidden="true" />}
 				</Button>
-				<Button type="button" size="icon-xs" variant="ghost" aria-label={tr("Close side conversation")} title={tr("Close")} onClick={onClose}><X aria-hidden="true" /></Button>
+				<Button type="button" size="icon-xs" variant="ghost" className="max-[928px]:size-11" aria-label={tr("Close side conversation")} title={tr("Close")} onClick={onClose}><X aria-hidden="true" /></Button>
 			</div>
 			<div ref={scrollRef} data-side-scroll="" className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto font-prose">
 				{state.messages.map((message) => (
@@ -155,26 +191,26 @@ export function SideThreadBody({ state, chatId, draft, readDraft, dictation, onD
 				{dictation?.error && <p role="alert" className="font-ui text-xs text-destructive"><UiText text={dictation.error} /></p>}
 				<div className="flex items-end gap-1.5">
 					<div data-testid="side-composer-surface" className="relative min-w-0 flex-1 rounded-[10px] border bg-card focus-within:border-primary/50">
-					<Textarea ref={inputRef} aria-label={tr("Side question")} data-testid="side-thread-input" className="min-h-9 resize-none border-0 bg-transparent pr-14 font-prose text-sm shadow-none focus-visible:ring-0 dark:bg-transparent" rows={1}
+					<Textarea ref={inputRef} aria-label={tr("Side question")} data-testid="side-thread-input" className="min-h-9 resize-none border-0 bg-transparent pr-14 font-prose text-sm shadow-none focus-visible:ring-0 dark:bg-transparent max-[928px]:min-h-11" rows={1}
 						value={question} maxLength={SIDE_QUESTION_MAX_CHARS} placeholder={tr(sideThreadPlaceholder(state))} onChange={(event) => changeDraft(event.target.value)}
 						onKeyDown={(event) => {
 							if (event.nativeEvent.isComposing || !isInteractionScopeEligible(inputRef.current, controller)) return;
 							if (event.key === "Enter" && (!event.shiftKey || event.metaKey || event.ctrlKey)) { event.preventDefault(); event.stopPropagation(); void submit(); }
 							else if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); onClose(); }
 						}} />
-					{dictation && <div className="absolute right-1 bottom-1 flex h-7 items-center gap-1">
+					{dictation && <div className="absolute right-1 bottom-1 flex h-7 items-center gap-1 max-[928px]:right-0 max-[928px]:bottom-0 max-[928px]:h-11">
 						{dictation.phase === "recording" && <SideInputMeter levelRef={dictation.levelRef} />}
 						<button type="button" data-testid="side-dictation-toggle"
 						aria-label={tr(dictation.active ? "Stop side dictation" : "Start side dictation")} aria-pressed={dictation.active}
 						title={tr(dictation.error ?? (dictation.active ? "Stop side dictation" : "Dictate side question"))}
 						disabled={dictation.blocked || dictation.phase === "stopping"} onClick={dictation.toggle}
-						className={`flex size-7 items-center justify-center rounded-md transition-colors disabled:opacity-40 ${dictation.active ? "bg-error/15 text-error" : "text-muted-foreground hover:bg-accent hover:text-foreground"}`}>
+						className={`flex size-7 items-center justify-center rounded-md transition-colors disabled:opacity-40 max-[928px]:size-11 ${dictation.active ? "bg-error/15 text-error" : "text-muted-foreground hover:bg-accent hover:text-foreground"}`}>
 						<Mic aria-hidden="true" className="size-3.5" />
 					</button></div>}
 					</div>
 					<button type="button" aria-label={tr(state.answering ? "Stop side answer" : "Send side question")}
 						disabled={!state.answering && !question.trim() && !dictation?.active} onClick={state.answering ? onStop : () => void submit()}
-						className={`flex size-9 shrink-0 items-center justify-center rounded-[10px] transition-colors ${state.answering ? "bg-secondary text-foreground hover:bg-accent" : "bg-primary text-primary-foreground hover:opacity-90 disabled:opacity-40"}`}>
+						className={`flex size-9 shrink-0 items-center justify-center rounded-[10px] transition-colors max-[928px]:size-11 ${state.answering ? "bg-secondary text-foreground hover:bg-accent" : "bg-primary text-primary-foreground hover:opacity-90 disabled:opacity-40"}`}>
 						{state.answering ? <Square aria-hidden="true" className="size-4" /> : <CornerDownLeft aria-hidden="true" className="size-5" />}
 					</button>
 				</div>

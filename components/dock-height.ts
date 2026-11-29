@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useLayoutEffect, type RefObject } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, type RefObject } from "react";
 
 const useIsoLayoutEffect = typeof window === "undefined" ? useEffect : useLayoutEffect;
 
@@ -48,7 +48,11 @@ export function dockHeightBudget(m: DockHeightMeasurements) {
 		: questionMaxHeight <= m.questionPaddingHeight
 			|| (questionMaxHeight < (m.questionNaturalHeight ?? m.questionHeight!) - 0.5
 				&& questionMaxHeight < m.questionPaddingHeight + (m.questionMinContentHeight ?? 0));
-	return { viewportMaxHeight, shellMaxHeight, questionMaxHeight, scrollWholeContent };
+	// A toolbar can consume the entire short column. Keeping it outside a
+	// zero-height viewport makes every answer control unreachable, so only
+	// that case lets the existing block (toolbar included) own the scroll.
+	const scrollWholeBlock = viewportMaxHeight === 0 && m.columnHeight > 0;
+	return { viewportMaxHeight, shellMaxHeight, questionMaxHeight, scrollWholeContent, scrollWholeBlock };
 }
 
 interface DockHeightElements {
@@ -111,6 +115,47 @@ export function regionChrome(region: HTMLElement): number {
  * document order otherwise, the single question/problem scroll area. */
 export const DOCK_HEIGHT_REGION = "[data-dock-height-region], [data-dock-scroll-area]";
 
+const BLOCK_SCROLL = "data-dock-block-scroll";
+
+function clearBlockScroll(block: HTMLElement) {
+	block.style.removeProperty("max-height");
+	block.style.removeProperty("overflow-y");
+	block.style.removeProperty("pointer-events");
+	if (block.hasAttribute(BLOCK_SCROLL)) block.scrollTop = 0;
+	block.removeAttribute(BLOCK_SCROLL);
+}
+
+/** A viewport reduction can uncap the problem after the browser has already
+ * revealed its focused editor. Restore visibility inside the dock's current
+ * scroll owner, without moving focus or the document. */
+export function revealDockFocus(scroller: HTMLElement, content: HTMLElement, active: Element | null = content.ownerDocument.activeElement) {
+	if (!(active instanceof HTMLElement) || !content.contains(active) || !scroller.contains(active)) return;
+	const editable = active.isContentEditable || /^(true|plaintext-only)$/.test(active.getAttribute("contenteditable") ?? "");
+	const textInput = active.tagName === "INPUT" && /^(text|search|tel|url|email|password|number)$/.test((active as HTMLInputElement).type);
+	if (!editable && !textInput && active.tagName !== "TEXTAREA") return;
+	const viewport = scroller.getBoundingClientRect();
+	if (scroller.clientHeight <= 0 || viewport.height <= 0) return;
+	const scale = viewport.height / (scroller.offsetHeight || scroller.clientHeight);
+	const top = viewport.top + (scroller.clientTop || 0) * scale;
+	const bottom = top + scroller.clientHeight * scale;
+	let target = active.getBoundingClientRect();
+	if (target.height <= 0) return;
+	// The existing learner-field wrapper also contains Submit. Reveal it as
+	// one unit when it fits; short columns still reveal the editor itself.
+	const wrapper = active.parentElement;
+	if (wrapper && content.contains(wrapper)) {
+		const rect = wrapper.getBoundingClientRect();
+		if (rect.height >= target.height && rect.height <= bottom - top) target = rect;
+	}
+	if (target.top >= top && target.bottom <= bottom) return;
+	const larger = target.height > bottom - top;
+	if (larger && target.top < top && target.bottom > bottom) return;
+	const delta = target.bottom > bottom
+		? larger ? target.top - top : target.bottom - bottom
+		: larger ? target.bottom - bottom : target.top - top;
+	scroller.scrollTop = Math.max(0, Math.min(scroller.scrollHeight - scroller.clientHeight, scroller.scrollTop + delta / scale));
+}
+
 /** Read natural geometry before writing any constraints. Cancel the shell's
  * animated height out of both ancestor measurements, then substitute its
  * natural content and borders. This stays valid during a WAAPI height morph
@@ -122,9 +167,17 @@ export function syncDockHeight(elements: DockHeightElements, expanded: boolean) 
 	const question = expanded ? content.querySelector<HTMLElement>(DOCK_HEIGHT_REGION) : null;
 	const height = (el: HTMLElement) => el.getBoundingClientRect().height;
 	const shellStyle = getComputedStyle(shell);
+	const scrollingBlock = block.hasAttribute(BLOCK_SCROLL);
+	const blockStyle = getComputedStyle(block);
+	// Once the block is capped, its painted height excludes the toolbar's
+	// overflow. Keep measuring the natural outside chrome, or each observer
+	// delivery would alternately enable and disable the short-column mode.
+	const blockHeight = scrollingBlock
+		? Math.max(height(block), block.scrollHeight + pixels(blockStyle.borderTopWidth) + pixels(blockStyle.borderBottomWidth))
+		: height(block);
 	const budget = dockHeightBudget({
 		columnHeight: column.clientHeight,
-		outsideHeight: Math.max(height(block) - height(viewport), 0),
+		outsideHeight: Math.max(blockHeight - height(viewport), 0),
 		beforeShellHeight: Math.max(height(body) - height(shell), 0),
 		shellBorderHeight: pixels(shellStyle.borderTopWidth) + pixels(shellStyle.borderBottomWidth),
 		contentHeight: height(content),
@@ -135,10 +188,17 @@ export function syncDockHeight(elements: DockHeightElements, expanded: boolean) 
 	});
 	if (budget.questionMaxHeight === null) block.style.removeProperty("--dock-max-h");
 	else block.style.setProperty("--dock-max-h", budget.scrollWholeContent ? "none" : `${budget.questionMaxHeight}px`);
-	viewport.style.maxHeight = `${budget.viewportMaxHeight}px`;
-	// Overflow is visible in normal layouts: keep the shell's shadow intact.
-	// The stats/model toolbar is a sibling, never inside this overflow box.
-	viewport.style.overflowY = budget.scrollWholeContent ? "auto" : "visible";
+	if (budget.scrollWholeBlock) {
+		block.setAttribute(BLOCK_SCROLL, "");
+		block.style.maxHeight = `${column.clientHeight}px`;
+		block.style.overflowY = "auto";
+		block.style.pointerEvents = "auto";
+		if (!scrollingBlock) viewport.scrollTop = 0;
+	} else clearBlockScroll(block);
+	viewport.style.maxHeight = budget.scrollWholeBlock ? "none" : `${budget.viewportMaxHeight}px`;
+	// Keep the shadow intact in normal layouts. The sibling toolbar stays
+	// outside this viewport; only the zero-budget fallback scrolls its block.
+	viewport.style.overflowY = budget.scrollWholeContent && !budget.scrollWholeBlock ? "auto" : "visible";
 	// Clamp animated starting heights too, so a previous tall variant cannot
 	// paint above the column while morphing into a constrained layout.
 	shell.style.maxHeight = budget.scrollWholeContent ? "none" : `${budget.shellMaxHeight}px`;
@@ -168,6 +228,7 @@ export function useDockHeight({
 	/** Constraints are applied before notifying an active opening morph. */
 	onLayout?: () => void;
 }) {
+	const lastColumnHeight = useRef<number | null>(null);
 	const measure = useCallback(() => {
 		const column = scrollRef.current;
 		const block = blockRef.current;
@@ -176,15 +237,23 @@ export function useDockHeight({
 		const shell = shellRef.current;
 		const content = contentRef.current;
 		if (!column || !block || !viewport || !body || !shell || !content) return;
+		const columnHeight = column.clientHeight;
+		const reduced = lastColumnHeight.current !== null && columnHeight < lastColumnHeight.current;
+		lastColumnHeight.current = columnHeight;
 		onScrollbarInset(Math.round((column.offsetWidth - column.clientWidth) / 2));
-		if (enabled) syncDockHeight({ column, block, viewport, body, shell, content }, expanded);
-		else {
+		const budget = enabled ? syncDockHeight({ column, block, viewport, body, shell, content }, expanded) : null;
+		if (!enabled) {
+			clearBlockScroll(block);
 			block.style.removeProperty("--dock-max-h");
 			viewport.style.removeProperty("max-height");
 			viewport.style.removeProperty("overflow-y");
 			shell.style.removeProperty("max-height");
 		}
 		onLayout?.();
+		if (reduced && budget) {
+			const scroller = budget.scrollWholeBlock ? block : budget.scrollWholeContent ? viewport : null;
+			if (scroller) revealDockFocus(scroller, content);
+		}
 		// ResizeObserver runs even when only a child field changed and React
 		// did not rerender DockOverlay. Keep its transcript reserve current,
 		// but never report a mid-morph height.
@@ -198,18 +267,33 @@ export function useDockHeight({
 		// Ignore already-queued deliveries after variant replacement or Activity
 		// cleanup: old observers must never retarget a newer height animation.
 		let active = true;
-		const observedMeasure = () => { if (active) measure(); };
+		let frame: number | null = null;
+		const observedMeasure = () => {
+			if (!active || frame !== null) return;
+			// Constraints can resize the observed ancestors themselves. Apply
+			// the latest geometry once in the next frame, outside RO delivery.
+			frame = requestAnimationFrame(() => {
+				frame = null;
+				if (active) measure();
+			});
+		};
+		const resizedMeasure = () => {
+			if (!active) return;
+			if (frame !== null) { cancelAnimationFrame(frame); frame = null; }
+			measure();
+		};
 		const observer = new ResizeObserver(observedMeasure);
 		for (const el of [scrollRef.current, blockRef.current, viewportRef.current, bodyRef.current, contentRef.current]) {
 			if (el) observer.observe(el);
 		}
 		const question = expanded ? contentRef.current?.querySelector(DOCK_HEIGHT_REGION) : null;
 		if (question) observer.observe(question);
-		window.addEventListener("resize", observedMeasure);
+		window.addEventListener("resize", resizedMeasure);
 		return () => {
 			active = false;
+			if (frame !== null) cancelAnimationFrame(frame);
 			observer.disconnect();
-			window.removeEventListener("resize", observedMeasure);
+			window.removeEventListener("resize", resizedMeasure);
 		};
 	}, [measure, mode, expanded, scrollRef, blockRef, viewportRef, bodyRef, contentRef]);
 }
@@ -219,10 +303,11 @@ export function useDockHeight({
  * at its edge. overflow:hidden/visible boxes cannot consume the wheel. */
 export function forwardDockWheel(event: WheelEvent, root: HTMLElement, transcript: HTMLElement) {
 	if (event.deltaY === 0) return;
-	for (let n = event.target as HTMLElement | null; n && n !== root; n = n.parentElement) {
-		if (!(n instanceof HTMLElement) || !/^(auto|scroll)$/.test(getComputedStyle(n).overflowY)) continue;
-		if (n.scrollHeight - n.clientHeight < 2) continue;
-		if (event.deltaY < 0 ? n.scrollTop > 0 : n.scrollTop < n.scrollHeight - n.clientHeight - 0.5) return;
+	for (let n = event.target as HTMLElement | null; n; n = n.parentElement) {
+		if (n instanceof HTMLElement && /^(auto|scroll)$/.test(getComputedStyle(n).overflowY)
+			&& n.scrollHeight - n.clientHeight >= 2
+			&& (event.deltaY < 0 ? n.scrollTop > 0 : n.scrollTop < n.scrollHeight - n.clientHeight - 0.5)) return;
+		if (n === root) break;
 	}
 	event.preventDefault();
 	transcript.scrollTop += event.deltaY * (event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? transcript.clientHeight : 1);

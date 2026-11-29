@@ -62,7 +62,7 @@ export function ReviewWorkspace({ initialSessionId, sheetId, api = shortReviewAp
 }) {
 	const { locale } = useLocale();
 	const tr = useTranslate();
-	const content = useRef<HTMLElement>(null);
+	const content = useRef<HTMLDivElement>(null);
 	const focusTarget = useRef<HTMLHeadingElement>(null);
 	const [budget, setBudget] = useState<ShortReviewMinutes>(5);
 	const [clock, setClock] = useState(0);
@@ -168,7 +168,7 @@ export function ReviewWorkspace({ initialSessionId, sheetId, api = shortReviewAp
 			<h1 className="min-w-0 truncate font-title text-2xl tracking-tight sm:text-3xl">{tr("Quick review")}</h1>
 			<Link href={sheetHref} aria-label={tr(owningSheet ? "Back to the sheet" : "Practical sheets")} className={`${textLink} ml-auto shrink-0 text-muted-foreground`}><ArrowLeft className="size-4" aria-hidden="true" /><span className="hidden sm:inline">{tr(owningSheet ? "Back to the sheet" : "Practical sheets")}</span><span className="sm:hidden">{tr("Sheets")}</span></Link>
 		</TopBar>
-		<main ref={content} className="min-h-0 flex-1 overflow-y-auto px-4 pb-[max(2rem,env(safe-area-inset-bottom))] pt-6 sm:px-6 sm:pt-10" aria-busy={state.loading || Boolean(foregroundBusy)}>
+		<div ref={content} className="min-h-0 flex-1 overflow-y-auto px-4 pb-[max(2rem,env(safe-area-inset-bottom))] pt-6 sm:px-6 sm:pt-10" aria-busy={state.loading || Boolean(foregroundBusy)}>
 			<div className="mx-auto w-full max-w-3xl space-y-6 font-prose text-base leading-relaxed">
 				{state.loading ? <div role="status" className="flex min-h-32 items-center gap-3"><BrailleSpinner label="Loading review" /><p>{tr("Loading your review…")}</p></div> : <>
 					{state.error && <section role="alert" className="space-y-3 rounded-lg border border-border bg-card p-4">
@@ -216,7 +216,7 @@ export function ReviewWorkspace({ initialSessionId, sheetId, api = shortReviewAp
 					</>}
 				</>}
 			</div>
-		</main>
+		</div>
 	</div>;
 }
 

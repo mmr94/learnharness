@@ -173,7 +173,11 @@ describe("md-blocks — tables", () => {
 			const { document } = parseHTML(html);
 			const wrapper = document.querySelector('[data-testid="md-table"]')!;
 			const table = wrapper.querySelector('table[data-streamdown="table"]')!;
-			assert.equal(table.parentElement?.className, "overflow-x-auto");
+			const scroller = table.parentElement!;
+			assert.equal(scroller.tagName, "DIV");
+			assert.ok(scroller.classList.contains("overflow-x-auto"));
+			assert.equal(scroller.parentElement, wrapper, "the real table stays inside its own scroller");
+			assert.equal(scroller.getAttribute("tabindex"), "0", "overflowing cells remain keyboard focusable");
 			assert.ok(table.classList.contains("w-full"), "the unlayered sizing rule, not a renderer rewrite, controls width");
 			assert.equal(table.querySelectorAll("tr").length, 3);
 			assert.equal(table.querySelectorAll("th").length, 2);

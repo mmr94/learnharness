@@ -310,9 +310,10 @@ export function CoverageRing({ chatId, refreshKey = 0 }: { chatId: string; refre
 				<button
 					type="button"
 					data-testid="coverage-ring"
+					aria-label={tr("How much of this session isn't mapped yet")}
 					onClick={() => setOpen((o) => !o)}
 					aria-expanded={open}
-					className="relative flex size-5 cursor-pointer items-center justify-center transition-opacity hover:opacity-80"
+					className="relative flex size-5 cursor-pointer items-center justify-center transition-opacity hover:opacity-80 [&>svg]:size-5 [&>svg]:shrink-0 max-[928px]:size-11"
 				>
 					{/* The donut: track + fill. The whole ring pulses while a run
 					    is in flight (motion = the working-state signal). */}

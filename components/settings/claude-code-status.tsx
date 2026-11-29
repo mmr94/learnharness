@@ -113,7 +113,7 @@ export function ClaudeCodeInstallationStatus() {
 		{enabled && <>
 			<div className="flex flex-wrap items-center gap-3">
 				<span role="status" className="text-xs text-muted-foreground">{busy ? tr("Checking…") : claudeCodeStatusLabel(status, locale)}</span>
-				<Button type="button" size="xs" variant="outline" className="cursor-pointer disabled:cursor-not-allowed" disabled={busy} onClick={() => void refresh()} data-testid="claude-code-check-again"><UiText text={"Check again"} /></Button>
+				<Button type="button" size="xs" variant="outline" className="cursor-pointer disabled:cursor-not-allowed max-[928px]:min-h-11" disabled={busy} onClick={() => void refresh()} data-testid="claude-code-check-again"><UiText text={"Check again"} /></Button>
 			</div>
 			<p className="text-xs leading-relaxed text-muted-foreground"><strong className="font-medium"><UiText text={"Install and authenticate Claude Code in your terminal, then select a Claude Code model here."} /></strong><UiText text={" LearnHarness starts it when needed—no background process required."} /></p>
 			<p className="text-xs leading-relaxed text-muted-foreground"><UiText text={"Checks installation/version only—not authentication, model access, or quota. Claude Code controls billing. Requires v"} />{CLAUDE_CODE_MINIMUM_VERSION}+. <a href="https://code.claude.com/docs/en/setup" target="_blank" rel="noreferrer" className="underline underline-offset-2 hover:text-foreground"><UiText text={"Setup ↗"} /></a></p>

@@ -26,21 +26,21 @@ export function StudyLink({ children, className, variant = "outline", ...props }
  * title stays in the document body, rather than replacing TopBar mechanics. */
 export function StudyShell({ title, children, back = false, backHref = "/study", actions }: { title: string; children: ReactNode; back?: boolean; backHref?: string; actions?: ReactNode }) {
 	const tr = useTranslate();
-	return <div className="flex h-dvh min-w-0 flex-col">
+	return <div className="flex h-full min-h-0 min-w-0 flex-col">
 		<title>{`${title} — LearnHarness`}</title>
 		<TopBar>
-			{back && <StudyLink href={backHref} variant="ghost"><ArrowLeft aria-hidden="true" className="size-4" />{tr("Practical sheets")}</StudyLink>}
+			{back && <StudyLink href={backHref} variant="ghost" className="h-auto min-w-0 shrink"><ArrowLeft aria-hidden="true" className="size-4" />{tr("Practical sheets")}</StudyLink>}
 			<div className="min-w-0 flex-1" />
-			<StudyLink href="/review">{tr("Quick review")}</StudyLink>
+			<StudyLink href="/review" className="h-auto min-w-0 shrink">{tr("Quick review")}</StudyLink>
 		</TopBar>
 		<div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
-			<main className="mx-auto w-full max-w-5xl px-4 pb-[max(2rem,env(safe-area-inset-bottom))] pt-6 sm:px-6">
+			<div className="mx-auto w-full max-w-5xl px-4 pb-[max(2rem,env(safe-area-inset-bottom))] pt-6 sm:px-6">
 				<div className="mb-6 flex min-w-0 flex-wrap items-start justify-between gap-4">
 					<h1 className="min-w-0 break-words font-title text-3xl tracking-tight sm:text-4xl">{title}</h1>
 					{actions && <div className="flex flex-wrap gap-2">{actions}</div>}
 				</div>
 				{children}
-			</main>
+			</div>
 		</div>
 	</div>;
 }

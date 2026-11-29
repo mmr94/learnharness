@@ -30,7 +30,7 @@ describe("plugin view host shell", () => {
 		assert.equal(region.parentElement, viewport.parentElement);
 		assert.equal(viewport.contains(region), false);
 		const shell = document.querySelector("header")?.parentElement; assert.ok(shell);
-		assert.ok(shell.classList.contains("h-dvh"));
+		assert.ok(shell.classList.contains("h-full"), "the page follows its app shell rather than a second viewport height");
 		assert.ok(!shell.classList.contains("overflow-y-auto"), "the full page is not the scroll owner");
 	});
 

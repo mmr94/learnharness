@@ -138,7 +138,7 @@ export function KeyboardSection() {
 										hint={tr(def.displayOnly ? "Fixed — part of this screen" : undefined)}
 										testid={`kbd-row-${def.id}`}
 									>
-										<span className="flex items-center gap-2">
+										<span className="flex items-center gap-2 max-[928px]:min-w-0 max-[928px]:flex-wrap">
 											<kbd className="rounded-sm border border-border bg-muted px-1.5 py-0.5 font-ui text-xs">
 												{rebinding === def.id ? tr("Press keys…") : effective ? formatBinding(effective) : tr("Unbound")}
 											</kbd>
@@ -146,7 +146,7 @@ export function KeyboardSection() {
 												<button
 													type="button"
 													onClick={() => setRebinding(null)}
-													className="text-xs text-muted-foreground/70 underline-offset-2 hover:text-foreground hover:underline"
+													className="text-xs text-muted-foreground/70 underline-offset-2 hover:text-foreground hover:underline max-[928px]:min-h-11 max-[928px]:min-w-11"
 												><UiText text={"Cancel"} /></button>
 											) : (
 												<>
@@ -154,14 +154,14 @@ export function KeyboardSection() {
 														type="button"
 														onClick={() => beginRebind(def.id)}
 														data-testid={`kbd-rebind-${def.id}`}
-														className="text-xs text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
+														className="text-xs text-muted-foreground underline-offset-2 hover:text-foreground hover:underline max-[928px]:min-h-11 max-[928px]:min-w-11"
 													><UiText text={"Rebind"} /></button>
 													{overridden(def.id) && (
 														<button
 															type="button"
 															onClick={() => resetOne(def.id)}
 															data-testid={`kbd-reset-${def.id}`}
-															className="text-xs text-muted-foreground/70 underline-offset-2 hover:text-foreground hover:underline"
+															className="text-xs text-muted-foreground/70 underline-offset-2 hover:text-foreground hover:underline max-[928px]:min-h-11 max-[928px]:min-w-11"
 														><UiText text={"Reset"} /></button>
 													)}
 												</>
@@ -178,23 +178,23 @@ export function KeyboardSection() {
 				<p className="mb-1 text-xs uppercase tracking-widest text-muted-foreground/70">{pluginRows.find(row => row.pluginId === pluginId)!.pluginName}</p>
 				<div className="flex flex-col gap-2">{pluginRows.filter(row => row.pluginId === pluginId).map(row => <SettingsRow key={row.id} label={tr(row.name)}
 					hint={`${tr(pluginShortcutScopeLabel(row))}${row.reason ? tr(" · Inactive: {value0}", { value0: tr(row.reason) }) : ""}`} testid={`kbd-row-${row.id}`}>
-					<span className="flex items-center gap-2">
+					<span className="flex items-center gap-2 max-[928px]:min-w-0 max-[928px]:flex-wrap">
 						<kbd className="rounded-sm border border-border bg-muted px-1.5 py-0.5 font-ui text-xs">{rebinding === row.id ? tr("Press keys…") : row.binding ? formatBinding(row.binding) : tr("Unbound")}</kbd>
-						{rebinding === row.id ? <button type="button" onClick={() => { setRebinding(null); setRebindError(null); }} className="text-xs text-muted-foreground"><UiText text={"Cancel"} /></button> : <>
-							<button type="button" data-testid={`kbd-rebind-${row.id}`} onClick={() => beginRebind(row.id)} className="text-xs text-muted-foreground hover:underline"><UiText text={"Rebind"} /></button>
-							{row.binding && <button type="button" data-testid={`kbd-clear-${row.id}`} onClick={() => { saveOverrides(nextOverrides(loadOverrides(), row.id, "")); setNonce(n => n + 1); }} className="text-xs text-muted-foreground hover:underline"><UiText text={"Clear"} /></button>}
-							{overrides[row.id] !== undefined && <button type="button" data-testid={`kbd-reset-${row.id}`} onClick={() => { saveOverrides(nextOverrides(loadOverrides(), row.id, null)); setNonce(n => n + 1); }} className="text-xs text-muted-foreground hover:underline"><UiText text={"Reset"} /></button>}
+						{rebinding === row.id ? <button type="button" onClick={() => { setRebinding(null); setRebindError(null); }} className="text-xs text-muted-foreground max-[928px]:min-h-11 max-[928px]:min-w-11"><UiText text={"Cancel"} /></button> : <>
+							<button type="button" data-testid={`kbd-rebind-${row.id}`} onClick={() => beginRebind(row.id)} className="text-xs text-muted-foreground hover:underline max-[928px]:min-h-11 max-[928px]:min-w-11"><UiText text={"Rebind"} /></button>
+							{row.binding && <button type="button" data-testid={`kbd-clear-${row.id}`} onClick={() => { saveOverrides(nextOverrides(loadOverrides(), row.id, "")); setNonce(n => n + 1); }} className="text-xs text-muted-foreground hover:underline max-[928px]:min-h-11 max-[928px]:min-w-11"><UiText text={"Clear"} /></button>}
+							{overrides[row.id] !== undefined && <button type="button" data-testid={`kbd-reset-${row.id}`} onClick={() => { saveOverrides(nextOverrides(loadOverrides(), row.id, null)); setNonce(n => n + 1); }} className="text-xs text-muted-foreground hover:underline max-[928px]:min-h-11 max-[928px]:min-w-11"><UiText text={"Reset"} /></button>}
 						</>}
 					</span>
 				</SettingsRow>)}</div>
 			</div>)}
-			<div className="mt-1 flex items-center justify-between">
+			<div className="mt-1 flex items-center justify-between max-[928px]:flex-wrap max-[928px]:gap-2">
 				<span className="text-xs text-muted-foreground/70"><UiText text={"Stored on this device (lh:keymap) — overrides only."} /></span>
 				<button
 					type="button"
 					onClick={resetAll}
 					data-testid="kbd-reset-all"
-					className="text-xs text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
+					className="text-xs text-muted-foreground underline-offset-2 hover:text-foreground hover:underline max-[928px]:min-h-11 max-[928px]:min-w-11"
 				><UiText text={"Reset all to defaults"} /></button>
 			</div>
 		</>

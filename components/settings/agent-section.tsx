@@ -120,7 +120,7 @@ function ModelCatalogRefreshRow() {
 		</span>
 	}>
 		<Button type="button" variant="outline" size="icon-sm" aria-label={tr("Refresh model catalog")} title={tr("Refresh model catalog")} aria-busy={pending}
-			disabled={pending} onClick={() => void refresh()}>
+			className="max-[928px]:size-11" disabled={pending} onClick={() => void refresh()}>
 			<RefreshCw aria-hidden="true" className={pending ? "animate-spin" : undefined} />
 		</Button>
 	</SettingsRow>;
@@ -612,7 +612,7 @@ export function AgentSection({
 					data-testid="models-advanced"
 					aria-expanded={advancedModels}
 					onClick={() => { setAdvancedModels(!advancedModels); setOpenMenu(null); }}
-					className="mb-1 self-start text-xs text-muted-foreground hover:text-foreground"
+					className="mb-1 self-start text-xs text-muted-foreground hover:text-foreground max-[928px]:min-h-11"
 				>{advancedModels ? tr("Hide advanced settings") : tr("Show advanced settings")}</button>
 				{catalogFailed && <p role="alert" className="text-xs text-error"><UiText text={"Model catalog could not be loaded. Check the connection and retry. "} /><button type="button" className="underline" onClick={refreshCatalog}><UiText text={"Retry"} /></button></p>}
 				{MODEL_SLOTS.map((slot) => {
@@ -644,7 +644,7 @@ export function AgentSection({
 							    span holding BOTH triggers of the open menu. */}
 							<span
 								ref={thisMenuOpen ? menuAnchorRef : undefined}
-								className={`relative flex items-center gap-2 ${advancedModels ? "shrink-0" : ""}`}
+								className={`relative flex items-center gap-2 max-[928px]:min-w-0 max-[928px]:flex-wrap ${advancedModels ? "shrink-0" : ""}`}
 							>
 								{slot !== "strong" && <><ChatGPTBackgroundAccess provider={coord?.provider} /><NativeSubscriptionBackgroundAccess provider={coord?.provider} /></>}
 								<MenuTrigger
@@ -655,7 +655,7 @@ export function AgentSection({
 									testid={`slot-model-${slot}`}
 									open={thisMenuOpen === "model"}
 									onClick={() => setOpenMenu(thisMenuOpen === "model" ? null : { target: slot, kind: "model" })}
-									widthClass="min-w-20"
+									widthClass="min-w-20 max-[928px]:flex-1"
 								/>
 								<MenuTrigger
 									// Legacy display (chunk 2 item 4): no stored level + a known

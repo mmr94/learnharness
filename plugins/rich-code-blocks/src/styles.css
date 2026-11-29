@@ -19,6 +19,10 @@
   padding: 12px;
   overflow: auto;
 }
+.rich-code-blocks--rendered:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 3px color-mix(in oklab, var(--ring, var(--foreground, currentColor)) 50%, transparent);
+}
 .rich-code-blocks--rendered > svg {
   display: block;
   max-width: 100%;

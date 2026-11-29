@@ -367,7 +367,7 @@ export function AppearanceSection({
 						type="button"
 						data-testid="colors-reset"
 						onClick={() => onSectionChange(clearColorOverrides(appearance))}
-						className="h-6 shrink-0 rounded-sm px-2 font-ui text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+						className="h-6 shrink-0 rounded-sm px-2 font-ui text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground max-[928px]:min-h-11"
 					><UiText text={"Reset all"} /></button>
 				</div>
 				<div className="grid grid-cols-2 gap-x-10 gap-y-2">

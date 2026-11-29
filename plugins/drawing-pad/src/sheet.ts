@@ -144,7 +144,8 @@ export function mountSheet(container: HTMLElement, ctx: PluginFrontendContext, s
     const context = inkContext();
     // A lost context has no usable bitmap or world transform. Keep collecting
     // input, but never remember failed paint commands as a current display.
-    if (context.isContextLost()) { painted = undefined; livePainted = undefined; return; }
+    // Safari relies on the context lifecycle events; this probe is optional.
+    if (context.isContextLost?.()) { painted = undefined; livePainted = undefined; return; }
     if (painted && painted.draftId === draft.id && painted.color === draft.color && painted.originX === view.origin.x &&
       painted.originY === view.origin.y && painted.pixelsWide === canvas.width && painted.pixelsHigh === canvas.height) {
       if (target === painted.visible) return;

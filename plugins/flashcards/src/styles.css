@@ -100,3 +100,9 @@
 .fc-root .fc-model-overrides { display: flex; justify-content: flex-end; align-items: center; flex-wrap: wrap; gap: 10px; }
 .fc-root .fc-model-row, .fc-root .fc-thinking-row { display: inline-flex; }
 @media (max-width: 600px) { .fc-library { padding: 10px; } .fc-root.fc-review-surface { padding: 40px 12px 24px; } .fc-root .fc-review-card { padding: 20px; } }
+@media (pointer: coarse) {
+  .fc-root .fc-button button { min-width: 44px; min-height: 44px; }
+  .fc-root .fc-input, .fc-root .fc-tree-rename { min-height: 44px; }
+  .fc-root button.fc-tree-label { min-width: 44px; min-height: 44px; }
+  .fc-root .fc-tree-label { white-space: normal; overflow-wrap: anywhere; text-overflow: clip; }
+}

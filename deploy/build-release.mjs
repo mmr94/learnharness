@@ -235,7 +235,7 @@ export async function runBuild(options, { root = ROOT, run = dockerRun, build = 
 		inputFd = fs.openSync(context, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW);
 		if (config.kind === "app") requireCondition(fingerprint(fs.fstatSync(inputFd, { bigint: true })) === fingerprint(source.info), "EXPORT_ARCHIVE_REPLACED");
 		logFd = fs.openSync(logFile, "wx", 0o600);
-		const args = ["build", "--force-rm", `--memory=${config.kind === "app" ? "6g" : "1g"}`, `--memory-swap=${config.kind === "app" ? "6g" : "1g"}`, "--cpu-period=100000", `--cpu-quota=${config.kind === "app" ? "200000" : "100000"}`, "--iidfile", iidFile, "-t", `${config.kind === "app" ? "learnharness-personal" : "learnharness-gateway"}:${config.release}`, "-f", "Dockerfile", "-"];
+		const args = ["build", "--force-rm", "--label", `org.opencontainers.image.revision=${document.commit}`, `--memory=${config.kind === "app" ? "6g" : "1g"}`, `--memory-swap=${config.kind === "app" ? "6g" : "1g"}`, "--cpu-period=100000", `--cpu-quota=${config.kind === "app" ? "200000" : "100000"}`, "--iidfile", iidFile, "-t", `${config.kind === "app" ? "learnharness-personal" : "learnharness-gateway"}:${config.release}`, "-f", "Dockerfile", "-"];
 		const outcome = await build(args, { inputFd, logFd });
 		fs.fsyncSync(logFd); fs.closeSync(logFd); logFd = undefined;
 		receipt.build = { ...receipt.build, status: outcome.cancelRequested ? "cancelled" : outcome.status === 0 ? "succeeded" : "failed", exitCode: outcome.status, signal: outcome.signal, cancelRequested: !!outcome.cancelRequested, cancelSignal: outcome.cancelSignal ?? null, error: outcome.error ?? null, logSha256: digestFile(logFile) };

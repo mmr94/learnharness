@@ -58,12 +58,59 @@ describe("explicit plugin chrome", () => {
 	});
 
 	it("whole buttons adapt to actual width and reserve overflow; no count threshold", () => {
-		assert.equal(fitPluginTopBarActions([80, 80, 80], 248), 3);
-		assert.equal(fitPluginTopBarActions([80, 80, 80], 247), 2);
-		assert.equal(fitPluginTopBarActions([80, 80], 119), 0);
-		assert.equal(fitPluginTopBarActions([80, 80], 120), 1);
-		assert.equal(fitPluginTopBarActions([500], 0), 0);
-		assert.equal(fitPluginTopBarActions([], 0), 0);
+		assert.equal(fitPluginTopBarActions([80, 80, 80], 248, 36), 3);
+		assert.equal(fitPluginTopBarActions([80, 80, 80], 247, 36), 2);
+		assert.equal(fitPluginTopBarActions([80, 80], 119, 36), 0);
+		assert.equal(fitPluginTopBarActions([80, 80], 120, 36), 1);
+		assert.equal(fitPluginTopBarActions([80, 80], 120, 44), 0);
+		assert.equal(fitPluginTopBarActions([80, 80], 128, 44), 1);
+		assert.equal(fitPluginTopBarActions([80, 80], 164, 44), 2, "all fitting actions need no trigger reservation");
+		assert.equal(fitPluginTopBarActions([500], 0, 44), 0);
+		assert.equal(fitPluginTopBarActions([], 0, 44), 0);
+	});
+
+	it("keeps overflow stable using the CSS probe even when the visible trigger is absent", async () => {
+		let measuredTrigger = 36;
+		const f = await mountPluginChrome({ activate(ctx) {
+			for (const id of ["first", "second"]) {
+				ctx.registerAction({ id, name: id, run() {} });
+				ctx.placeAction({ id, actionId: id, location: "top-bar", sessions: ["teaching"] });
+			}
+		} }, <header><h1 data-plugin-chrome-title>Session</h1><PluginTopBarActions context={session} /></header>, {
+			prepareDom(dom) {
+				const prototype = dom.window.HTMLElement.prototype;
+				const original = prototype.getBoundingClientRect;
+				prototype.getBoundingClientRect = function () {
+					const box = original.call(this);
+					return this.classList.contains("max-[928px]:size-11")
+						? { ...box, width: measuredTrigger, height: measuredTrigger, right: measuredTrigger, bottom: measuredTrigger }
+						: box;
+				};
+				return () => { prototype.getBoundingClientRect = original; };
+			},
+		});
+		try {
+			const inline = () => [...f.document.querySelectorAll('[data-testid="plugin-top-bar-actions"] > button[data-plugin-action]')].map(element => element.getAttribute("data-plugin-action"));
+			const overflow = () => f.document.querySelector('[aria-label="More plugin actions"]');
+			assert.deepEqual(inline(), ["fixture/first", "fixture/second"]);
+			assert.equal(overflow(), null);
+			await f.resize(356);
+			assert.deepEqual(inline(), ["fixture/first"]);
+			assert.equal(overflow()!.getBoundingClientRect().width, 36);
+			measuredTrigger = 44;
+			for (let index = 0; index < 3; index++) {
+				await f.resize(356);
+				assert.deepEqual(inline(), []);
+				assert.equal(overflow()!.getBoundingClientRect().width, 44);
+			}
+			await f.resize(364);
+			assert.deepEqual(inline(), ["fixture/first"]);
+			await f.resize(900);
+			assert.deepEqual(inline(), ["fixture/first", "fixture/second"]);
+			assert.equal(overflow(), null);
+			await f.resize(356);
+			assert.deepEqual(inline(), [], "the unmounted trigger does not fall back to the smaller reservation");
+		} finally { await f.close(); }
 	});
 
 	it("missing-provider shells stay safe and core doors remain first", () => {

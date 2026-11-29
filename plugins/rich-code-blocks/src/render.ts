@@ -112,6 +112,7 @@ export class RenderService {
       onRichLocaleChange(() => safe.setAttribute("aria-label", richText(label)), controller.signal);
       this.cache.set(key, output);
       root.classList.add("rich-code-blocks--rendered");
+      root.tabIndex = 0;
       root.replaceChildren(safe);
       return dispose;
     } catch (error) {

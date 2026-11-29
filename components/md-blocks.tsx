@@ -86,8 +86,9 @@ async function copyText(text: string): Promise<boolean> {
  *  wrapper carries `group/md relative` (a NAMED group — the message container
  *  is also a `group`, and an unnamed group-hover would light EVERY corner in
  *  the message at once, the all-at-once the owner saw) and positions this
- *  via className; the icon self-hides until hover (opacity-0 →
- *  group-hover/md:opacity-100). Copies getText() on click; the icon flips
+ *  via className; with a fine hover pointer the icon self-hides until hover
+ *  (opacity-0 → group-hover/md:opacity-100). Touch/no-hover keeps the same
+ *  glyph visible inside a 44px target. Copies getText() on click; the icon flips
  *  to a check for a beat — enough feedback on its own (a "Copied" pill was
  *  tried and removed by owner ask, 2026-09-19). */
 export function CopyCorner({
@@ -109,7 +110,7 @@ export function CopyCorner({
 				type="button"
 				aria-label={tr(label)}
 				data-testid="md-copy"
-				className="flex size-6 items-center justify-center rounded-md text-muted-foreground/70 opacity-0 transition-opacity hover:bg-accent hover:text-foreground focus-visible:opacity-100 group-hover/md:opacity-100"
+				className="flex size-6 items-center justify-center rounded-md text-muted-foreground/70 opacity-0 transition-opacity hover:bg-accent hover:text-foreground focus-visible:opacity-100 group-hover/md:opacity-100 [@media(hover:none),(pointer:coarse)]:size-11 [@media(hover:none),(pointer:coarse)]:opacity-100"
 				onClick={(e) => {
 					blurAfterPointerClick(e);
 					void copyText(getText()).then((ok) => {
@@ -252,9 +253,13 @@ export function MarkdownCode(props: ComponentProps<"code"> & ExtraProps) {
 		<div className="group/md relative" data-testid="md-code">
 			{!displayOnly && <CopyCorner className="absolute top-1.5 right-2 z-10" getText={() => source} label={tr("Copy code")} />}
 			<CodeBlock
+				tabIndex={0}
 				code={source}
 				language={language}
-				className={className}
+				className={cn(className, "outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50",
+					// Streamdown also passes className to pre. Reserve the touch
+					// copy area only on its scrolling body, above every code line.
+					!displayOnly && "[@media(hover:none),(pointer:coarse)]:data-[streamdown=code-block-body]:pt-12!")}
 				isIncomplete={incomplete}
 				startLine={startLine !== undefined && startLine >= 1 ? startLine : undefined}
 				lineNumbers={lineNumbers}
@@ -384,7 +389,8 @@ export function MarkdownTable(props: ComponentProps<"table"> & ExtraProps) {
 				label={tr("Copy table")}
 				getText={() => (ref.current ? tableDataToMarkdown(extractTableDataFromElement(ref.current)) : "")}
 			/>}
-			<div className="overflow-x-auto">
+			<div className={cn("overflow-x-auto outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50",
+				!displayOnly && "[@media(hover:none),(pointer:coarse)]:pt-13")} tabIndex={0}>
 				<table
 					ref={ref}
 					// No text-sm here — the table text runs at the session prose size

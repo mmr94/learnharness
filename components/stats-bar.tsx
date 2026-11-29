@@ -3,7 +3,7 @@ import { UiText, useLocale, useTranslate } from "@/components/i18n";
 import { localeTag } from "@/lib/i18n";
 
 
-import { useCallback, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { CLAUDE_CODE_PROVIDER, sessionCacheHitRate, subscriptionLabels, subscriptionLabel, type cliContextWindowOf, type SessionPricing, type TurnUsage } from "@/src/core";
 import { formatTokens, formatUsd, planCostLabel, prettyModel } from "@/components/usage-format";
 import { ModelControl, catalogLimits, useModelCatalog } from "@/components/model-picker";
@@ -85,6 +85,46 @@ export function StatsBar({
 	// stats round 1): close on any pointerdown outside the bar or on Escape.
 	const barRef = useRef<HTMLDivElement>(null);
 	const panelRef = useRef<HTMLDivElement>(null);
+	const rowRef = useRef<HTMLDivElement>(null);
+	useLayoutEffect(() => {
+		const anchor = barRef.current;
+		const panel = panelRef.current;
+		const mobile = window.matchMedia?.("(width < 928px)");
+		if (!open || !anchor || !panel || !mobile) return;
+		const clearBounds = () => {
+			panel.style.removeProperty("max-width");
+			panel.style.removeProperty("max-height");
+			panel.style.removeProperty("overflow-y");
+		};
+		const fit = () => {
+			if (!mobile.matches) { clearBounds(); return; }
+			const viewport = window.visualViewport;
+			const rect = anchor.getBoundingClientRect();
+			const css = getComputedStyle(panel);
+			// Account for CSS enlargement as well as the browser's CSS pixels.
+			const scale = panel.getBoundingClientRect().width / Number.parseFloat(css.width) || 1;
+			const right = (viewport?.offsetLeft ?? 0) + (viewport?.width ?? window.innerWidth);
+			panel.style.maxWidth = `${Math.max(0, (right - rect.left - 8) / scale)}px`;
+			panel.style.maxHeight = `${Math.max(0, (rect.top - (viewport?.offsetTop ?? 0) - 8) / scale - (Number.parseFloat(css.marginBottom) || 0))}px`;
+			panel.style.overflowY = "auto";
+		};
+		fit();
+		const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(fit);
+		observer?.observe(anchor);
+		if (rowRef.current) observer?.observe(rowRef.current);
+		mobile.addEventListener("change", fit);
+		window.addEventListener("resize", fit);
+		window.visualViewport?.addEventListener("resize", fit);
+		window.visualViewport?.addEventListener("scroll", fit);
+		return () => {
+			observer?.disconnect();
+			mobile.removeEventListener("change", fit);
+			window.removeEventListener("resize", fit);
+			window.visualViewport?.removeEventListener("resize", fit);
+			window.visualViewport?.removeEventListener("scroll", fit);
+			clearBounds();
+		};
+	}, [open]);
 	const popupLayer = usePopoverDismiss(barRef, open && !!(chatId || turns.length), () => setOpen(false), { layerRootRef: panelRef });
 	// The picker reports its effective selection. CLI windows are session-
 	// scoped; unknown metadata always means usage-only, never a guessed maximum.
@@ -103,6 +143,7 @@ export function StatsBar({
 
 	return (
 		<div
+			ref={rowRef}
 			data-testid="stats-bar"
 			// pointer-events-auto: the sticky composer wrapper is pointer-events-none
 			// (so its transparent gradient area never blocks scrolling) — this row
@@ -130,7 +171,7 @@ export function StatsBar({
 				onClick={() => setOpen((o) => !o)}
 				aria-expanded={open}
 				data-testid="stats-summary"
-				className="flex items-center gap-1.5 tabular-nums transition-colors hover:text-foreground"
+				className="flex items-center gap-1.5 tabular-nums transition-colors hover:text-foreground max-[928px]:min-h-11 max-[928px]:min-w-11"
 			>
 				<span data-testid="stats-context">
 					{contextLabel}
@@ -143,7 +184,7 @@ export function StatsBar({
 						ref={panelRef}
 						data-testid="stats-detail"
 						style={{ zIndex: INTERACTION_LAYER_Z_BASE + popupLayer.order }}
-						className="absolute bottom-full left-1/2 mb-1.5 w-72 -translate-x-1/2 rounded-xl border bg-card p-3 text-xs shadow-xl"
+						className="absolute bottom-full left-1/2 mb-1.5 w-72 -translate-x-1/2 rounded-xl border bg-card p-3 text-xs shadow-xl max-[928px]:left-0 max-[928px]:translate-x-0"
 					>
 						<div className="mb-2 text-xs font-medium uppercase tracking-wide text-muted-foreground"><UiText text={"Session stats"} /></div>
 						<div className="flex flex-col gap-1 text-muted-foreground">
@@ -177,7 +218,7 @@ export function StatsBar({
 						{turns.length > 0 && (
 							<>
 								<div className="mb-1 mt-2.5 border-t pt-2 text-xs font-medium uppercase tracking-wide text-muted-foreground"><UiText text={"Turns"} /></div>
-								<ul className="flex max-h-56 flex-col gap-1 overflow-y-auto">
+								<ul tabIndex={0} className="flex max-h-56 flex-col gap-1 overflow-y-auto">
 									{turns.map((turn, i) => {
 										const c = pricing?.turnCosts[turn.id] ?? null;
 										return (

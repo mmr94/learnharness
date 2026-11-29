@@ -74,6 +74,7 @@ const SIDEBAR_CONTEXT = { placement: "sidebar", surface: "sidebar" } as const;
 const GRAPH_CONTEXT = { placement: "graph", surface: "graph" } as const;
 const SIDEBAR_BUTTON = "flex min-w-0 w-full items-center gap-1.5 rounded-md px-2 py-1.5 text-xs uppercase tracking-wider text-muted-foreground transition-colors hover:bg-accent hover:text-foreground";
 const TOP_BUTTON = "flex h-9 min-w-0 max-w-48 shrink-0 items-center gap-1.5 rounded-md px-2 text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground";
+const OVERFLOW_TRIGGER = "flex size-9 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground max-[928px]:size-11";
 
 /** Core teaching/practice children lead the same row-major grid as placed actions. */
 export function PluginSidebarActions({ children }: { children: ReactNode }) {
@@ -102,7 +103,7 @@ export function PluginGraphActions() {
 }
 
 /** Count whole buttons only; reserve the overflow trigger whenever any do not fit. */
-export function fitPluginTopBarActions(widths: readonly number[], available: number, gap = 4, trigger = 36): number {
+export function fitPluginTopBarActions(widths: readonly number[], available: number, trigger: number, gap = 4): number {
 	const all = widths.reduce((sum, width) => sum + width, 0) + Math.max(0, widths.length - 1) * gap;
 	if (all <= available) return widths.length;
 	let used = trigger, count = 0;
@@ -136,6 +137,7 @@ export function PluginTopBarActions({ context, captureContext }: { context: Extr
 	const actions = placedPluginActions(snapshot.plugins, context);
 	const root = useRef<HTMLDivElement>(null);
 	const probes = useRef<HTMLDivElement>(null);
+	const triggerProbe = useRef<HTMLSpanElement>(null);
 	const trigger = useRef<HTMLButtonElement>(null);
 	const [visible, setVisible] = useState(0);
 	const [menuOpen, setMenuOpen] = useState(false);
@@ -147,10 +149,13 @@ export function PluginTopBarActions({ context, captureContext }: { context: Extr
 	useLayoutEffect(() => {
 		const host = root.current;
 		const header = host?.closest("header");
-		if (!host || !header || !probes.current) return;
+		const overflowProbe = triggerProbe.current;
+		if (!host || !header || !probes.current || !overflowProbe) return;
 		let active = true;
 		const measure = () => {
 			if (!active || !probes.current) return;
+			const triggerWidth = overflowProbe.getBoundingClientRect().width;
+			if (triggerWidth <= 0) return;
 			const style = getComputedStyle(header);
 			const siblings = Array.from(header.children).filter(child => child !== host) as HTMLElement[];
 			const gap = parseFloat(style.columnGap) || 0;
@@ -163,13 +168,14 @@ export function PluginTopBarActions({ context, captureContext }: { context: Extr
 				available -= width + (parseFloat(css.marginLeft) || 0) + (parseFloat(css.marginRight) || 0);
 			}
 			// Long titles may truncate, but never take the only overflow trigger's slot.
-			if (title) available -= Math.min(title.scrollWidth, Math.max(0, available - 36));
+			if (title) available -= Math.min(title.scrollWidth, Math.max(0, available - triggerWidth));
 			const widths = Array.from(probes.current!.children).map(child => child.getBoundingClientRect().width);
-			setVisible(fitPluginTopBarActions(widths, Math.max(36, available)));
+			setVisible(fitPluginTopBarActions(widths, Math.max(triggerWidth, available), triggerWidth));
 		};
 		measure();
 		const observer = typeof ResizeObserver === "undefined" ? undefined : new ResizeObserver(measure);
 		observer?.observe(header);
+		observer?.observe(overflowProbe);
 		for (const sibling of Array.from(header.children)) if (sibling !== host) observer?.observe(sibling);
 		window.addEventListener("resize", measure);
 		void document.fonts?.ready.then(measure);
@@ -198,15 +204,16 @@ export function PluginTopBarActions({ context, captureContext }: { context: Extr
 		<div ref={probes} aria-hidden="true" className="pointer-events-none invisible fixed left-0 top-0 flex w-max gap-1">
 			{actions.map(item => <span key={item.key} className={TOP_BUTTON}><ActionIcon action={item.action} /><span className="min-w-0 truncate">{tr(item.action.name)}</span></span>)}
 		</div>
+		<span ref={triggerProbe} aria-hidden="true" className={`${OVERFLOW_TRIGGER} pointer-events-none invisible fixed left-0 top-0`}><EllipsisIcon className="size-4" /></span>
 		{actions.slice(0, count).map(item => <ActionButton key={item.key} item={item} context={context} captureContext={captureContext} className={TOP_BUTTON} />)}
 		{excess.length > 0 && <Hint label={tr("More plugin actions")} side="bottom"><button ref={trigger} type="button" title={tr("More plugin actions")} aria-label={tr("More plugin actions")}
 			aria-haspopup="menu" aria-expanded={menuOpen} onClick={() => setMenuOpen(open => !open)}
-			className="flex size-9 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"><EllipsisIcon className="size-4" /></button></Hint>}
+			className={OVERFLOW_TRIGGER}><EllipsisIcon className="size-4" /></button></Hint>}
 		{menuOpen && excess.length > 0 && <MenuShell anchorRef={trigger} testid="plugin-top-bar-menu" onClose={(reason) => { setMenuOpen(false); if (reason === "escape") trigger.current?.focus(); return "closed"; }} preferredSide="down" align="right"
 			menuClass="lh-no-drag w-64 rounded-xl border border-border bg-popover p-1 shadow-lg">
 			<div role="menu" aria-label={tr("More plugin actions")}>
 			{excess.map(item => <ActionButton key={item.key} item={item} context={context} captureContext={captureContext} menuItem onRun={() => setMenuOpen(false)}
-				className="flex w-full min-w-0 items-center gap-2 rounded-md px-2 py-2 text-left text-xs text-muted-foreground hover:bg-accent hover:text-foreground" />)}
+				className="flex w-full min-w-0 items-center gap-2 rounded-md px-2 py-2 text-left text-xs text-muted-foreground hover:bg-accent hover:text-foreground max-[928px]:min-h-11" />)}
 			</div>
 		</MenuShell>}
 	</div>;

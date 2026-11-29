@@ -102,7 +102,9 @@ for (const page of pages) it(`${page.name}: covers page content but not native c
 	assert.doesNotMatch(boundary.stack.className, /\bisolate\b|\bz-\d+\b|\btransform\b/);
 	if (page.name.startsWith("Home")) {
 		assert.equal(body.className, "absolute inset-0");
-		assert.ok(body.querySelector('main.absolute.inset-0'));
+		assert.ok(body.querySelector(':scope > div.absolute.inset-0'), "the graph viewport keeps its page-filling geometry");
+		assert.equal(body.closest("main"), f.document.querySelector("[data-page-main]"), "the common page owner keeps the main landmark");
+		assert.equal(body.querySelector("main"), null, "Home does not introduce a nested main landmark");
 		assert.ok(body.querySelector('[data-testid="home-mode-switch"]'), "graph and composer share coverage");
 	} else if (page.floating) assert.equal(body.className, "relative flex min-h-0 flex-1");
 	else {

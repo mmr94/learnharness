@@ -76,7 +76,7 @@ export function SettingsRow({
 		<div data-testid={testid} className={cn("lh-settings-row flex items-center justify-between gap-4 py-1", dimmed && "opacity-40")}>
 			<span className="min-w-0">
 				<span className="block font-prose text-(length:--lh-prose-size)"><UiText text={label} /></span>
-				{hint && <span className="block text-xs text-muted-foreground/70"><UiText text={hint} /></span>}
+				{hint && <span className="block text-xs text-muted-foreground"><UiText text={hint} /></span>}
 			</span>
 			{children}
 		</div>
@@ -97,7 +97,7 @@ export function SettingsMenuTrigger({
 		{...props}
 		disabled={disabled}
 		className={cn(
-			"flex h-7 items-center gap-1 rounded-sm border border-border bg-background px-1.5 font-ui text-xs text-foreground transition-colors",
+			"flex h-7 items-center gap-1 rounded-sm border border-border bg-background px-1.5 font-ui text-xs text-foreground transition-colors max-[928px]:min-h-11",
 			disabled || unavailable ? "cursor-not-allowed" : "hover:border-muted-foreground/50",
 			className,
 		)}
@@ -120,7 +120,7 @@ export function SettingsSegmentedControl<T extends string>({ label, options, val
 		{options.map(option => <button key={option.value} type="button" role="radio" aria-checked={option.value === value}
 			data-testid={testidPrefix ? `${testidPrefix}-${option.value}` : undefined}
 			disabled={disabled} onClick={() => onChange(option.value)}
-			className={cn("h-8 rounded-md px-3 text-sm font-medium transition-colors",
+			className={cn("h-8 rounded-md px-3 text-sm font-medium transition-colors max-[928px]:min-h-11",
 				option.value === value ? "bg-background text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground")}>
 			<UiText text={option.label} />
 		</button>)}
@@ -148,14 +148,13 @@ export function Toggle({
 	discIcon?: ReactNode;
 	/** Optional native tooltip on the switch. */
 	title?: string;
-	/** Preserve the compact track inside a full 44px touch target. */
+	/** Also use the full 44px target on desktop; mobile always keeps it. */
 	touchTarget?: boolean;
 }) {
 	const tr = useTranslate();
 	const trackClassName = cn(
 		"relative h-4.5 w-8 shrink-0 rounded-full border border-border transition-colors",
 		checked ? "bg-(--lh-accent)" : "bg-muted",
-		!touchTarget && disabled && "cursor-not-allowed",
 	);
 	const knob = discIcon ? (
 		<span className={cn("absolute left-0 top-0.5 flex size-3 items-center justify-center rounded-full transition-transform",
@@ -176,10 +175,11 @@ export function Toggle({
 			disabled={disabled}
 			data-testid={`toggle-${label.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`}
 			onClick={() => onChange(!checked)}
-			className={touchTarget ? cn("inline-flex size-11 shrink-0 items-center justify-center rounded-md transition-colors",
-				disabled ? "cursor-not-allowed" : "cursor-pointer hover:bg-accent active:bg-accent") : trackClassName}
+			className={cn("inline-flex shrink-0 items-center justify-center transition-colors",
+				touchTarget ? "size-11 rounded-md" : "h-4.5 w-8 rounded-full max-[928px]:size-11 max-[928px]:rounded-md",
+				disabled ? "cursor-not-allowed" : touchTarget ? "cursor-pointer hover:bg-accent active:bg-accent" : "max-[928px]:cursor-pointer max-[928px]:hover:bg-accent max-[928px]:active:bg-accent")}
 		>
-			{touchTarget ? <span aria-hidden="true" className={cn("block", trackClassName)}>{knob}</span> : knob}
+			<span aria-hidden="true" className={cn("block", trackClassName)}>{knob}</span>
 		</button>
 	);
 }

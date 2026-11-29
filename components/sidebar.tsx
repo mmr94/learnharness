@@ -136,7 +136,7 @@ export function SidebarProvider({ children }: { children: React.ReactNode }) {
 	const [mobileOpen, setMobileOpen] = useState(false);
 	useEffect(() => {
 		if (IS_ELECTRON || typeof window.matchMedia !== "function") return;
-		const query = window.matchMedia(`(max-width: ${SIDEBAR_AUTOCLOSE - 1}px)`);
+		const query = window.matchMedia(`(width < ${SIDEBAR_AUTOCLOSE}px)`);
 		const update = () => { setMobile(query.matches); setMobileOpen(false); };
 		update(); query.addEventListener("change", update);
 		return () => query.removeEventListener("change", update);
@@ -145,16 +145,20 @@ export function SidebarProvider({ children }: { children: React.ReactNode }) {
 		if (!mobile) return;
 		const viewport = window.visualViewport;
 		const update = () => {
-			// Unlike 100vh, the visual viewport follows the on-screen keyboard.
-			// Leave pinch zoom to the browser rather than shrinking the app twice.
+			// iOS can pan the visible origin while opening the keyboard. Follow
+			// that viewport as one frame; leave pinch zoom to the browser.
 			if (!viewport || viewport.scale !== 1) return;
 			document.documentElement.style.setProperty("--lh-mobile-height", `${viewport.height}px`);
+			document.documentElement.style.setProperty("--lh-mobile-top", `${viewport.offsetTop}px`);
 		};
 		update();
 		viewport?.addEventListener("resize", update);
+		viewport?.addEventListener("scroll", update);
 		return () => {
 			viewport?.removeEventListener("resize", update);
+			viewport?.removeEventListener("scroll", update);
 			document.documentElement.style.removeProperty("--lh-mobile-height");
+			document.documentElement.style.removeProperty("--lh-mobile-top");
 		};
 	}, [mobile]);
 
@@ -253,12 +257,13 @@ export function SidebarProvider({ children }: { children: React.ReactNode }) {
  *  no popping in either direction. */
 export function SidebarToggle() {
 	const tr = useTranslate();
-	const { open, toggle } = useSidebar();
+	const { open, mobile, toggle } = useSidebar();
 	return (
 		<span
 			className={cn(
-				"sidebar-motion lh-no-drag relative flex h-9 shrink-0 overflow-hidden duration-200",
-				open ? "w-0 -mr-3" : "w-9 mr-0 lh-closed-toggle",
+				"sidebar-motion lh-no-drag relative flex shrink-0 overflow-hidden duration-200",
+				mobile ? "h-11" : "h-9",
+				open ? "w-0 -mr-3" : cn("mr-0 lh-closed-toggle", mobile ? "w-11" : "w-9"),
 			)}
 		>
 			<Hint label={tr("Open sidebar")} action="toggle-sidebar">
@@ -269,7 +274,7 @@ export function SidebarToggle() {
 				aria-hidden={open}
 				tabIndex={open ? -1 : 0}
 				onClick={toggle}
-				className={cn("sidebar-motion duration-200", open ? "pointer-events-none opacity-0" : "opacity-100")}
+				className={cn("sidebar-motion duration-200", mobile && "size-11", open ? "pointer-events-none opacity-0" : "opacity-100")}
 			>
 				{/* Owner, round 6: size-4, SAME as the close glyph — the toggle
 				    must not grow when the sidebar is closed (it did: size-5 here).
@@ -884,12 +889,78 @@ function SessionsSidebar() {
 		);
 	});
 
+	const sessionSearch = (
+		<span className={cn("relative flex-1", mobile && "min-w-0")}>
+			<Input
+				ref={searchRef}
+				data-testid="session-search"
+				value={query}
+				onChange={(e) => {
+					setQuery(e.target.value);
+					// The list reorders under the query every keystroke —
+					// a stale walk index would point at the wrong row.
+					setKbdIndex(null);
+				}}
+				// THE SEARCH OWNS THE WALK (owner, 2026-10-10 — the
+				// retired Alt+↑/↓/↵ cycle's successor): ↑/↓ cycle the
+				// filtered rows (wrap), Enter opens the walked row —
+				// or the FIRST match when nothing is walked (the
+				// quick-open pattern) — then blurs (focus returns to
+				// the app per the Enter law; the query stays for
+				// re-searching). Esc leaves the search (owner,
+				// keyboard wave): blur back to normal, and claim the
+				// key so the window Esc chain (dictation / abort)
+				// doesn't also fire.
+				onKeyDown={(e) => {
+					if (e.nativeEvent.isComposing) return;
+					if (e.key === "Escape") {
+						if (!interactions.isElementEligible(e.currentTarget)) return;
+						interactions.claimEscape(e);
+						e.stopPropagation();
+						e.currentTarget.blur();
+						if (mobile) close();
+						return;
+					}
+					// Modified keys belong to the surface (⇧↵ etc.).
+					if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
+					const n = shown?.length ?? 0;
+					if (n === 0) return;
+					if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+						// The rows move, not the caret.
+						e.preventDefault();
+						const dir = e.key === "ArrowDown" ? 1 : -1;
+						setKbdIndex((i) =>
+							i === null || i >= n ? (dir === 1 ? 0 : n - 1) : (i + dir + n) % n,
+							);
+						return;
+					}
+					if (e.key === "Enter") {
+						const target = shown![kbdIndex !== null && kbdIndex < n ? kbdIndex : 0];
+						if (!target) return;
+						e.preventDefault();
+						router.push(`/chat/${target.id}`);
+						setKbdIndex(null);
+						e.currentTarget.blur();
+					}
+				}}
+				placeholder={tr("Search…")}
+				aria-label={tr("Search sessions")}
+				className={cn("h-6 rounded-sm border-border bg-background pl-6 text-xs placeholder:text-muted-foreground/60", mobile && "h-11", query && (mobile ? "pr-12" : "pr-7"))}
+			/>
+			<SearchIcon className="pointer-events-none absolute left-1.5 top-1/2 size-3 -translate-y-1/2 text-muted-foreground/70" />
+			{query && <button type="button" aria-label={tr("Clear session search")} data-testid="session-search-clear"
+				className={cn("absolute right-0 top-1/2 flex size-7 -translate-y-1/2 items-center justify-center rounded-sm text-muted-foreground hover:bg-accent", mobile && "size-11")}
+				onClick={() => { setQuery(""); setKbdIndex(null); searchRef.current?.focus(); }}><XIcon className="size-3.5" /></button>}
+		</span>
+	);
+
 	const navigation = (
 		<aside data-lh-sidebar="" inert={!open}
 			className={cn("sidebar-motion shrink-0 overflow-hidden duration-200", mobile && "h-full", open ? "w-72" : "w-0")}
 			aria-hidden={!open}
 		>
 			<div className="flex h-full w-72 flex-col border-r bg-background">
+				<div className={cn("lh-sidebar-content", mobile ? "flex min-h-0 flex-1 flex-col overflow-y-auto" : "contents")}>
 				{/* LH wordmark — the owner's header; close toggle sits at the edge.
 				    Merged chrome (2026-09-17): in Electron this band is the
 				    window's drag surface and starts after the traffic lights
@@ -914,7 +985,7 @@ function SessionsSidebar() {
 							href="/"
 							onClick={close}
 							aria-label={tr("Home")}
-							className="lh-no-drag flex size-9 shrink-0 items-center justify-center rounded-md transition-colors hover:bg-accent hover:text-accent-foreground dark:hover:bg-accent/50"
+							className={cn("lh-no-drag flex size-9 shrink-0 items-center justify-center rounded-md transition-colors hover:bg-accent hover:text-accent-foreground dark:hover:bg-accent/50", mobile && "size-11")}
 						>
 							<LhMark className="size-6" />
 						</Link>
@@ -925,7 +996,7 @@ function SessionsSidebar() {
 							size="icon"
 							aria-label={tr("Close sidebar")}
 							onClick={toggle}
-							className="lh-no-drag"
+							className={cn("lh-no-drag", mobile && "size-11")}
 						>
 							<PanelLeftCloseIcon className="size-4" />
 						</Button>
@@ -961,70 +1032,8 @@ function SessionsSidebar() {
 				</PluginSidebarActions>
 
 				<div className="mx-3 mb-2 flex items-center gap-2">
-					<span className="text-xs uppercase tracking-widest text-muted-foreground/70"><UiText text={"Sessions"} /></span>
-					<Hint label={tr("Search sessions")} action="sessions-search" side="bottom">
-					<span className="relative flex-1">
-						<Input
-							ref={searchRef}
-							data-testid="session-search"
-							value={query}
-							onChange={(e) => {
-								setQuery(e.target.value);
-								// The list reorders under the query every keystroke —
-								// a stale walk index would point at the wrong row.
-								setKbdIndex(null);
-							}}
-							// THE SEARCH OWNS THE WALK (owner, 2026-10-10 — the
-							// retired Alt+↑/↓/↵ cycle's successor): ↑/↓ cycle the
-							// filtered rows (wrap), Enter opens the walked row —
-							// or the FIRST match when nothing is walked (the
-							// quick-open pattern) — then blurs (focus returns to
-							// the app per the Enter law; the query stays for
-							// re-searching). Esc leaves the search (owner,
-							// keyboard wave): blur back to normal, and claim the
-							// key so the window Esc chain (dictation / abort)
-							// doesn't also fire.
-							onKeyDown={(e) => {
-								if (e.key === "Escape") {
-									if (!interactions.isElementEligible(e.currentTarget)) return;
-									interactions.claimEscape(e);
-									e.stopPropagation();
-									e.currentTarget.blur();
-									if (mobile) close();
-									return;
-								}
-								// Modified keys belong to the surface (⇧↵ etc.).
-								if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
-								const n = shown?.length ?? 0;
-								if (n === 0) return;
-								if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-									// The rows move, not the caret.
-									e.preventDefault();
-									const dir = e.key === "ArrowDown" ? 1 : -1;
-									setKbdIndex((i) =>
-										i === null || i >= n ? (dir === 1 ? 0 : n - 1) : (i + dir + n) % n,
-										);
-									return;
-								}
-								if (e.key === "Enter") {
-									const target = shown![kbdIndex !== null && kbdIndex < n ? kbdIndex : 0];
-									if (!target) return;
-									e.preventDefault();
-									router.push(`/chat/${target.id}`);
-									setKbdIndex(null);
-									e.currentTarget.blur();
-								}
-							}}
-							placeholder={tr("Search…")}
-							aria-label={tr("Search sessions")}
-							className={cn("h-6 rounded-sm border-border bg-background pl-6 text-xs placeholder:text-muted-foreground/60", query && "pr-7")}
-						/>
-						<SearchIcon className="pointer-events-none absolute left-1.5 top-1/2 size-3 -translate-y-1/2 text-muted-foreground/70" />
-						{query && <button type="button" aria-label={tr("Clear session search")} data-testid="session-search-clear"
-							className="absolute right-0 top-1/2 flex size-7 -translate-y-1/2 items-center justify-center rounded-sm text-muted-foreground hover:bg-accent"
-							onClick={() => { setQuery(""); setKbdIndex(null); searchRef.current?.focus(); }}><XIcon className="size-3.5" /></button>}
-					</span>
-					</Hint>
+					<span className="text-xs uppercase tracking-widest text-muted-foreground"><UiText text={"Sessions"} /></span>
+					{mobile ? sessionSearch : <Hint label={tr("Search sessions")} action="sessions-search" side="bottom">{sessionSearch}</Hint>}
 					{organization && (
 						<Hint label={tr("Add folder")} side="bottom">
 							<button
@@ -1032,7 +1041,7 @@ function SessionsSidebar() {
 								aria-label={tr("Add folder")}
 								data-testid="sidebar-add-folder"
 								onClick={() => setCreatingFolder({ parentId: null })}
-								className="flex size-6 shrink-0 items-center justify-center rounded-sm text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+								className={cn("flex size-6 shrink-0 items-center justify-center rounded-sm text-muted-foreground transition-colors hover:bg-accent hover:text-foreground", mobile && "size-11")}
 							>
 								<FolderPlusIcon className="size-3.5" />
 							</button>
@@ -1077,7 +1086,7 @@ function SessionsSidebar() {
 
 				{/* The bar overlays the rows (owner polish round): rules and
 				    highlights run to the edge; it shows while scrolling/hovering. */}
-				<OverlayScrollArea scrollRef={listRef} data-testid="session-list" className="flex flex-col" {...folderDrop.containerProps}>
+				<OverlayScrollArea scrollRef={listRef} data-testid="session-list" className="flex flex-col" areaClassName={mobile ? "min-h-11" : undefined} {...folderDrop.containerProps}>
 					{(creatingFolder?.parentId === null || (rows !== null && rows.length > 0)) && (
 						<div data-testid="session-rows">
 							{creatingFolder?.parentId === null && (
@@ -1096,7 +1105,7 @@ function SessionsSidebar() {
 					)}
 					{/* Empty space below the list: drop here to move out of all folders. */}
 					{organization && (
-						<div data-testid="sidebar-root-drop" aria-label={tr("Move outside folders")} data-drop-active={folderDrop.dropTarget === null}
+						<div role="group" data-testid="sidebar-root-drop" aria-label={tr("Move outside folders")} data-drop-active={folderDrop.dropTarget === null}
 							className={cn("min-h-16 flex-1 transition-colors", folderDrop.dropTarget === null && "bg-accent/30")}
 							{...folderDrop.dropProps(null)} />
 					)}
@@ -1108,6 +1117,7 @@ function SessionsSidebar() {
 					    flex-1, so this pins to the bottom. Sidebar closed = the
 					    learner opted out (no ambient signal, user decision). */}
 					<ActivitySection />
+				</div>
 
 					{/* Settings entry (settings-app wave): same row language as
 					    New session — quiet, bottom-pinned, opens the centered

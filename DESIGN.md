@@ -62,6 +62,8 @@ Les surfaces sont distinguées par leur fond et leur bordure. Les couleurs séma
 | Texte secondaire | `--muted-foreground` | détails et aides |
 | États | `--lh-error`, `--lh-success`, `--lh-warning` | erreurs, résultats, avertissements |
 
+Le texte secondaire des presets Ivory et Catppuccin Latte conserve sa teinte et atteint au moins 4,5:1 sur son fond, sa surface et son survol. Les autres presets et les couleurs personnalisées restent sous le contrôle existant. Pour le code, `components/ai-elements/code-contrast.ts` adapte les quatre encres GitHub Light insuffisantes sur les fonds clairs existants ; le résultat public de Shiki est cloné, sans changer le contenu ni les encres sombres.
+
 ## Typography
 
 Le texte pédagogique utilise Source Sans 3, le chrome et le code JetBrains Mono, les titres de session CMU Serif selon le réglage existant. `app/layout.tsx` charge les polices ; `globals.css` définit `--font-prose`, `--font-ui`, `--font-mono`, `--font-title` et `--lh-prose-size`. Les personnalisations passent par le mécanisme d’apparence existant.
@@ -73,6 +75,12 @@ Le français conserve accents, apostrophes et ponctuation lisibles. La langue HT
 Le rythme existant suit les unités Tailwind de 4 px. La navigation desktop mesure 18 rem ; le compositeur est plafonné à 46 rem. Le contenu s’adapte à la largeur disponible ; les blocs techniques longs peuvent défiler horizontalement sans élargir toute la page.
 
 Sous 928 px, la navigation web utilise un tiroir superposé plutôt que de réduire la leçon. Le tiroir réutilise `HostDialog` et son autorité de focus. La préférence desktop reste indépendante de l’ouverture temporaire sur téléphone. Les rubriques des réglages défilent horizontalement au-dessus du contenu. Le clavier virtuel et les zones sûres doivent laisser l’action d’envoi atteignable.
+
+Le clavier iOS peut déplacer l’origine visible sans réduire le document. `SidebarProvider` porte la géométrie mobile canonique : `--lh-mobile-height` et `--lh-mobile-top` suivent `visualViewport` lors de ses événements `resize` et `scroll`, à l’échelle 1. La frame principale et le tiroir sont fixes et suivent cette origine ; le pincement reste sous l’autorité du navigateur, puis la géométrie reprend au retour à l’échelle 1. Ces variables et leurs abonnements sont retirés en quittant le mode mobile. Le défilement, le focus et les autres portails conservent leurs propriétaires existants.
+
+La coque mobile garde son fond sur toute la largeur et réserve les insets latéraux déclarés par le système pour son contenu. Le tiroir portaled utilise ces mêmes insets pour sa position et sa largeur maximale. Les contrôles visent ainsi le rectangle sûr déclaré ; les captures du simulateur ne prouvent pas une occlusion par un masque physique.
+
+La recherche de sessions conserve son nom accessible et son raccourci. Sa bulle d’aide est affichée sur ordinateur et masquée dans la navigation mobile.
 
 ## Elevation & Depth
 

@@ -4,7 +4,7 @@ import { useTranslate } from "@/components/i18n";
 
 import { useLayoutEffect, useRef, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
 import type { PluginTreeContent, PluginTreeProps, PluginTreeRow, PluginUiCallback, PluginUiContent } from "@/src/core";
-import { TreeCell, TreeCheckbox, TreeDisclosure, TreeGuide, TreeHeader, TreeRow, TreeSelectionSpacer, TreeSeparator, treeBranchLayout } from "./tree-presentation";
+import { TreeCell, TreeCheckbox, TreeDisclosure, TreeDisclosureSpacer, TreeGuide, TreeHeader, TreeRow, TreeSelectionSpacer, TreeSeparator, treeBranchLayout } from "./tree-presentation";
 import { navigateTreeRows } from "./tree-navigation";
 import { useOptionalInteractionLayers, isInteractionElementVisible } from "./interaction-layers";
 import { isInteractionScopeEligible } from "./plugin-input-focus";
@@ -132,23 +132,23 @@ export function PluginTree({ label, rows, header, columns = [], signal, onError,
 		const report = (error: unknown) => { if (!signal.aborted) onError?.(error); };
 		try { void Promise.resolve(callback(value)).catch(report); } catch (error) { report(error); }
 	};
-	const spacer = () => <span aria-hidden="true" className="h-5 w-3.5 shrink-0" />;
+	const spacer = () => <TreeDisclosureSpacer touchTarget />;
 	const renderRows = (entries: readonly PluginTreeRow[], depth = 0): ReactNode => entries.map((row, index) => {
 		const open = !row.disclosure || row.disclosure.expanded;
 		const hasVisibleChildren = open && !!row.children?.length;
 		return <div key={row.key} {...treeBranchLayout()}>
 			<TreeRow depth={depth} data-plugin-tree-row={row.key} data-plugin-tree-depth={depth} data-plugin-tree-expanded={row.disclosure?.expanded ?? (row.children?.length ? true : undefined)} tabIndex={-1}
 				className="outline-none [&>div]:text-sm [&>div]:font-medium data-[plugin-tree-active=true]:bg-accent/50" selectionColumn={selectionColumn}
-				selection={row.selection && <TreeCheckbox data-plugin-tree-control="selection" aria-label={tr(row.selection.label)} checked={row.selection.checked} indeterminate={row.selection.indeterminate} disabled={row.selection.disabled}
-					onChange={event => { invoke(row.selection!.onChange, event.currentTarget.checked, row.selection!.disabled); }} />}
-				disclosure={row.disclosure ? <TreeDisclosure data-plugin-tree-control="disclosure" aria-label={tr(row.disclosure.label)} open={row.disclosure.expanded}
+				selection={row.selection ? <TreeCheckbox touchTarget data-plugin-tree-control="selection" aria-label={tr(row.selection.label)} checked={row.selection.checked} indeterminate={row.selection.indeterminate} disabled={row.selection.disabled}
+					onChange={event => { invoke(row.selection!.onChange, event.currentTarget.checked, row.selection!.disabled); }} /> : <TreeSelectionSpacer touchTarget />}
+				disclosure={row.disclosure ? <TreeDisclosure touchTarget data-plugin-tree-control="disclosure" aria-label={tr(row.disclosure.label)} open={row.disclosure.expanded}
 					onClick={() => { invoke(row.disclosure!.onChange, !row.disclosure!.expanded); }} /> : disclosureColumn ? spacer() : undefined}
 				trailing={columns.map(column => <TreeCell key={column.key} data-plugin-tree-cell={column.key} align={column.align ?? "left"} style={{ width: column.width }} className="min-w-0 font-ui text-xs font-normal tabular-nums text-muted-foreground">
 					{row.cells && Object.hasOwn(row.cells, column.key) && <Content value={row.cells[column.key]!} renderContent={renderContent} />}
 				</TreeCell>)}>
 				<Content value={row.content} renderContent={renderContent} />
 			</TreeRow>
-			{hasVisibleChildren && <><TreeGuide selectionColumn={selectionColumn} depth={depth} aria-hidden="true" />{renderRows(row.children!, depth + 1)}</>}
+			{hasVisibleChildren && <><TreeGuide touchTarget selectionColumn={selectionColumn} depth={depth} aria-hidden="true" />{renderRows(row.children!, depth + 1)}</>}
 			{depth === 0 && index < entries.length - 1 && <TreeSeparator aria-hidden="true" />}
 		</div>;
 	});
@@ -159,7 +159,7 @@ export function PluginTree({ label, rows, header, columns = [], signal, onError,
 			if (row) highlight(row.dataset.pluginTreeRow!);
 		}}>
 		{(header !== undefined || columns.length > 0) && <TreeHeader>
-			{selectionColumn && <TreeSelectionSpacer />}
+			{selectionColumn && <TreeSelectionSpacer touchTarget />}
 			{disclosureColumn && spacer()}
 			<TreeCell grow className="min-w-0">{header !== undefined && <Content value={header} renderContent={renderContent} />}</TreeCell>
 			{columns.map(column => <TreeCell key={column.key} data-plugin-tree-column={column.key} align={column.align ?? "left"} style={{ width: column.width }} className="min-w-0 font-ui text-xs font-normal">

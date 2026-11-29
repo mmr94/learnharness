@@ -83,7 +83,7 @@ export function SearchMenuList<T>({
 				}
 			}}
 			placeholder={tr(placeholder)}
-			className="lh-input mb-1.5 w-full rounded-lg border bg-background px-2 py-1.5 text-foreground outline-none focus:ring-1 focus:ring-ring"
+			className="lh-input mb-1.5 w-full rounded-lg border bg-background px-2 py-1.5 text-foreground outline-none focus:ring-1 focus:ring-ring max-[928px]:min-h-11"
 		/>
 		{!items && loading && <div className="px-2 py-3 text-center text-muted-foreground"><UiText text={loading} /></div>}
 		{items && results.length === 0 && <div className="px-2 py-3 text-center text-muted-foreground"><UiText text={empty} /></div>}

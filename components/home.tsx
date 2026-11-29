@@ -191,7 +191,7 @@ export function Home({
 			    chrome's survivors; data, extraction, and the pick flow are
 			    untouched, and the chain table stays behind its button. */}
 			<div ref={bodyRef} className="absolute inset-0">
-			<main className="absolute inset-0">
+			<div className="absolute inset-0">
 				{rendering ? (
 					<GraphView
 						folderFilterSlot={folderFilterSlot}
@@ -208,7 +208,7 @@ export function Home({
 						onChainSelectClose={() => setChainSelectOpen(false)}
 					/>
 				)}
-			</main>
+			</div>
 
 
 			{/* New session — same floating blob as the chat composer, docked
@@ -290,7 +290,7 @@ export function Home({
 						type="submit"
 						aria-label={tr("Start session")}
 						disabled={(!topic.trim() && !dictation.active) || busy}
-						className="flex size-10 shrink-0 items-center justify-center rounded-[10px] bg-primary text-primary-foreground transition-colors hover:opacity-90 disabled:opacity-40"
+						className="flex size-10 shrink-0 items-center justify-center rounded-[10px] bg-primary text-primary-foreground transition-colors hover:opacity-90 disabled:opacity-40 max-[928px]:size-11"
 					>
 						<CornerDownLeftIcon className="size-5" />
 					</button>

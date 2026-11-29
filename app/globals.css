@@ -7,18 +7,18 @@
 
 /* Personal fork: one responsive web surface shared with Electron. */
 :root { --lh-safe-bottom: env(safe-area-inset-bottom, 0px); }
-@media (max-width: 927px) {
-	.lh-app-shell { width: 100%; overflow: clip; }
-	.lh-app-shell, .lh-home-surface, [data-session-surface] { height: var(--lh-mobile-height, 100dvh); }
+@media (width < 928px) {
+	.lh-app-shell { position: fixed; top: var(--lh-mobile-top, 0px); left: 0; width: 100%; overflow: clip; padding-inline: env(safe-area-inset-left, 0px) env(safe-area-inset-right, 0px); }
+	.lh-app-shell, .lh-home-surface, [data-session-surface], .lh-mobile-navigation { height: var(--lh-mobile-height, 100dvh); }
 	.lh-app-shell > :last-child { min-width: 0; }
 	.lh-mobile-navigation [data-lh-sidebar], .lh-mobile-navigation [data-lh-sidebar] > div { width: 100%; }
-	.lh-mobile-navigation { padding-top: env(safe-area-inset-top, 0px); padding-bottom: var(--lh-safe-bottom); }
+	.lh-mobile-navigation { top: var(--lh-mobile-top, 0px); bottom: auto; left: env(safe-area-inset-left, 0px); max-width: calc(100vw - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px) - 2rem); padding-top: env(safe-area-inset-top, 0px); padding-bottom: var(--lh-safe-bottom); }
 	.lh-mobile-navigation button { min-height: 44px; }
 	.lh-wco-floating { max-width: calc(100% - 4rem); }
 	.lh-wco-floating > .relative { max-width: 100%; flex-wrap: wrap; justify-content: flex-end; }
 	.lh-wco-floating button { min-height: 44px; padding-inline: 8px; font-size: 11px; }
 	.lh-home-composer { padding-bottom: max(1rem, var(--lh-safe-bottom)); }
-	.settings-dialog-pop { width: calc(100vw - 16px); max-width: calc(100vw - 16px); height: calc(100dvh - 24px); max-height: calc(100dvh - 24px); }
+	.settings-dialog-pop { width: calc(100vw - 16px); max-width: calc(100vw - 16px); height: calc(var(--lh-mobile-height, 100dvh) - 24px); max-height: calc(var(--lh-mobile-height, 100dvh) - 24px); }
 	.lh-settings-body { flex-direction: column; }
 	[data-testid="settings-nav"] { width: 100%; flex-direction: row; overflow-x: auto; overflow-y: hidden; border-right: 0; border-bottom: 1px solid var(--border); gap: 4px; padding: 8px; }
 	[data-testid="settings-nav"] button { width: auto; min-height: 44px; white-space: nowrap; padding: 8px 12px; }

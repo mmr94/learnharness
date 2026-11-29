@@ -7,6 +7,7 @@ import { ChevronRightIcon } from "lucide-react";
 type RowVariant = "branch" | "compact" | "detail";
 type Layout = { className: string; style?: CSSProperties };
 const classes = (...values: (string | undefined | false)[]) => values.filter(Boolean).join(" ");
+const TOUCH_CONTROL_SIZE = "[@media(hover:none)]:size-11 [@media(pointer:coarse)]:size-11";
 
 export function treeRowLayout({ depth = 0, variant = "branch", className, style }: {
 	depth?: number; variant?: RowVariant; className?: string; style?: CSSProperties;
@@ -42,17 +43,25 @@ export function treeBranchLayout({ depth = 0, className, style }: {
 	return { className: classes("relative", className), style: depth ? { marginLeft: depth * 36, ...style } : style };
 }
 
-export function TreeSelectionSpacer() {
-	return <span aria-hidden="true" className="size-3.5 shrink-0" />;
+export function TreeSelectionSpacer({ touchTarget = false }: { touchTarget?: boolean } = {}) {
+	return <span aria-hidden="true" className={classes("size-3.5 shrink-0", touchTarget && TOUCH_CONTROL_SIZE)} />;
 }
 
-export function TreeCheckbox({ indeterminate = false, className, ...props }: Omit<InputHTMLAttributes<HTMLInputElement>, "type"> & { indeterminate?: boolean }) {
-	return <input {...props} type="checkbox" ref={element => { if (element) element.indeterminate = indeterminate; }} className={classes("size-3.5 shrink-0 accent-primary", className)} />;
+export function TreeDisclosureSpacer({ touchTarget = false }: { touchTarget?: boolean } = {}) {
+	return <span aria-hidden="true" className={classes("h-5 w-3.5 shrink-0", touchTarget && TOUCH_CONTROL_SIZE)} />;
 }
 
-export function TreeDisclosure({ open, plain = false, className, ...props }: Omit<ButtonHTMLAttributes<HTMLButtonElement>, "aria-expanded"> & { open: boolean; plain?: boolean }) {
+export function TreeCheckbox({ indeterminate = false, touchTarget = false, className, ...props }: Omit<InputHTMLAttributes<HTMLInputElement>, "type"> & { indeterminate?: boolean; touchTarget?: boolean }) {
+	const input = <input {...props} type="checkbox" ref={element => { if (element) element.indeterminate = indeterminate; }} className={classes("size-3.5 shrink-0 accent-primary", className)} />;
+	// Opt-in only: other callers may already supply their own native label.
+	// Desktop keeps the existing layout; touch gets a native label hit area
+	// without enlarging the checkbox glyph or replacing its input behavior.
+	return touchTarget ? <label className={classes("contents shrink-0 items-center justify-center [@media(hover:none)]:inline-flex [@media(pointer:coarse)]:inline-flex", TOUCH_CONTROL_SIZE)}>{input}</label> : input;
+}
+
+export function TreeDisclosure({ open, plain = false, touchTarget = false, className, ...props }: Omit<ButtonHTMLAttributes<HTMLButtonElement>, "aria-expanded"> & { open: boolean; plain?: boolean; touchTarget?: boolean }) {
 	return <button {...props} type="button" aria-expanded={open}
-		className={classes("flex h-5 w-3.5 shrink-0 items-center justify-center", plain ? "text-muted-foreground/70" : "rounded text-muted-foreground/70 transition-colors hover:bg-accent hover:text-foreground", className)}>
+		className={classes("flex h-5 w-3.5 shrink-0 items-center justify-center", touchTarget && TOUCH_CONTROL_SIZE, plain ? "text-muted-foreground/70" : "rounded text-muted-foreground/70 transition-colors hover:bg-accent hover:text-foreground", className)}>
 		<ChevronRightIcon className={classes("size-3.5", !plain && "transition-transform", open ? "rotate-90" : "")} />
 	</button>;
 }
@@ -77,10 +86,13 @@ export function TreeHeader({ sticky = false, className, ...props }: HTMLAttribut
 /** `through`: the rail runs to the branch's bottom rule instead of stopping at
  * the last row's checkbox — for contents separated by horizontal rules
  * (folders), so the last item's rule still meets the rail. */
-export function TreeGuide({ depth = 0, selectionColumn, variant = "branch", through = false, className, style, ...props }: HTMLAttributes<HTMLDivElement> & {
-	depth?: number; selectionColumn: boolean; variant?: "branch" | "compact"; through?: boolean;
+export function TreeGuide({ depth = 0, selectionColumn, variant = "branch", through = false, touchTarget = false, className, style, ...props }: HTMLAttributes<HTMLDivElement> & {
+	depth?: number; selectionColumn: boolean; variant?: "branch" | "compact"; through?: boolean; touchTarget?: boolean;
 }) {
-	return <div {...props} className={classes("pointer-events-none absolute", through ? "bottom-0" : "bottom-[8px]", variant === "compact" ? "top-[22px]" : "top-[23px]", "w-px bg-border/50", className)}
+	// A 14→44px control moves its center by 15px, plus 30px when a
+	// selection slot precedes the disclosure. Keep the rail on that center.
+	const touchOffset = selectionColumn ? "[@media(hover:none)]:translate-x-[45px] [@media(pointer:coarse)]:translate-x-[45px]" : "[@media(hover:none)]:translate-x-[15px] [@media(pointer:coarse)]:translate-x-[15px]";
+	return <div {...props} className={classes("pointer-events-none absolute", through ? "bottom-0" : "bottom-[8px]", variant === "compact" ? "top-[22px]" : "top-[23px]", "w-px bg-border/50", touchTarget && touchOffset, className)}
 		style={{ left: (selectionColumn ? 37 : 19) + depth * 36, ...style }} />;
 }
 

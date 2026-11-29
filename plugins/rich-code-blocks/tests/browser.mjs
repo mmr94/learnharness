@@ -22,7 +22,7 @@ const evidence = fs.mkdtempSync(path.join(os.tmpdir(), "lh-rich-browser-"));
 console.log(`Disposable browser evidence: ${evidence}`);
 const helper = await build({ absWorkingDir: root, stdin: { contents: 'export {sanitizeSvg} from "./src/svg.ts";', resolveDir: root }, bundle: true, format: "esm", platform: "browser", write: false });
 const html = `<!doctype html><html><head><meta charset="utf-8"><link rel="icon" href="data:,"><link rel="stylesheet" href="/styles.css"><link rel="stylesheet" href="/reference-katex/katex.css"><style>
-html{--foreground:#d8dee9;--lh-ink-code:#ff00ff}body{background:#171717;color:var(--foreground);font:16px system-ui;margin:24px}#cards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}article{min-width:0}h2{font-size:15px}pre{white-space:pre-wrap}body.light{background:#f7f7f7}
+html{--foreground:#d8dee9;--lh-ink-code:#ff00ff}body{background:#171717;color:var(--foreground);font:16px system-ui;margin:24px}#cards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}article{min-width:0}h2{font-size:15px}pre{white-space:pre-wrap}body.light{background:#f7f7f7}*:focus,*:focus-visible{outline:none}
 </style></head><body><h1>Rich code blocks — disposable fixture</h1><p id="reference-math">Chat LaTeX size: ${katex.renderToString("N+mg+R+x_1", { output: "html", throwOnError: true })}</p><div id="cards"></div><script type="module">
 import {activate} from '/main.js';
 import {sanitizeSvg} from '/test-utils.js';
@@ -68,7 +68,7 @@ const base = `http://127.0.0.1:${server.address().port}`;
 let browser;
 try {
   browser = await puppeteer.launch({ executablePath: chrome, headless: true, userDataDir: path.join(evidence, "profile"), args: ["--no-sandbox"] });
-  const page = await browser.newPage(); await page.setViewport({ width: 1200, height: 1000 });
+  const page = await browser.newPage(); await page.setViewport({ width: 1200, height: 1000, hasTouch: true });
   const errors = [], network = [], consoleErrors = [];
   page.on("pageerror", error => errors.push(String(error)));
   page.on("console", message => { if (message.type() === "error") consoleErrors.push(message.text()); });
@@ -96,6 +96,7 @@ try {
   assert.deepEqual(await page.evaluate(() => [...host.renders.keys()]), ["smiles", "abc", "tikz"]);
   const incomplete = await render("incomplete", "tikz", "\\begin{", true);
   assert.equal(incomplete.source, "\\begin{"); assert.equal(incomplete.svg, false);
+  assert.equal(await page.$eval('[id="incomplete"] .rich-code-blocks', root => root.hasAttribute('tabindex')), false, 'Raw/incomplete source does not become an empty scroller tab stop.');
   assert.ok(!requests.some(url => /tex-worker|core.dump|tex.wasm/.test(url)), "Incomplete TeX must not start the worker.");
   const examples = {
     "Chemical structure": ["smiles", "CC(=O)Oc1ccccc1C(=O)O"],
@@ -212,6 +213,85 @@ try {
   assert.ok(wideProof.pageWidth <= wideProof.viewportWidth, 'Wide diagrams must not widen the page.');
   for (const label of wideProof.labels) assert.ok(Math.abs(label.fontPx - wideProof.mathFontPx * label.texSize / 10) < 0.05, 'Wide-diagram labels and relative script sizes do not shrink.');
   await page.screenshot({ path: path.join(evidence, 'wide-diagram-scroll.png'), fullPage: true });
+  // This isolated plugin host has no application field-cycle policy; a real
+  // Tab can reach the next renderer. The integrated host reserves Tab itself.
+  await page.$eval('[id="Wide sizing probe"] .rich-code-blocks--rendered', root => {
+    root.scrollLeft = 0;
+    [...document.querySelectorAll('.rich-code-blocks--rendered')].at(-2).focus();
+  });
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('ArrowRight');
+  await page.waitForFunction(() => document.querySelector('[id="Wide sizing probe"] .rich-code-blocks--rendered').scrollLeft > 0, { timeout: 2000 });
+  const keyboardSizingProof = await page.$eval('[id="Wide sizing probe"] .rich-code-blocks--rendered', root => ({
+    tabIndex: root.tabIndex, focused: document.activeElement === root, focusVisible: root.matches(':focus-visible'),
+    boxShadow: getComputedStyle(root).boxShadow, scrollLeft: root.scrollLeft, documentX: scrollX,
+  }));
+  assert.equal(keyboardSizingProof.tabIndex, 0); assert.equal(keyboardSizingProof.focused, true);
+  assert.equal(keyboardSizingProof.focusVisible, true); assert.ok(keyboardSizingProof.boxShadow.includes('3px'), 'Keyboard focus keeps the canonical ring even with the host outline reset.');
+  assert.ok(keyboardSizingProof.scrollLeft > 0, 'The focused diagram scrolls horizontally by keyboard.');
+  assert.equal(keyboardSizingProof.documentX, 0, 'Keyboard scrolling stays inside the diagram.');
+  // Keep the same mounted vector while changing width/theme. A mobile diagram
+  // must retain its mathematical label size and accept an actual horizontal
+  // touch gesture; setting scrollLeft alone does not exercise touch scrolling.
+  const mobileSizingProof = [];
+  await page.evaluate(() => {
+    const cards = document.querySelector('#cards');
+    const card = document.getElementById('Wide sizing probe');
+    window.mobileSizingSnapshot = { cards: cards.style.cssText, articles: [...cards.children].map(article => [article.id, article.style.cssText]) };
+    cards.style.gridTemplateColumns = 'minmax(0,1fr)';
+    for (const article of cards.children) article.style.display = article === card ? '' : 'none';
+    card.style.width = '';
+  });
+  const touch = await page.createCDPSession();
+  for (const width of [320, 375, 390, 430]) {
+    await page.setViewport({ width, height: 844, hasTouch: true });
+    for (const theme of ['dark', 'light']) {
+      await page.evaluate(theme => {
+        host.setTextColor(theme === 'light' ? '#123456' : '#d8dee9');
+        document.body.classList.toggle('light', theme === 'light');
+        const root = document.querySelector('[id="Wide sizing probe"] .rich-code-blocks--rendered');
+        root.scrollLeft = 0;
+        root.scrollIntoView({ block: 'center' });
+      }, theme);
+      const box = await page.$eval('[id="Wide sizing probe"] .rich-code-blocks--rendered', root => {
+        const rect = root.getBoundingClientRect();
+        return { x: rect.right - 24, y: rect.top + rect.height / 2 };
+      });
+      for (let gesture = 0; gesture < 12; gesture++) {
+        await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: box.x, y: box.y }] });
+        for (let step = 1; step <= 8; step++) {
+          await touch.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: box.x - step * 16, y: box.y }] });
+          await new Promise(resolve => setTimeout(resolve, 16));
+        }
+        await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+        if (await page.$eval('[id="Wide sizing probe"] .rich-code-blocks--rendered', root => root.scrollLeft >= root.scrollWidth - root.clientWidth - 1)) break;
+      }
+      await page.waitForFunction(() => document.querySelector('[id="Wide sizing probe"] .rich-code-blocks--rendered').scrollLeft > 0, { timeout: 2000 });
+      const proof = await page.$eval('[id="Wide sizing probe"] .rich-code-blocks--rendered', root => {
+        const svg = root.querySelector('svg');
+        const boundary = root.getBoundingClientRect();
+        return { width: innerWidth, pageWidth: document.documentElement.scrollWidth, clientWidth: root.clientWidth, scrollWidth: root.scrollWidth, scrollLeft: root.scrollLeft,
+          mathFontPx: parseFloat(getComputedStyle(document.querySelector('#reference-math .katex')).fontSize),
+          visibleLabels: [...svg.querySelectorAll('text')].filter(label => { const rect = label.getBoundingClientRect(); return rect.left >= boundary.left && rect.right <= boundary.right; }).length,
+          labels: [...svg.querySelectorAll('text')].map(label => { const matrix = label.getScreenCTM(); return { texSize: parseFloat(label.getAttribute('font-size')), fontPx: parseFloat(getComputedStyle(label).fontSize) * Math.hypot(matrix.a, matrix.b) }; }),
+        };
+      });
+      assert.ok(proof.pageWidth <= width, `A ${width}px ${theme} diagram must not widen the document.`);
+      assert.ok(proof.scrollWidth > proof.clientWidth && proof.scrollLeft > 0, `A ${width}px ${theme} diagram scrolls inside its wrapper by touch.`);
+      assert.equal(proof.visibleLabels, proof.labels.length, 'A bounded series of swipes reaches the label at the far end of the diagram.');
+      for (const label of proof.labels) assert.ok(Math.abs(label.fontPx - proof.mathFontPx * label.texSize / 10) < 0.05, 'Mobile labels retain the mathematical text size instead of shrinking to fit.');
+      mobileSizingProof.push({ theme, ...proof });
+      await page.screenshot({ path: path.join(evidence, `mobile-wide-${width}-${theme}.png`), fullPage: true });
+    }
+  }
+  await touch.detach();
+  await page.setViewport({ width: 1200, height: 1000, hasTouch: true });
+  await page.evaluate(() => {
+    document.querySelector('#cards').style.cssText = window.mobileSizingSnapshot.cards;
+    for (const [id, style] of window.mobileSizingSnapshot.articles) document.getElementById(id).style.cssText = style;
+    host.setTextColor('#d8dee9'); document.body.classList.remove('light');
+    delete window.mobileSizingSnapshot;
+  });
   const paletteProof = await page.evaluate(async () => {
     // Rasterize a small, sanitized vector fixture to verify actual mask alpha,
     // including a definition shared between visible ink and a mask, rather than
@@ -409,7 +489,7 @@ C \arrow[r,"k"'] & D
   assert.equal(await page.evaluate(() => host.mounts.size), 0);
   assert.deepEqual(errors, []); assert.deepEqual(consoleErrors, []);
   assert.ok(network.every(url => url.startsWith(base + '/') || url.startsWith('data:')), `Unexpected network: ${network.filter(url => !url.startsWith(base + '/'))}`);
-  const report = { timings, authoringProof, healingProof, diagnostic, chemicalLabels, sizingProof, wideProof, inkProof, switchedInk, overrideInk, paletteProof, initialColors, textColors, referenceProof, cachedMs: cached.ms, timeout, heartbeatTicks: ticks, recoveredMs: recovered.ms, fontProof, requests, network, errors, consoleErrors };
+  const report = { timings, authoringProof, healingProof, diagnostic, chemicalLabels, sizingProof, wideProof, keyboardSizingProof, mobileSizingProof, inkProof, switchedInk, overrideInk, paletteProof, initialColors, textColors, referenceProof, cachedMs: cached.ms, timeout, heartbeatTicks: ticks, recoveredMs: recovered.ms, fontProof, requests, network, errors, consoleErrors };
   fs.writeFileSync(path.join(evidence, "report.json"), JSON.stringify(report, null, 2));
   console.log(JSON.stringify({ evidence, timings: Object.fromEntries(Object.entries(timings).map(([name,result])=>[name,Math.round(result.ms)])), cachedMs: Math.round(cached.ms), timeoutMs: Math.round(timeout.ms), heartbeatTicks: ticks, recoveredMs: Math.round(recovered.ms), bundledFontRequests: fontProof.requests.length, requests: requests.length, pageErrors: errors.length }, null, 2));
 } finally { await browser?.close(); await new Promise(resolve => server.close(resolve)); }

@@ -157,13 +157,13 @@ export function SheetEditorDialog({ sheet, onSave, onClose, onReload }: {
 		return "closed" as const;
 	};
 	return <HostDialog open onClose={() => close("close")} aria-label={tr("Edit practical sheet")}
-		backdropProps={{ className: "fixed inset-0 flex items-center justify-center bg-black/40 p-3 sm:p-6" }}
-		frame={<div className="max-h-[calc(100dvh-1.5rem)] w-full max-w-3xl overflow-y-auto rounded-xl border border-border bg-card p-4 shadow-xl sm:p-6" />}>
+		backdropProps={{ className: "fixed inset-0 flex h-[var(--lh-mobile-height,100dvh)] items-center justify-center bg-black/40 p-3 sm:p-6" }}
+		frame={<div className="max-h-[calc(var(--lh-mobile-height,100dvh)-1.5rem)] w-full max-w-3xl overflow-y-auto rounded-xl border border-border bg-card p-4 shadow-xl sm:p-6" />}>
 		<h2 className="mb-5 font-title text-2xl">{tr("Edit practical sheet")}</h2>
 		<SheetEditorForm sheet={sheet} onSave={onSave} onCancel={() => close("close")} onReload={() => close("reload")} onStateChange={stateChanged} />
 		<HostDialog open={discard !== null} onClose={() => { setDiscard(null); return "closed"; }} aria-label={tr("Discard unsaved changes?")} initialFocusRef={keepEditing}
-			backdropProps={{ className: "fixed inset-0 flex items-center justify-center bg-black/50 p-4" }}
-			frame={<div className="w-full max-w-md rounded-xl border border-border bg-card p-5 shadow-xl" />}>
+			backdropProps={{ className: "fixed inset-0 flex h-[var(--lh-mobile-height,100dvh)] items-center justify-center bg-black/50 p-4" }}
+			frame={<div className="max-h-[calc(var(--lh-mobile-height,100dvh)-2rem)] w-full max-w-md overflow-y-auto rounded-xl border border-border bg-card p-5 shadow-xl" />}>
 			<h3 className="font-prose text-lg font-semibold">{tr("Discard unsaved changes?")}</h3>
 			<p className="mt-2 font-prose text-base leading-relaxed">{tr("Your draft will be removed. The saved sheet will stay unchanged.")}</p>
 			<div className="mt-5 flex flex-wrap justify-end gap-2">

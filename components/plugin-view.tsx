@@ -29,13 +29,13 @@ export function PluginViewScreen({ pluginId, viewId }: { pluginId: string; viewI
 	usePluginShortcutPage(viewPath, () => view && plugin?.info.enabled && pathname === viewPath
 		? { surface: "plugin-view", pluginId, viewId } : undefined);
 	const unavailable = !plugin ? "Plugin is not installed." : !plugin.info.enabled ? "This plugin is disabled." : "This plugin view is not available.";
-	return <div className="flex h-dvh min-w-0 flex-col">
+	return <div className="flex h-full min-w-0 flex-col">
 		<TopBar>
 			<h1 data-plugin-chrome-title className="min-w-0 truncate font-title text-3xl tracking-tight">{tr(view?.name ?? plugin?.info.manifest?.name ?? "Plugin")}</h1>
 			<div className="min-w-4 flex-1" aria-hidden="true" />
 			<PluginTopBarActions context={{ placement: "top-bar", surface: "plugin-view", pluginId, viewId }} />
 			<Hint label={tr("Plugin settings")} side="bottom">
-				<Button variant="ghost" size="icon" aria-label={tr("Plugin settings")} title={tr("Plugin settings")} className="shrink-0" onClick={() => open(`plugin:${pluginId}`)}><SettingsIcon className="size-4" /></Button>
+				<Button variant="ghost" size="icon" aria-label={tr("Plugin settings")} title={tr("Plugin settings")} className="shrink-0 max-[928px]:size-11" onClick={() => open(`plugin:${pluginId}`)}><SettingsIcon className="size-4" /></Button>
 			</Hint>
 		</TopBar>
 		<div ref={bodyRef} className="relative flex min-h-0 min-w-0 flex-1 flex-col">
