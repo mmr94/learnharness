@@ -245,6 +245,7 @@ test("direct reauthentication preserves worker storage while rotating the origin
 	assert.equal(before.status, 200);
 	const signedIn = await f.login(HOST, f.cookie);
 	assert.equal(signedIn.status, 200);
+	assert.equal(signedIn.headers["referrer-policy"], "strict-origin");
 	assert.equal(signedIn.headers["clear-site-data"], '"cache"', "reauthentication must not clear the registration or browser push subscription");
 	assert.equal(signedIn.headers["cache-control"], "no-store, private");
 	assertScopedCleanup(signedIn.body, "/review");
@@ -266,6 +267,7 @@ test("portal handoff preserves trusted worker storage and retains one-use, cooki
 	const f = await gatewayFixture(t, { withLogin: true });
 	const central = await f.login("learning.example.test");
 	assert.equal(central.status, 200);
+	assert.equal(central.headers["referrer-policy"], "strict-origin", "the cross-origin handoff form must retain its central Origin");
 	assert.equal(central.headers["clear-site-data"], undefined, "the portal does not clear the tenant origin");
 	const ticket = parseHTML(central.body).document.querySelector('[name="ticket"]')!.getAttribute("value")!;
 	const handoff = () => f.request("/auth/handoff", {
@@ -274,6 +276,7 @@ test("portal handoff preserves trusted worker storage and retains one-use, cooki
 	});
 	const accepted = await handoff();
 	assert.equal(accepted.status, 200);
+	assert.equal(accepted.headers["referrer-policy"], "strict-origin");
 	assert.equal(accepted.headers["clear-site-data"], '"cache"');
 	assert.equal(accepted.headers["cache-control"], "no-store, private");
 	assertScopedCleanup(accepted.body, "/review");
@@ -286,6 +289,35 @@ test("portal handoff preserves trusted worker storage and retains one-use, cooki
 	assert.equal(replay.status, 401); assert.equal(replay.headers["set-cookie"], undefined);
 	const worker = await f.request("/learning-sw.js", { headers: { Cookie: cookie, "Service-Worker": "script" } });
 	assert.equal(worker.status, 200); assert.equal(worker.body, WORKER);
+	assert.equal(f.forwarded(), 0);
+});
+
+test("native account forms retain an exact Origin without accepting opaque, missing or cross-site origins", async t => {
+	const f = await gatewayFixture(t, { withLogin: true });
+	const page = await f.request("/auth/login");
+	assert.equal(page.status, 200);
+	assert.equal(page.headers["referrer-policy"], "strict-origin");
+	const csrfToken = parseHTML(page.body).document.querySelector('[name="csrfToken"]')!.getAttribute("value")!;
+	const csrfCookie = (page.headers["set-cookie"] ?? []).map(value => value.split(";")[0]).join("; ");
+	const body = new URLSearchParams({ username: "user-alpha", password: PASSWORD, csrfToken }).toString();
+	const rejectedLoginHeaders: Record<string, string>[] = [{ Origin: "null", "Sec-Fetch-Site": "same-origin" }, { "Sec-Fetch-Site": "same-origin" }, { Origin: "https://unrelated.invalid", "Sec-Fetch-Site": "same-origin" }, { Origin: `https://${HOST}`, "Sec-Fetch-Site": "cross-site" }];
+	for (const extra of rejectedLoginHeaders) {
+		assert.equal((await f.request("/auth/login", { method: "POST", headers: { Cookie: csrfCookie, "Content-Type": "application/x-www-form-urlencoded", ...extra }, body })).status, 403);
+	}
+	const accountPage = await f.request("/auth/account", { headers: { Cookie: f.cookie } });
+	assert.equal(accountPage.status, 200);
+	assert.equal(accountPage.headers["referrer-policy"], "strict-origin");
+	const privateData = await f.request("/api/account", { headers: { Cookie: f.cookie } });
+	assert.equal(privateData.headers["referrer-policy"], "no-referrer", "private JSON keeps the stricter policy");
+	const worker = await f.request("/learning-sw.js", { headers: { "Service-Worker": "script" } });
+	assert.equal(worker.headers["referrer-policy"], "no-referrer");
+	const central = await f.login("learning.example.test");
+	const ticket = parseHTML(central.body).document.querySelector('[name="ticket"]')!.getAttribute("value")!;
+	const transferBody = new URLSearchParams({ ticket }).toString();
+	for (const extra of [{ Origin: "null", "Sec-Fetch-Site": "same-site" }, { Origin: ORIGIN, "Sec-Fetch-Site": "cross-site" }, { Origin: `https://${HOST}`, "Sec-Fetch-Site": "same-origin" }]) {
+		assert.equal((await f.request("/auth/handoff", { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded", ...extra }, body: transferBody })).status, 403);
+	}
+	assert.equal((await f.request("/auth/handoff", { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded", Origin: ORIGIN, "Sec-Fetch-Site": "same-site" }, body: transferBody })).status, 200, "rejected origins must not consume the legitimate ticket");
 	assert.equal(f.forwarded(), 0);
 });
 

@@ -29,7 +29,17 @@ nom de connexion d’une même personne ne change pas cette règle.
 - Une suspension, un changement de mot de passe ou une modification manuelle de l’autorité du compte invalide ses sessions. Les connexions persistantes sont revérifiées. La connexion centrale conserve un cookie host-only `__Host-lh-portal` dont seule l’empreinte est stockée ; les sessions obtenues par transfert lui sont rattachées. Une nouvelle connexion centrale dans ce navigateur révoque cette ancienne famille et ses flux, en conservant les sessions des autres appareils. La déconnexion depuis une session rattachée révoque sa famille. Les connexions directes sur un sous-domaine sont indépendantes : leur déconnexion ferme uniquement cette session. Il n’est pas promis de déconnexion globale de tous les comptes et appareils.
 - Connexion directe sur le sous-domaine : GET `/auth/login`, puis POST de formulaire avec cookie/jeton CSRF et Origin exact. Le compte authentifié doit correspondre au label de l’hôte. GET `/api/account` retourne seulement `id`, `username`, `expiresAt`.
 - Connexion centrale : après vérification du mot de passe et du CSRF, une page authentifiée soumet un formulaire POST au sous-domaine attendu. Le ticket 256 bits figure uniquement dans son corps, expire après une minute, est stocké haché et supprimé durablement avant admission. Le destinataire impose l’origine centrale exacte et le compte cible. Il n’existe aucun callback GET transformant un code arbitraire en session. Le domaine central ne sert aucune donnée pédagogique. Le ticket porte côté serveur l’empreinte de sa famille portail ; l’enfant vérifie que ce parent reste valide et ne peut pas expirer après lui.
-- Les écritures exigent l’origine exacte ; les lectures privées avec une autre Origin sont refusées. Les réponses privées sont sans cache, sans CORS partagé, avec COOP/CORP same-origin et referrer-policy no-referrer. Les en-têtes de routage envoyés par le client sont remplacés. Les runtimes ne peuvent ni recevoir ni remplacer les cookies de session.
+- Les écritures exigent l’origine exacte ; les lectures privées avec une autre Origin sont refusées. Les réponses privées sont sans cache, sans CORS partagé, avec COOP/CORP same-origin et une politique de référent qui ne divulgue aucun chemin ni paramètre. Les en-têtes de routage envoyés par le client sont remplacés. Les runtimes ne peuvent ni recevoir ni remplacer les cookies de session.
+
+Les documents HTML de connexion, transfert et déconnexion utilisent
+`Referrer-Policy: strict-origin`. Un formulaire natif soumis depuis un document
+`no-referrer` peut envoyer `Origin: null`, même à sa propre origine ; accepter
+cette valeur contournerait la protection attendue. La politique des documents
+conserve donc l’origine nécessaire au contrôle CSRF et au transfert central vers
+le sous-domaine, sans envoyer le chemin ou la chaîne de requête à un autre site.
+Les autres réponses de la passerelle gardent son réglage `no-referrer`. Le
+reverse proxy doit rester cohérent : un en-tête `no-referrer` ajouté après celui
+d’un document réintroduirait le refus des formulaires dans le navigateur.
 
 L’interface de connexion et de déconnexion est en français et anglais. Le garde client contrôle l’identité au retour arrière BFCache, au focus et lors des signaux de déconnexion entre onglets. Il masque l’ancien contenu pendant une vérification incertaine, garde les brouillons lors d’une panne réseau et impose une navigation complète si la session change. La passerelle reste la frontière d’autorisation.
 

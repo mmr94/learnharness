@@ -200,6 +200,11 @@ export async function createGateway(options) {
     sensitiveHeaders(res);
     const sendJson = (status, body) => { res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' }); res.end(JSON.stringify(body)); };
     const sendHtml = (status, html, nonce, formOrigin) => {
+      // Native navigation forms derive their Origin header from the document's
+      // referrer policy. no-referrer turns that Origin into "null", including
+      // a same-origin login. Keep the origin for CSRF validation and central
+      // same-site handoffs, while never exposing a path/query to another site.
+      res.setHeader('Referrer-Policy', 'strict-origin');
       res.setHeader('Content-Security-Policy', `default-src 'none'; img-src 'self'; style-src 'nonce-${nonce}'; script-src 'nonce-${nonce}'; form-action 'self'${formOrigin ? ` ${formOrigin}` : ''}; base-uri 'none'; frame-ancestors 'none'`);
       res.writeHead(status, { 'Content-Type': 'text/html; charset=utf-8' }); res.end(html);
     };
