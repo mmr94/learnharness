@@ -89,7 +89,7 @@ Un autre prototype privé respecte les insets latéraux déclarés, à 874 × 40
 - Safe areas compilées : PWA 874 × 402 sans clavier, fond pleine largeur, padding latéral de 62 px ; paragraphes `86..788`, navigation `74..118`, extensions `764..800`, tiroir `62..350`, hauteur 402 px. Retour portrait 402 × 812 : insets latéraux et padding nuls, tiroir `0..288`. Styles inline absents et aucun écouteur QA. Ces captures ont été relues.
 - Limite Safari paysage : barre d’adresse déployée et clavier peuvent ne laisser que 58 px, puis environ 90 px lors d’une reprise. Le header de 60 px occupe alors le cadre et la saisie n’est pas utilisable dans cet état. Done natif retrouve 338 px ; cinq glissements internes récupèrent Envoyer à `220,6..264,6` (XCTest `284..329`), avec le brouillon intact. Ce rétablissement final est mesuré par DOM/XCTest ; sa capture est conservée pour revue séparée. Aucun style, focus JavaScript ou défilement JavaScript n’est utilisé.
 
-Le trigger des extensions mesure encore 36 × 44 px dans V4. Le contrôle de son élargissement sur le dernier candidat est distinct de ces résultats et relève du bilan de livraison.
+Le déclencheur Extensions mesure 36 × 44 px dans V4. Sur le paquet de référence, le DOM du contexte PWA indique 44 × 44 px. La dernière tentative de capture native a échoué dans Appium.
 
 ## Preuves et limites
 
@@ -97,4 +97,4 @@ Les métriques, captures PNG et scripts de transport sont privés, dans `/privat
 
 Le bouton Copier du code a été touché nativement avec une cible de 44 px ; la lecture système du presse-papiers via WDA n’a pas été concluante, donc l’intégrité du texte copié sur iOS reste non vérifiée.
 
-Aucun résultat ici ne valide les notifications push sur un iPhone physique, l’authentification de production ou la qualité des cours générés par un modèle réel. Aucun déploiement de ces correctifs n’est revendiqué par ce document.
+Les essais sur iPhone physique, VoiceOver et les notifications push réelles restent à faire. Le simulateur QA créé pour la campagne (`4418A764…`) et le WebDriverAgent QA ont été retirés. Les preuves privées et les runtimes préexistants sont conservés. [État de la livraison](MOBILE_VALIDATION.md)

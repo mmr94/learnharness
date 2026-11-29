@@ -17,7 +17,7 @@ Le diagnostic `appium driver doctor uiautomator2` réussit avec zéro correctif 
 
 ## Isolation de l’émulateur
 
-L’AVD `LearnHarnessQAAndroid36` utilise l’image API 36 existante, sans téléchargement supplémentaire. Son répertoire, `ANDROID_AVD_HOME` et ses captures sont sous `/private/tmp/learnharness-mobile-qa-android`. Il possède deux cœurs, 2 Gio de RAM, une partition de données configurée à 2 Gio et un cache de 128 Mio ; les instantanés sont désactivés. L’occupation réelle mesurée, métadonnées et overlay QCOW2 compris, atteint environ 2,50 Gio ; la configuration de partition ne vaut donc pas mesure d’espace consommé. Les AVD d’autres projets ne sont pas modifiés.
+L’AVD `LearnHarnessQAAndroid36` utilisé pendant la campagne reposait sur l’image API 36 existante, sans téléchargement supplémentaire. Son répertoire, `ANDROID_AVD_HOME` et ses captures ont été placés sous `/private/tmp/learnharness-mobile-qa-android`. Il était configuré avec deux cœurs, 2 Gio de RAM, une partition de données de 2 Gio et un cache de 128 Mio, avec les instantanés désactivés. L’occupation réelle mesurée atteignait environ 2,50 Gio, métadonnées et overlay QCOW2 compris. Après la campagne, le disque de cet AVD QA a été retiré. Les AVD d’autres projets, le SDK, les outils, l’image système préexistante et les preuves privées ont été conservés.
 
 Le serveur LearnHarness de fixture écoute uniquement sur le Mac. Un `adb reverse` limité à l’AVD QA permet au navigateur Android de visiter `http://localhost:<port>/` sans exposer le serveur sur le réseau. L’URL `localhost` permet de tester un contexte de confiance local pour la PWA. Le serveur applicatif et son fournisseur synthétique restent isolés des comptes personnels.
 
@@ -35,7 +35,7 @@ Le runner crée un profil isolé pour chaque scénario et conserve les preuves s
 
 Le scénario de rotation a réussi en français et en anglais sur le paquet de référence antérieur aux corrections UI (2/2, 8,2 s). Les captures portrait/paysage ont été relues. Ce résultat ne remplace pas la relance de la suite sur le paquet final. Un premier essai a identifié une question synthétique invalide (`quiz` sans choix) ; le seed partagé a été corrigé pour employer la question libre native `explain` avec réponse engagée, puis le scénario a été relancé avec succès.
 
-`android.spec.ts` couvre également le champ et l’envoi dans une fenêtre paysage de 863 × 122 px, sans envoi implicite. Les résultats de cette suite sur le paquet final sont intégrés à la matrice commune pilotée par l’orchestrateur ; aucune seconde matrice complète n’est lancée pour cet audit Android.
+`android.spec.ts` couvre également le champ et l’envoi dans une fenêtre paysage de 863 × 122 px, sans envoi implicite. Les résultats du paquet de référence relèvent de la [matrice commune](MOBILE_VALIDATION.md).
 
 ## État des contrôles natifs
 
@@ -70,9 +70,9 @@ Pour reproduire les gestes après rotation, les sondes utilisent les bornes XML 
 
 La première vue Drawing Pad conserve le contrat existant : référence fixe de 670 px, centrée et ancrée en bas, sans ajustement automatique à l’écran. Elle demande donc de déplacer la référence avec Main pour lire un texte large ; les pans natifs confirment que ses deux extrémités restent accessibles. Ce comportement demeure une limite de lisibilité initiale, distincte d’une perte du contenu exporté.
 
-Une autre limite de lisibilité a été transmise au propriétaire de Flashcards : les titres très longs des paquets peuvent se replier dans environ 69 px. Une proposition CSS privée à 51 rem a été mesurée dans Chrome Android puis retirée : le nom passe à environ 245 px, le document reste à 412 px et les actions latérales demandent de défiler. Les fichiers `prototype-only-flashcards-51rem.*` sont explicitement des prototypes, sans patch source ni déploiement, et ne constituent pas une validation du produit livré.
+Flashcards conserve sa largeur de 40 rem en attendant le choix de l’utilisateur sur la proposition de 51 rem. Une limite de lisibilité reste observée : les titres très longs des paquets peuvent se replier dans environ 69 px. Une proposition CSS privée à 51 rem a été mesurée dans Chrome Android puis retirée : le nom passe à environ 245 px, le document reste à 412 px et les actions latérales demandent de défiler. Les fichiers `prototype-only-flashcards-51rem.*` sont explicitement des prototypes, sans patch source ni déploiement, et ne constituent pas une validation du produit livré.
 
-Les premiers essais de remplissage par `UiAutomator setText` ne déclenchaient pas l’état React du champ éditable. Ils sont exclus des conclusions sur la saisie utilisateur ; les résultats retenus reposent sur des taps Gboard et des événements clavier Android. La PWA n’exposait pas son contenu dans l’XML natif de cette session UiAutomator2 : les taps sur cette surface utilisent les positions effectivement lues dans le rendu, avec captures système et contrôles CDP. Aucun audit TalkBack n’est revendiqué.
+Les premiers essais de remplissage par `UiAutomator setText` ne déclenchaient pas l’état React du champ éditable. Ils sont exclus des conclusions sur la saisie utilisateur ; les résultats retenus reposent sur des taps Gboard et des événements clavier Android. La PWA n’exposait pas son contenu dans l’XML natif de cette session UiAutomator2 : les taps sur cette surface utilisent les positions effectivement lues dans le rendu, avec captures système et contrôles CDP. TalkBack reste à tester.
 
 Aucun quiz partagé n’a été soumis, aucune carte n’a été notée, aucun modèle personnel n’a été appelé et aucune permission de notification n’a été accordée. Ces résultats ne prouvent ni une livraison Web Push Android, ni le comportement sur téléphone physique, ni une version Chrome récente.
 
