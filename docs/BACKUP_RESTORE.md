@@ -2,17 +2,18 @@
 
 Décision utilisateur du 29 novembre 2026 : utiliser le mécanisme de sauvegarde
 déjà présent sur le serveur, sans ajouter de chiffrement propre à LearnHarness.
-L’audit en lecture seule et les fixtures de l’adaptation sont terminés ; cette
-adaptation n’est pas installée. **Aucune sauvegarde globale réelle de LearnHarness
-ni restauration depuis sa destination ne sont encore prouvées.** La politique des autres applications
-ne sera pas modifiée pour cette intégration.
+L’adaptation issue du commit `764fccfa` est **installée et vérifiée**. Une
+préparation globale réelle, la réception distante de l’archive et une restauration
+isolée ont réussi. La destination, les valeurs courantes de conservation,
+l’horaire et les étapes des autres applications restent inchangés. Le premier
+passage planifié après installation reste à observer.
 
 Aucune clé GPG de production, sauvegarde périodique dédiée, copie Mac ou
 LaunchAgent LearnHarness n’a été activé. Les outils GPG/Mac conservés dans le
 dépôt sont un prototype alternatif non retenu, pas un choix utilisateur encore
 attendu.
 
-## Audit et intégration préparée
+## Intégration installée
 
 L’inventaire porte sur les unités, timers, cron et scripts existants, leur
 périmètre, destination, rétention et derniers résultats. Les secrets et les
@@ -28,8 +29,8 @@ LearnHarness stocke principalement des fichiers :
 | Configuration d’exploitation | Version active, descripteurs de runtimes, garde réseau et unités LearnHarness |
 | État éphémère | Sessions, handoffs et leases ne doivent pas être réactivés lors d’une restauration |
 
-L’intégration minimale préparée utilise le hook existant, en conservant ses
-étapes et sa politique. Un correctif distinct de dimensionnement mesure la
+L’intégration minimale installée utilise un wrapper du hook existant, en
+conservant ses étapes et sa politique. Un correctif distinct de dimensionnement mesure la
 sélection GNU tar réelle au lieu de sommer les arbres exclus. Il ne change ni
 le seuil ni les exclusions des autres données. Les constats opérationnels réels
 restent dans un audit privé hors dépôt ; aucun service tiers n’a été modifié.
@@ -37,7 +38,7 @@ Voir [GLOBAL_BACKUP.md](GLOBAL_BACKUP.md) pour la couverture conservatrice et la
 restauration, et [GLOBAL_BACKUP_AUDIT.md](GLOBAL_BACKUP_AUDIT.md) pour les preuves
 du correctif de dimensionnement.
 
-## Cohérence et restauration à valider
+## Cohérence et restauration vérifiées
 
 Une copie de profil doit arrêter ses seuls writers LearnHarness sous les verrous
 d’administration, puis reprendre uniquement les services précédemment actifs.
@@ -45,20 +46,28 @@ Les workers de notifications sont dans le processus applicatif et suivent cette
 pause. Les arrêts ne modifient pas l’état `enabled` des unités. Une génération IA
 en cours peut être interrompue ; le mécanisme de copie ne rejoue aucun appel IA.
 
-L’adaptation globale devra fournir une reprise en cas d’erreur et une preuve de
-copie cohérente, puis un exercice de restauration isolée sans toucher au profil
-propriétaire. Les permissions et UID des profils, l’absence de mélange entre
-comptes et la présence de leurs réglages/authentifications devront être vérifiées.
-Les sessions, handoffs et leases restaurés seront vidés, et `sessionVersion`
-incrémenté pour tous les comptes restaurés afin d’invalider les anciens bindings
-Push. Cette rotation ne modifie pas les tokens IA des profils.
+La copie réelle et sa restauration isolée vérifient 8 104 entrées : 7 231 fichiers
+et 873 répertoires, leurs empreintes, permissions et UID/GID. Les profils, comptes,
+configurations et points privés sont conservés. Les autorités des trois comptes
+sont renouvelées : sessions, handoffs et leases sont vidés, et `sessionVersion`
+incrémenté pour invalider les anciens bindings Push. Cette rotation ne modifie
+pas les tokens IA des profils. Un conteneur jetable de l’image applicative issue
+de `2adb8138`, sans réseau et avec le seul profil restauré, valide le cours et les
+trois plugins. Aucun dossier restauré n’est activé en production.
 
 Les 23 tests du nouveau hook et de son wrapper, ainsi que les 18 tests GNU tar du dimensionnement, passent
 en isolation. Ils couvrent notamment les profils orphelins, points privés de
 reprise, fichiers pédagogiques aux suffixes habituellement exclus, interruptions,
-ajouts tardifs refusés, modes et propriétaires restaurés. Ils ne prouvent pas une
-réception distante réelle. L’installation et le premier job global restent à
-valider séparément, sans suppression d’archives existantes avant cette preuve.
+ajouts tardifs refusés, modes et propriétaires restaurés. La preuve réelle est
+distincte : les deux fichiers LearnHarness extraits de l’archive globale sont
+identiques à ceux restaurés, et les 9 668 362 331 octets distants ont été relus
+intégralement avec un SHA256 conforme au reçu. L’installation vérifie aussi les
+empreintes des opérations et un dry-run sans pause, création de fichier ni stderr.
+
+Le point restauré précède la connexion ChatGPT réussie. Il ne prouve donc pas
+la sauvegarde des nouveaux identifiants issus de cette connexion. Une sauvegarde
+post-connexion et le premier passage planifié après installation restent à
+observer. Aucun reboot global n’a été effectué.
 
 ## Point privé de mise à jour
 
@@ -76,18 +85,16 @@ HTTPS existante ; seule l’écoute `127.0.0.1:4110` est admise. Voir
 
 ## Inventaire de capacité
 
-Le serveur utilise `/dev/md1p1`, ext4. Le dernier préflight relève environ
-31,4 Gio libres sur 227 Gio, et 27 % des inodes utilisés. Le profil propriétaire
-occupe 68 Kio ; les anciens profils synthétiques privés conservés occupent
-132 Kio, les comptes 8 Kio, l’état de passerelle 12 Kio et la configuration privée
-réseau 12 Kio. Ces chiffres sont un inventaire, pas une politique de rétention.
+L’arbre LearnHarness sur l’hôte occupe environ 300 Mio au point de mesure.
+Les images Docker sont comptées séparément. Le nettoyage ciblé de 17 artefacts
+intermédiaires de nos constructions a récupéré **19,29 Go mesurés**, en conservant
+les images applicative et passerelle actives, les versions stables et le retour
+arrière. Aucun volume pédagogique ni archive de sauvegarde n’a été retiré par
+ce nettoyage ; aucun prune global n’a été utilisé.
 
-Pour les constructions, une réserve de 10 Gio laisse environ 21,4 Gio disponibles.
-Aucun nettoyage n’est nécessaire à ce stade. Les images stables `587cdb6f16e4`,
-`f059f1ff8b53` et `9c2aa4dc2d8c` restent conservées. Un seul conteneur de build
-arrêté est attribué avec certitude à cette installation : `892ee87c48cf`, sans
-montage, avec environ 440 Mio inscriptibles. Aucun de ces objets n’a été supprimé ;
-aucun `docker prune` global n’est prévu.
+Les mesures de place sont ponctuelles. La prévention de l’accumulation des builds
+et les limites de son outillage sont décrites dans [BUILD_WORKFLOW.md](BUILD_WORKFLOW.md).
+Elles ne définissent aucune nouvelle rétention des données ou sauvegardes.
 
 ## Prototype alternatif non retenu
 

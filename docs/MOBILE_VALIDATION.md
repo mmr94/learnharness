@@ -2,6 +2,14 @@
 
 Vérification du 29 novembre 2026, sur la branche personnelle. Les éléments ci-dessous distinguent les contrôles exécutés des vérifications qui nécessitent encore un appareil ou un fournisseur IA.
 
+## Retour utilisateur à traiter — PWA iPhone
+
+L’utilisateur signale que la PWA ajoutée à l’écran d’accueil de son iPhone n’est pas assez responsive et ergonomique. Il n’a pas testé Safari en onglet ni Android ; le défaut pourrait dépasser le mode installé, sans cause ni portée déterminées à ce stade.
+
+Les observations à 390/768/1 280 px ci-dessous restent les résultats des scénarios exécutés. Elles ne valent pas validation complète de l’ergonomie mobile. La recherche d’outils de QA est en cours ; aucune UI ni nouvelle suite n’a été modifiée en réponse à ce signalement.
+
+Validation à compléter : reproduire le retour en mode installé, identifier les écrans et interactions concernés avec l’utilisateur, puis vérifier leur portée dans Safari en onglet et sur Android. Aucun résultat ni cause n’est présumé avant cette reproduction.
+
 ## Modifications
 
 - Sous **928 px**, la navigation du navigateur devient un tiroir superposé. Elle utilise le `HostDialog` existant : autorité de focus, masquage du reste de la page, fermeture par Échap, fond assombri et restauration du focus. La préférence d’ouverture du bureau reste indépendante de l’ouverture temporaire mobile.
@@ -49,7 +57,7 @@ Le typage des fichiers mobiles a été contrôlé. La vérification globale fina
 
 ## Limites de cette validation
 
-- Aucun iPhone ou téléphone Android physique n’a été utilisé. Le comportement précis de Safari, du clavier virtuel natif, des zones sûres matérielles et de l’ajout à l’écran d’accueil reste à confirmer sur appareil.
+- L’équipe n’a utilisé aucun iPhone ou téléphone Android physique pour les contrôles documentés ci-dessous. Le retour de l’utilisateur sur sa PWA iPhone est consigné ci-dessus. Le comportement précis de Safari, du clavier virtuel natif, des zones sûres matérielles et de l’ajout à l’écran d’accueil reste à confirmer sur appareil.
 - Les leçons et quiz réellement générés par un fournisseur connecté, notamment les contenus très longs, n’ont pas été générés pendant cette vérification mobile. Les tests de rendu et de contrat couvrent leurs composants, sans prouver la qualité pédagogique d’une génération réelle.
 - La présence du manifeste et des instructions permet l’installation lorsque le navigateur la propose ; elle ne fournit pas un mode tuteur hors ligne. Aucun cache de conversations ou de clés n’a été ajouté.
 - Le déploiement HTTPS et son authentification doivent être vérifiés à leur propre URL. Le viewport local ne prouve pas la sécurité de l’accès distant.

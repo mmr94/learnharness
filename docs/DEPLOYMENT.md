@@ -19,7 +19,8 @@ Docker. Les origines distinctes empêchent le JavaScript d’une extension du co
 A de lire le compte B après un changement de connexion. Les cookies de session
 sont propres à chaque hôte ; aucun cookie d’authentification n’est partagé avec
 le domaine parent. Nginx impose `X-Frame-Options: DENY` et
-`Cross-Origin-Opener-Policy: same-origin`.
+`Cross-Origin-Opener-Policy: same-origin`. La politique HTML de la passerelle et
+les deux configurations Nginx utilisent `Referrer-Policy: strict-origin`.
 
 | Élément | Emplacement serveur |
 | --- | --- |
@@ -148,8 +149,8 @@ Aucun token de Codex, Claude ou d’une autre application n’est importé.
 Le rappel ChatGPT écoute sur le loopback du conteneur concerné. Le helper
 [REMOTE_AUTH.md](REMOTE_AUTH.md) utilise une session du compte et un relais SSH
 administrateur vers ce seul conteneur. Il ne copie ni ne lit de token fournisseur.
-L’authentification personnelle réelle et l’éligibilité du forfait restent des
-étapes distinctes des tests hors ligne.
+La connexion ChatGPT personnelle a réussi ; l’éligibilité complète du forfait et
+une vraie réponse du tuteur restent des contrôles distincts des tests hors ligne.
 
 Le profil du Mac est distinct de celui du serveur. Le Mac et le téléphone qui
 ouvrent l’origine du même compte utilisent ses mêmes données serveur ; aucune
@@ -186,8 +187,10 @@ pour cette livraison immuable.
 Les deux images sont construites depuis l’export vérifié. La passerelle utilise
 un contexte minimal : `gateway/`, licence, manifeste, icônes et worker public.
 Le serveur n’a pas Buildx ; le builder Docker classique est utilisé, limité à
-deux cœurs et 6 Gio de mémoire sans swap supplémentaire. Aucune source ou image
-précédente n’est supprimée.
+deux cœurs et 6 Gio de mémoire sans swap supplémentaire. Les images de version
+actives, stables et de retour arrière sont conservées.
+Le nettoyage ciblé d’intermédiaires reproductibles est décrit dans
+[BUILD_WORKFLOW.md](BUILD_WORKFLOW.md).
 
 L’activation et les retours arrière utilisent un verrou serveur. Une image doit
 être construite avant remplacement. Les runtimes activés sont ceux des comptes
@@ -235,9 +238,15 @@ Les vérifier avant tout partage. Pour sauvegarder un profil de façon cohérent
 arrêter son unité seulement, créer une archive privée de ce profil puis redémarrer
 l’unité. Les sauvegardes contiennent des identifiants d’abonnement et restent privées.
 Le dispositif global existant du serveur est retenu, sans chiffrement
-supplémentaire propre à LearnHarness. L’adaptation et ses fixtures sont préparées,
-mais non installées ; aucune réception distante ni restauration de production
-n’est encore prouvée. Voir [GLOBAL_BACKUP.md](GLOBAL_BACKUP.md).
+supplémentaire propre à LearnHarness. L’adaptation `764fccfa` est installée et
+vérifiée : wrapper original des exports appelé une fois avant LearnHarness, deux
+exclusions du live remplacé par le snapshot cohérent et correction du seul calcul
+d’espace. La configuration courante et les autres étapes restent conservées.
+Une préparation globale réelle, la réception distante complète et la restauration
+isolée sont vérifiées. Le dry-run installé ne pause aucun service et ne crée aucun
+fichier. Le point vérifié précède la connexion ChatGPT ; aucun nouveau passage
+planifié ni sauvegarde post-connexion n’est encore prouvé. Voir
+[GLOBAL_BACKUP.md](GLOBAL_BACKUP.md).
 Aucun timer dédié, clé GPG ou client
 Mac n’a été activé. Voir [BACKUP_RESTORE.md](BACKUP_RESTORE.md).
 Ne pas nettoyer globalement Docker, ni utiliser de suppression de volumes.
@@ -259,7 +268,13 @@ arrêté.
 
 La version active est `20261129-study-push-final`, issue du commit
 `2adb8138f83e6d9444c31b2c25f716911077c681` : application Linux
-`55037b9eae13`, passerelle `6da1909518cf`. La construction Next/TypeScript,
+`55037b9eae13`. La passerelle initiale était `6da1909518cf` ; le correctif
+`20261129-origin-hotfix` sert désormais l’image `17a050580426`, issue de
+`4edda33e`. Cette bascule ciblée a conservé le conteneur, PID, démarrage et image
+du runtime propriétaire. La connexion Chrome de production et le handoff du
+portail central à l’origine personnelle passent avec `strict-origin`, sans
+autoriser les origines nulles ni relâcher les contrôles CSRF. La construction
+Next/TypeScript,
 l’empaquetage standalone et le contrôle de 595 modules fournisseurs sans tentative
 réseau ont réussi. Le runtime vérifie réellement Chromium headless, Skia Canvas,
 Resvg et la présence du relais OAuth. Les fichiers privés et le code de construction
@@ -300,9 +315,14 @@ selon le choix humain ; elle ne configure aucun modèle ni consentement fourniss
 et ne lance pas de génération à elle seule. Les rappels sont disponibles mais
 désactivés, avec zéro appareil inscrit. Les autres comptes gardent leurs réglages.
 
-L’authentification personnelle auprès d’un fournisseur, l’éligibilité du forfait,
-une réponse réelle du tuteur, l’installation sur un téléphone physique et le
-redémarrage complet du serveur restent des validations distinctes, non réalisées.
+La connexion ChatGPT personnelle est confirmée. Une réponse réelle du tuteur,
+l’éligibilité complète du forfait, la validation sur téléphone physique par
+l’équipe et le redémarrage complet du serveur restent des validations distinctes,
+non réalisées. L’utilisateur confirme l’installation de la PWA sur iPhone et
+signale une ergonomie insuffisante ; voir [MOBILE_VALIDATION.md](MOBILE_VALIDATION.md)
+pour son retour.
+Le raccordement de sauvegarde n’a pas redémarré le runtime propriétaire ; son
+premier passage planifié et un nouveau point post-connexion restent à observer.
 
 Références : [authentification Nginx](https://nginx.org/en/docs/http/ngx_http_auth_basic_module.html),
 [image officielle Node](https://hub.docker.com/_/node), [développement LearnHarness](development.md).

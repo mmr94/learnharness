@@ -1,28 +1,29 @@
 # Intégration LearnHarness à la sauvegarde globale
 
-Cette intégration est **préparée, non installée et non activée**. Elle ne modifie
-ni l’application scellée, ni le cron, ni la destination, la rétention ou le
-chiffrement du mécanisme existant. Les anciens outils de sauvegarde dédiée et
-de copie Mac restent inactifs.
+Cette intégration est **installée et vérifiée en production**, depuis le commit
+`764fccfaac7116b604e3a019f766977c62dabfee`. Elle réutilise le job global existant,
+sans nouveau timer ni chiffrement LearnHarness. Une préparation globale réelle,
+la réception distante de son archive et une restauration isolée ont été vérifiées.
+Le premier passage planifié suivant l’installation reste à observer. Les anciens
+outils de sauvegarde dédiée et de copie Mac restent inactifs.
 
 ## Contrat avec le mécanisme existant
 
 Le cron serveur existant exécute `/root/server-backup/server-backup.sh` selon sa
-configuration en place. Son `BEFORE_HOOK` contractuel est
+configuration en place. Avant raccordement, son `BEFORE_HOOK` appelait
 `/root/server-backup/before_backup.sh`, avec `HOOK_FAILURE=abort`. Ce hook fait
-déjà ses copies de bases ; il reste inchangé, octet pour octet. L’exemple inactif
-`deploy/global-backup-before.example` propose un wrapper distinct : il appelle
+déjà ses copies de bases ; il reste inchangé, octet pour octet. Le wrapper installé
+provient de `deploy/global-backup-before.example` : il appelle
 l’original fixe, attend sa réussite, puis appelle le helper LearnHarness. En
 dry-run, il ne lance aucun dump et relaie seulement le no-op du helper.
 
-La seule nouvelle valeur `BEFORE_HOOK` proposée est :
+La valeur `BEFORE_HOOK` installée est :
 
 ```sh
 BEFORE_HOOK="/root/server-backup/before_backup_learnharness.sh"
 ```
 
-Ce wrapper et cette valeur sont des propositions, pas une installation. Elle
-s’appuie sur les variables transmises par le job :
+Le wrapper s’appuie sur les variables transmises par le job :
 
 | Variable | Utilisation |
 | --- | --- |
@@ -58,7 +59,7 @@ confidentialité dépend du staging privé et du mécanisme global choisi. Cet
 adaptateur n’ajoute ni GPG, ni clé, ni compression, ni transport, ni timer, ni
 rétention. Il n’invoque aucun fournisseur IA.
 
-## Couverture complète avant exclusion du live
+## Couverture complète du live remplacé
 
 Le manifeste interne liste chaque fichier et répertoire avec type, taille,
 SHA256 des fichiers, mode, UID, GID et date. Il classe chaque enfant immédiat de
@@ -155,11 +156,11 @@ sans journal. Dans ces fenêtres, les services ne sont pas encore arrêtés ou s
 déjà sains ; une inspection administrative reste nécessaire. Aucun verrou inconnu
 n’est supprimé sur simple critère d’ancienneté.
 
-## Règle d’exclusion du live, proposée uniquement
+## Règle d’exclusion du live installée
 
 L’artefact cohérent devient la seule source de restauration LearnHarness. La
 copie live `/var/www/learnharness/` ne doit pas être présentée comme une seconde
-sauvegarde cohérente. La règle envisagée exclut **ce seul arbre**, jamais le
+sauvegarde cohérente. La règle installée exclut **ce seul arbre**, jamais le
 staging global ni les autres applications. Pour des membres TAR relatifs à `/`,
 les motifs GNU tar sont :
 
@@ -168,13 +169,12 @@ var/www/learnharness
 var/www/learnharness/*
 ```
 
-Ces deux lignes devront être ajoutées à la valeur multiligne existante
+Ces deux lignes ont été ajoutées à la valeur multiligne existante
 `EXCLUDE_PATTERNS`, sans modifier ses autres lignes. Le mécanisme existant
-construit lui-même les variantes avec et sans slash initial. Cette règle est **non installée**.
-Avant toute application : vérifier le manifeste de couverture, la copie complète
-et la restauration isolée, puis prouver sur une archive globale de fixture que
-le live est absent et `learnharness/state.tar` présent. `HOOK_FAILURE=abort` doit
-rester actif pour qu’une copie LH refusée ne produise pas un global trompeur.
+construit lui-même les variantes avec et sans slash initial. La couverture, la
+copie complète et la restauration isolée ont été contrôlées avant installation.
+`HOOK_FAILURE=abort` reste actif pour qu’une copie LH refusée ne produise pas
+un global trompeur.
 
 ## Restauration isolée et autorités
 
@@ -225,8 +225,32 @@ aucun service de production n’est arrêté par cette suite. Sur macOS uniqueme
 l’identité des processus de fixture est fournie par un adaptateur natif vérifié ;
 l’identité de production reste celle de `/proc` Linux.
 
-Ces fixtures ne prouvent aucune réception distante ni restauration réelle de
-LearnHarness. Préparer ce hook ou un correctif d’estimation ne constitue pas une
-sauvegarde distante réussie. La confirmation devra venir d’un job global réel
-réussi et d’une restauration vérifiée, après validation et installation séparées.
-Les observations d’exploitation propres au serveur restent dans le rapport privé.
+Les fixtures sont distinctes des preuves réelles obtenues le 29 novembre 2026 :
+
+- Une préparation globale candidate a réussi avec le mécanisme natif. Les deux
+  fichiers LearnHarness extraits de l’archive globale sont identiques octet pour
+  octet à ceux de la restauration contrôlée.
+- L’archive globale de **9 668 362 331 octets** a été relue intégralement à distance
+  par un flux indépendant en lecture seule. Son SHA256 est
+  `0e91ac462b849f29cc7a0fa18e5e6ce5736a69111acd176ca92881c3972cd2c8`,
+  identique au reçu attendu ; cette vérification n’a écrit aucune archive locale
+  ni modifié la destination distante.
+- La restauration isolée vérifie **8 104 entrées : 7 231 fichiers et 873
+  répertoires**, leurs empreintes, UID/GID et modes. Les autorités des trois
+  comptes sont renouvelées ; sessions, handoffs et leases ne sont pas réactivés.
+  Un conteneur jetable de l’image applicative issue de `2adb8138`, sans réseau,
+  valide le cours conservé et les trois plugins activés depuis le seul profil
+  restauré. Aucun service restauré n’a été activé en production.
+- L’installation finale vérifie les empreintes et permissions, le wrapper
+  original appelé exactement une fois avant LearnHarness et l’estimation de la
+  sélection réelle. Seuls le raccordement du hook et les deux exclusions du live
+  changent dans la configuration ; ses autres valeurs courantes sont conservées.
+  Le cron et les étapes existantes restent inchangés.
+- Le dry-run installé retourne zéro pause et zéro fichier créé, sans stderr.
+  Le runtime propriétaire conserve son conteneur, PID, démarrage et image ; la
+  passerelle reste active avec le correctif de connexion précédemment autorisé.
+
+Ces preuves portent sur le point préparé **avant la connexion ChatGPT réussie**.
+Aucune nouvelle sauvegarde post-connexion ni exécution planifiée après cette
+installation n’est encore prouvée. Aucun reboot global n’a été réalisé. Les
+paramètres et rapports opérationnels privés restent hors du dépôt.

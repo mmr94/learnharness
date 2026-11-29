@@ -1,9 +1,10 @@
 # Dimensionnement du mécanisme global de sauvegarde
 
-Le helper `deploy/global-backup-space.py` et son patch sont des candidats locaux,
-non installés. Ils corrigent le calcul d'espace d'un script de sauvegarde tar
-existant. Ce document public décrit uniquement le contrat générique et les
-fixtures ; les constats d'exploitation réels restent hors du dépôt.
+Le helper `deploy/global-backup-space.py` et son patch sont installés depuis le
+commit `764fccfaac7116b604e3a019f766977c62dabfee`. Ils corrigent le calcul
+d’espace d’un script de sauvegarde tar existant. Leurs empreintes ont été
+contrôlées en production. Ce document public décrit le contrat générique et ses
+preuves ; les paramètres des autres applications restent hors du dépôt.
 
 ## Défaut du calcul brut
 
@@ -75,10 +76,21 @@ Sur macOS, les tests GNU sont ignorés si seul bsdtar est présent. Les tests de
 contrat restent exécutables localement. La syntaxe du patch est vérifiable sans
 application avec `git apply --numstat deploy/global-backup-space.patch`.
 
-## Application distincte de la préparation
+## Installation et portée des preuves
 
-Avant toute installation, vérifier le contexte exact de la candidate contre le
-script administré et conserver sa version précédente. Installer le helper à
-côté de ce script puis appliquer le patch relève d'une opération
-administrative séparée. Les preuves synthétiques ne démontrent ni l'existence
-d'une sauvegarde de production ni une restauration vérifiée.
+L’installation administrative a conservé une copie privée de retour arrière et
+vérifié le contexte exact du script avant application. Le helper installé et le
+résultat du patch correspondent aux fichiers attendus. Le correctif ne change
+que l’estimation ; la construction native de l’archive reste identique.
+
+Une préparation globale réelle a réussi, puis l’archive distante complète de
+9 668 362 331 octets a été relue en flux indépendant avec un SHA256 conforme au
+reçu. Les deux fichiers LearnHarness extraits sont identiques à ceux ayant servi
+à la restauration isolée vérifiée. Voir [GLOBAL_BACKUP.md](GLOBAL_BACKUP.md)
+pour les preuves de couverture, restauration et installation.
+
+La configuration courante, notamment ses choix de conservation, est préservée.
+Aucun timer dédié ou chiffrement supplémentaire n’est ajouté. Le dry-run installé
+ne pause aucun service et ne crée aucun fichier. Le premier passage planifié
+après installation et une sauvegarde post-connexion IA restent à observer ; la
+preuve de restauration porte sur le point antérieur à cette connexion.
