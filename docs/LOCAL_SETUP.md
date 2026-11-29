@@ -105,7 +105,7 @@ Références : [guide du dépôt](claude-code.md), [authentification et variable
 
 Aucun backend Ollama n’était installé/détecté pendant cette mission. Le fournisseur natif **Serveur personnalisé** accepte une URL complète telle que `http://localhost:11434/v1`, sans ajout automatique de `/v1`, avec authentification sans clé ou clé explicitement liée à cette URL. Il ne télécharge pas de modèles.
 
-Sur Mimtech, `localhost` désigne le conteneur du compte. Le déploiement autorise uniquement les sorties DNS et HTTPS public sur 443 ; les réseaux privés, le loopback et le port 11434 sont bloqués. Ollama local ou sur le Mac demande donc une exception réseau explicite administrée, actuellement absente. La recherche web « Ollama » utilise un service hébergé distinct du serveur local d’inférence. Les coûts inconnus ne doivent jamais être présentés comme gratuits. Voir [custom-providers.md](custom-providers.md).
+Sur Mimtech, `localhost` désigne le conteneur du compte, où Ollama n’est pas installé. Le loopback interne reste disponible pour les callbacks natifs. Les sorties vers l’hôte, le LAN et les autres runtimes sont bloquées ; seules les sorties DNS et HTTPS public sur 443 sont autorisées. Un Ollama sur le Mac ou l’hôte demande donc une exception réseau explicite administrée, actuellement absente. La recherche web « Ollama » utilise un service hébergé distinct du serveur local d’inférence. Les coûts inconnus ne doivent jamais être présentés comme gratuits. Voir [custom-providers.md](custom-providers.md).
 
 ## Web, Mac et téléphone
 
@@ -114,7 +114,7 @@ Sur Mimtech, `localhost` désigne le conteneur du compte. Le déploiement autori
 - `npm run build`, puis `npm start` : version web compilée.
 - `npm run desktop:dist` : distribution macOS signée/notariée de l’auteur, avec prérequis spécifiques ; ce n’est pas une commande de packaging personnel sans configuration.
 
-L’interface mobile est la même application web. Le serveur distant doit devenir la source commune des cours et réglages pour les appareils ; les profils Mac et serveur restent distincts. Aucun profil personnel local n’est copié automatiquement sur le serveur.
+L’interface mobile est la même application web. Le serveur distant est la source commune des cours et réglages des appareils connectés au même compte ; les profils Mac de développement et serveur restent distincts. Aucun profil personnel local n’est copié automatiquement sur le serveur.
 
 Le français est le choix initial du fork ; **Général → Langue de l’interface** permet de revenir à l’anglais. Le cookie `lh-locale` est propre à chaque navigateur. Les leçons, réponses, titres personnels et code ne sont pas réécrits pendant la bascule. Voir [PWA.md](PWA.md) pour l’ajout à l’écran d’accueil et ses limites réelles.
 

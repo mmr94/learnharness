@@ -69,8 +69,10 @@ locaux et les adresses publiques de ce serveur sont refusées. Seuls HTTPS publi
 (port 443) et DNS vers les résolveurs publics configurés sont autorisés.
 
 Cette restriction du déploiement est plus étroite que les possibilités natives
-de LearnHarness : un endpoint privé, Ollama sur `11434`, un service du Mac ou HTTP
-public ne sont pas accessibles depuis les runtimes serveur. Une future exception
+de LearnHarness : un endpoint privé, Ollama extérieur sur `11434`, un service du Mac
+ou HTTP public ne sont pas accessibles depuis les runtimes serveur. Le loopback
+interne du conteneur reste disponible, notamment pour son callback OAuth ; il ne
+donne pas accès au loopback de l’hôte ou du Mac. Une future exception
 devra être explicitement limitée à un compte, une destination et un port après
 revue. Aucun serveur Ollama ni SDK ESP-IDF/PlatformIO/Wokwi n’est installé ici.
 
@@ -233,10 +235,41 @@ HTTPS autorisés, hôte, autre runtime joignable depuis l’hôte, métadonnées
 refusés. IPv6 est désactivée dans le namespace testé. Aucun autre service n’a été
 arrêté.
 
-La construction finale, la connexion au compte, la séparation des profils, les
-plugins activés et la persistance après redémarrage seront consignés ici après
-leurs contrôles. Cette section ne remplace pas une validation réelle du tuteur
-avec un fournisseur authentifié.
+La version active est `20261129-multiuser-delivery` : application Linux
+`587cdb6f16e4`, passerelle `9c2aa4dc2d8c`. La construction Next/TypeScript,
+l’empaquetage standalone et le contrôle de 595 modules fournisseurs sans tentative
+réseau ont réussi. Le runtime vérifie réellement Chromium headless, Skia Canvas,
+Resvg et la présence du relais OAuth. Les fichiers privés et le code de construction
+de la passerelle sont absents du runtime pédagogique.
+
+Les contrôles HTTPS publics ont confirmé la redirection des pages anonymes vers
+la connexion, les API anonymes en `401`, les API authentifiées en `200`, les quatre
+ressources PWA publiques exactes et la protection des autres chemins. Une commande
+d’abonnement invalide avec l’origine HTTPS correcte atteint sa validation (`400`) ;
+la même commande avec une origine étrangère est refusée (`403`). Aucun modèle
+n’est invoqué par ces contrôles. La gate HTTP Basic temporaire a été retirée après
+validation ; seules les sessions de la passerelle donnent accès aux données.
+
+Deux comptes synthétiques réels ont été provisionnés et vérifiés sur les images
+finales. Chacun ne voyait que son cours ; les cours de l’autre et du propriétaire
+répondaient `404`. Un cookie de A présenté sur l’origine B recevait `401`, une
+origine A présentée sur B `403`, sans autorisation CORS. Le portail central, le
+handoff POST à usage unique et la révocation de la famille précédente après un
+changement de compte ont été vérifiés derrière Nginx. Les fixtures ont ensuite
+été supprimées par l’API native, les comptes désactivés, leurs sessions révoquées,
+leurs unités/conteneurs/réseaux/vhosts/certificats retirés. Leurs profils vides
+privés sont conservés en mode `0700` sous `profiles/validation-a/` et
+`profiles/validation-b/` ; ils ne sont plus admis au réseau ni démarrés.
+
+Le redémarrage des seuls runtime propriétaire et passerelle a conservé la session
+d’accès, le cours vide `chat_mx1ys674_f766bd5c` et son titre complet, ainsi que
+Flashcards, Drawing Pad et Rich Code Blocks activés, avec `technicalDiagrams`.
+Coding Questions reste désactivé. Les services du propriétaire et le garde sont
+actifs ; les autres services du serveur n’ont pas été redémarrés.
+
+L’authentification personnelle auprès d’un fournisseur, l’éligibilité du forfait,
+une réponse réelle du tuteur, l’installation sur un téléphone physique et le
+redémarrage complet du serveur restent des validations distinctes, non réalisées.
 
 Références : [authentification Nginx](https://nginx.org/en/docs/http/ngx_http_auth_basic_module.html),
 [image officielle Node](https://hub.docker.com/_/node), [développement LearnHarness](development.md).

@@ -12,7 +12,7 @@ Programme préparé le 29 novembre 2026 pour les sessions natives Teach et Pract
 
 Les libellés peuvent être français ou anglais selon la langue choisie pour l’interface. Ce choix ne traduit pas les anciens messages. Demander explicitement au tuteur d’enseigner en français si nécessaire.
 
-La séparation par compte a été validée comme architecture du déploiement et est en cours de vérification : chaque utilisateur doit retrouver uniquement ses cours, graphe, cartes, échéances de révision, réglages et connexions IA. Ce document ne constitue pas la preuve que les tests d’accès croisés ont terminé ; suivre l’état dans [MULTIUSER_DESIGN.md](MULTIUSER_DESIGN.md) et [LOCAL_SETUP.md](LOCAL_SETUP.md).
+La séparation par compte est implémentée et a passé les contrôles automatisés et les tests HTTPS de deux comptes synthétiques. Chaque utilisateur dispose de ses cours, graphe, cartes, échéances de révision, réglages et connexions IA. Les preuves et limites sont consignées dans [MULTIUSER_DESIGN.md](MULTIUSER_DESIGN.md), [LOCAL_SETUP.md](LOCAL_SETUP.md) et [DEPLOYMENT.md](DEPLOYMENT.md). Cela ne constitue pas une validation pédagogique avec un modèle réel.
 
 ### Message de départ prêt à envoyer
 
