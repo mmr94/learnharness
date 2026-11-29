@@ -3,7 +3,8 @@ services:
   gateway:
     image: learnharness-gateway:${LH_RELEASE:?required}
     container_name: learnharness-account-gateway
-    restart: unless-stopped
+    # systemd owns admission and recovery, including an interrupted backup.
+    restart: "no"
     init: true
     network_mode: host
     environment:
@@ -24,6 +25,9 @@ services:
     mem_limit: 512m
     cpus: 0.5
     pids_limit: 64
+    labels:
+      learnharness.gateway: accounts
+      learnharness.release: ${LH_RELEASE}
     logging:
       driver: json-file
       options:

@@ -1,0 +1,237 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import Link from "next/link";
+import { ArrowLeft, ArrowRight, Check, Clock3, Pause, Play, RefreshCw, Square } from "lucide-react";
+import { TopBar } from "@/components/top-bar";
+import { HostMarkdown } from "@/components/host-markdown";
+import { Button, buttonVariants } from "@/components/ui/button";
+import { BrailleSpinner } from "@/components/braille-spinner";
+import { useLocale, useTranslate } from "@/components/i18n";
+import { useServerEvent, useServerResync } from "@/components/server-events";
+import { localeTag } from "@/lib/i18n";
+import type { ShortReviewMinutes, ShortReviewRating, ShortReviewSession, ShortReviewSummary } from "@/src/core";
+import { shortReviewApi, type ShortReviewApi } from "./api";
+import { createShortReviewController, remainingReviewMs, reviewClock, reviewErrorMessage, type ReviewUiState } from "./controller";
+
+const touchButton = "min-h-11 cursor-pointer whitespace-normal px-4 py-2 text-sm";
+const textLink = "inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-md text-sm underline underline-offset-4 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
+const ratings: ReadonlyArray<{ rating: ShortReviewRating; label: string; hint: string }> = [
+	{ rating: 1, label: "Again", hint: "I could not recall it" },
+	{ rating: 2, label: "Hard", hint: "I recalled it with difficulty" },
+	{ rating: 3, label: "Good", hint: "I recalled it" },
+	{ rating: 4, label: "Easy", hint: "I recalled it easily" },
+];
+
+function updateReviewLocation(id: string | null) {
+	const url = new URL(window.location.href);
+	if (url.pathname !== "/review" && url.pathname !== "/review/") return;
+	if (id) url.searchParams.set("session", id); else url.searchParams.delete("session");
+	window.history.replaceState(window.history.state, "", `${url.pathname}${url.search}${url.hash}`);
+}
+
+function statusLabel(session: ShortReviewSummary): string {
+	if (session.status === "completed") return "Completed";
+	if (session.status === "paused") return "Paused";
+	return "In progress";
+}
+
+function pauseMessage(session: ShortReviewSession): string {
+	if (session.pauseReason === "restart") return "The server restarted. Your saved ratings are kept; resume when you are ready.";
+	if (session.pauseReason === "idle" || session.pauseReason === "hidden") return "Activity paused while you were away. Your saved ratings are kept.";
+	if (session.pauseReason === "uncertain-rating") return "Check the pending rating before continuing.";
+	return "Your place is saved. Resume when you are ready.";
+}
+
+function issueMessage(code: string): string {
+	if (code === "rating-uncertain") return "The rating result is uncertain. Check what was saved before continuing.";
+	if (code === "rating-not-recorded") return "The rating was not saved. Load the card again before assessing it.";
+	if (code === "card-refresh-required") return "The previous card has expired. Load it again; no new rating was added.";
+	return "Flashcards is temporarily unavailable. Your session is saved.";
+}
+
+/** Session controls remain mounted across locale changes. All learning content
+ * is rendered literally through the existing host Markdown pipeline. */
+export function ReviewWorkspace({ initialSessionId, sheetId, api = shortReviewApi, onSessionChange = updateReviewLocation, renderMarkdown }: {
+	initialSessionId?: string;
+	sheetId?: string;
+	api?: ShortReviewApi;
+	onSessionChange?: (id: string | null) => void;
+	/** A component fixture may use plain text; production always uses HostMarkdown. */
+	renderMarkdown?: (text: string) => ReactNode;
+}) {
+	const { locale } = useLocale();
+	const tr = useTranslate();
+	const content = useRef<HTMLElement>(null);
+	const focusTarget = useRef<HTMLHeadingElement>(null);
+	const [budget, setBudget] = useState<ShortReviewMinutes>(5);
+	const [clock, setClock] = useState(0);
+	const controller = useMemo(() => createShortReviewController({ api, selection: sheetId ? { sheetId } : {}, onSessionChange }), [api, sheetId, onSessionChange, initialSessionId]);
+	const state = useSyncExternalStore(controller.subscribe, controller.getSnapshot, controller.getSnapshot);
+	const current = state.session;
+	const loadingRef = useRef(false);
+	const markdown = (text: string) => renderMarkdown ? renderMarkdown(text) : <HostMarkdown text={text} />;
+	const number = useMemo(() => new Intl.NumberFormat(localeTag(locale)), [locale]);
+	const date = useMemo(() => new Intl.DateTimeFormat(localeTag(locale), { dateStyle: "medium", timeStyle: "short" }), [locale]);
+	const displayDate = (value: string) => Number.isFinite(Date.parse(value)) ? date.format(new Date(value)) : "—";
+
+	useEffect(() => { document.title = `${tr("Quick review")} — LearnHarness`; }, [tr]);
+	useEffect(() => {
+		controller.activate();
+		void controller.load(initialSessionId);
+		return () => { controller.requestHiddenPause(); controller.deactivate(); };
+	}, [controller, initialSessionId]);
+	useEffect(() => {
+		const tick = setInterval(() => setClock(Date.now()), 1000);
+		const heartbeat = setInterval(() => {
+			const value = controller.getSnapshot();
+			if (document.visibilityState !== "hidden" && value.session?.status === "active" && !value.busy && !value.pending) void controller.act("heartbeat");
+		}, 5000);
+		const hidden = () => {
+			if (document.visibilityState === "hidden") controller.requestHiddenPause();
+			else void controller.refresh();
+		};
+		const pagehide = () => controller.requestHiddenPause();
+		const focus = () => { if (document.visibilityState !== "hidden") void controller.refresh(); };
+		document.addEventListener("visibilitychange", hidden);
+		window.addEventListener("pagehide", pagehide);
+		window.addEventListener("focus", focus);
+		return () => {
+			clearInterval(tick); clearInterval(heartbeat);
+			document.removeEventListener("visibilitychange", hidden);
+			window.removeEventListener("pagehide", pagehide);
+			window.removeEventListener("focus", focus);
+		};
+	}, [controller]);
+	const resync = useCallback(() => {
+		if (loadingRef.current) return;
+		loadingRef.current = true;
+		void controller.refresh().finally(() => { loadingRef.current = false; });
+	}, [controller]);
+	useServerResync(resync);
+	const studyChanged = useCallback(() => {
+		// Heartbeats also persist a revision. Do not turn each one into three
+		// extra reads or replace the active presentation while it is in use.
+		if (controller.getSnapshot().session?.status !== "active") resync();
+	}, [controller, resync]);
+	useServerEvent("study-changed", studyChanged);
+
+	const remaining = current ? remainingReviewMs(current, state.observedAt, clock || state.observedAt) : budget * 60_000;
+	const expired = Boolean(current && (current.budgetReached || remaining === 0));
+	const locked = Boolean(state.busy || state.pending);
+	const foregroundBusy = state.busy && state.busy !== "heartbeat";
+	const canWork = current?.status === "active" && !locked && !current.pendingRating;
+	const restoreFocus = useCallback((owned: boolean) => {
+		if (!owned || !content.current) return;
+		const active = document.activeElement;
+		if (active === document.body || active && content.current.contains(active)) focusTarget.current?.focus({ preventScroll: true });
+	}, []);
+	const run = useCallback(async (action: Parameters<typeof controller.act>[0], fields: { rating?: ShortReviewRating; reason?: "user" | "hidden" } = {}) => {
+		const owned = Boolean(content.current?.contains(document.activeElement));
+		let response = await controller.act(action, fields);
+		if ((action === "rate" || action === "resume") && response?.status === "active" && !response.current && !response.pendingRating && !response.issue && !response.budgetReached && document.visibilityState !== "hidden") {
+			response = await controller.act("next");
+		}
+		setClock(Date.now()); restoreFocus(owned);
+		return response;
+	}, [controller, restoreFocus]);
+	const start = async () => {
+		const owned = Boolean(content.current?.contains(document.activeElement));
+		const response = await controller.start(budget);
+		if (response?.status === "active" && !response.current && !response.pendingRating && !response.budgetReached && document.visibilityState !== "hidden") await controller.act("next");
+		setClock(Date.now()); restoreFocus(owned);
+	};
+
+	useEffect(() => {
+		const onKey = (event: KeyboardEvent) => {
+			if (event.defaultPrevented || event.repeat || event.isComposing || event.keyCode === 229 || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+			const target = event.target;
+			if (target instanceof Element && target.closest("button,a,input,select,textarea,[contenteditable='true'],[role='dialog']")) return;
+			const value = controller.getSnapshot();
+			const session = value.session;
+			if (!session || session.status !== "active" || value.busy || value.pending || session.pendingRating) return;
+			if (content.current && document.activeElement !== document.body && !content.current.contains(document.activeElement)) return;
+			if (event.key === " " && session.current && !session.current.revealed && !session.current.needsRefresh) {
+				event.preventDefault(); void run("reveal");
+			} else if (/^[1-4]$/.test(event.key) && session.current?.revealed && !session.current.needsRefresh) {
+				event.preventDefault(); void run("rate", { rating: Number(event.key) as ShortReviewRating });
+			}
+		};
+		window.addEventListener("keydown", onKey);
+		return () => window.removeEventListener("keydown", onKey);
+	}, [controller, run]);
+
+	const owningSheet = current ? current.sheetId : sheetId;
+	const sheetHref = owningSheet ? `/study/${encodeURIComponent(owningSheet)}` : "/study";
+	return <div className="flex h-full min-h-0 min-w-0 flex-col bg-background text-foreground" data-testid="quick-review">
+		<TopBar>
+			<h1 className="min-w-0 truncate font-title text-2xl tracking-tight sm:text-3xl">{tr("Quick review")}</h1>
+			<Link href={sheetHref} aria-label={tr(owningSheet ? "Back to the sheet" : "Practical sheets")} className={`${textLink} ml-auto shrink-0 text-muted-foreground`}><ArrowLeft className="size-4" aria-hidden="true" /><span className="hidden sm:inline">{tr(owningSheet ? "Back to the sheet" : "Practical sheets")}</span><span className="sm:hidden">{tr("Sheets")}</span></Link>
+		</TopBar>
+		<main ref={content} className="min-h-0 flex-1 overflow-y-auto px-4 pb-[max(2rem,env(safe-area-inset-bottom))] pt-6 sm:px-6 sm:pt-10" aria-busy={state.loading || Boolean(foregroundBusy)}>
+			<div className="mx-auto w-full max-w-3xl space-y-6 font-prose text-base leading-relaxed">
+				{state.loading ? <div role="status" className="flex min-h-32 items-center gap-3"><BrailleSpinner label="Loading review" /><p>{tr("Loading your review…")}</p></div> : <>
+					{state.error && <section role="alert" className="space-y-3 rounded-lg border border-border bg-card p-4">
+						<p>{tr(reviewErrorMessage(state.error))}</p>
+						<div className="flex flex-wrap gap-3">
+							{state.pending ? <Button type="button" className={touchButton} disabled={Boolean(state.busy)} onClick={() => { void controller.retry(); }}>{tr("Retry the same request")}</Button>
+								: state.error.status === 401 ? <Link href="/auth/login?next=%2Freview" className={textLink}>{tr("Sign in again")}</Link>
+									: <Button type="button" variant="outline" className={touchButton} disabled={Boolean(state.busy)} onClick={() => { void controller.refresh(); }}>{tr("Reload review")}</Button>}
+						</div>
+					</section>}
+					{!current ? <>
+						<section className="space-y-5">
+							<div className="space-y-3"><h2 ref={focusTarget} tabIndex={-1} className="font-title text-3xl tracking-tight focus:outline-none">{tr("A few minutes to remember")}</h2><p className="max-w-prose text-muted-foreground">{tr("Try to recall each answer before revealing it. Choose a short session and stop whenever you need to.")}</p></div>
+							<fieldset disabled={locked} className="space-y-3"><legend className="mb-3 text-sm font-medium">{tr("Time set aside")}</legend><div className="flex flex-wrap gap-3">{([3, 5, 10] as const).map(minutes => <label key={minutes} className={`flex min-h-12 cursor-pointer items-center gap-3 rounded-md border px-4 py-2 ${budget === minutes ? "border-foreground bg-accent" : "border-border hover:bg-accent"}`}><input type="radio" name="review-budget" value={minutes} checked={budget === minutes} onChange={() => setBudget(minutes)} className="size-4 accent-foreground" /><span>{tr("{minutes} minutes", { minutes })}</span></label>)}</div></fieldset>
+							<Readiness state={state} formatNumber={value => number.format(value)} formatDate={displayDate} />
+							{state.readinessError ? <div role="alert" className="space-y-2 text-sm"><p>{tr(reviewErrorMessage(state.readinessError))}</p><Button type="button" variant="outline" className={touchButton} disabled={locked} onClick={() => { void controller.refresh(); }}>{tr("Retry")}</Button></div> : null}
+							<Button type="button" className={touchButton} disabled={locked || !state.readiness || state.readiness.duePropositions + state.readiness.newAvailable === 0} onClick={() => { void start(); }}><Play className="size-4" aria-hidden="true" /><span className="grid"><span className="invisible col-start-1 row-start-1" aria-hidden="true">{tr("Start review")}</span><span className="invisible col-start-1 row-start-1" aria-hidden="true">{tr("Starting…")}</span><span className="col-start-1 row-start-1">{tr(state.busy === "start" ? "Starting…" : "Start review")}</span></span></Button>
+							<p className="text-sm text-muted-foreground">{tr("Reviewing saved cards does not call an AI model.")}</p>
+						</section>
+						<SessionList state={state} formatDate={displayDate} formatNumber={value => number.format(value)} disabled={locked} onLoadMore={() => { void controller.loadMore(); }} onReload={resync} />
+					</> : <>
+						<section className="space-y-4 border-b border-border pb-5">
+							<div className="flex flex-wrap items-start justify-between gap-4">
+								<div><p className="text-sm text-muted-foreground">{tr(statusLabel(current))}</p><h2 ref={focusTarget} tabIndex={-1} className="font-title text-3xl tracking-tight focus:outline-none">{tr(current.status === "completed" ? "Time well spent" : "Recall first")}</h2></div>
+								<div className="flex items-center gap-2 rounded-md border border-border px-3 py-2 font-mono tabular-nums" role="timer" aria-label={tr("Time remaining")} aria-live="off"><Clock3 className="size-4 text-muted-foreground" aria-hidden="true" /><span>{reviewClock(remaining)}</span></div>
+							</div>
+							<p className="text-sm text-muted-foreground">{tr("{count} reviewed", { count: number.format(current.counts.reviewed) })} · {tr("{count} to revisit", { count: number.format(current.counts.again + current.counts.hard) })}</p>
+							{current.status === "active" && <div className="flex flex-wrap gap-3"><Button type="button" variant="outline" className={touchButton} disabled={locked} onClick={() => { void run("pause", { reason: "user" }); }}><Pause aria-hidden="true" />{tr("Pause")}</Button><Button type="button" variant="ghost" className={touchButton} disabled={locked || Boolean(current.pendingRating)} onClick={() => { void run("finish"); }}><Square className="size-4" aria-hidden="true" />{tr("End session")}</Button></div>}
+						</section>
+						{expired && current.status !== "completed" && <p role="status" className="rounded-lg border border-border bg-card p-4">{tr(current.current ? "Your time is up. Finish this card at your own pace, then end or pause the session." : "Your time is up. No new card will be selected.")}</p>}
+						{current.issue && <p role="status" className="rounded-lg border border-border p-4">{tr(issueMessage(current.issue.code))}</p>}
+						{current.pendingRating ? <section className="space-y-4 rounded-lg border border-border bg-card p-5"><h3 className="text-lg font-medium">{tr("Check the previous rating")}</h3><p>{tr("The saved result must be checked before another card can be rated. It will not be counted twice.")}</p><Button type="button" className={touchButton} disabled={locked} onClick={() => { void run("reconcile"); }}><RefreshCw aria-hidden="true" />{tr("Check saved result")}</Button></section> : null}
+						{current.status === "completed" ? <section className="space-y-4"><p>{tr("Your accepted ratings are saved. A paused or finished session never adds a recall rating by itself.")}</p><p className="text-sm text-muted-foreground">{tr("Active review time: {duration}", { duration: reviewClock(current.elapsedActiveMs) })}</p><dl className="grid grid-cols-2 gap-3 sm:grid-cols-4">{ratings.map(item => <div key={item.rating} className="rounded-lg border border-border p-3"><dt className="text-sm text-muted-foreground">{tr(item.label)}</dt><dd className="text-xl tabular-nums">{number.format(current.counts[(["again", "hard", "good", "easy"] as const)[item.rating - 1]!])}</dd></div>)}</dl><p className="text-sm text-muted-foreground">{tr("These ratings describe your own recall, not a measured mastery score.")}</p><div className="flex flex-wrap gap-3"><Button type="button" variant="outline" className={touchButton} onClick={() => { controller.clear(); void controller.refresh(); }}>{tr("Choose another session")}</Button><Link href={sheetHref} className={textLink}>{tr("Back to learning")}</Link></div></section>
+							: current.status === "paused" ? <section className="space-y-4 rounded-lg border border-border bg-card p-5"><p>{tr(pauseMessage(current))}</p><div className="flex flex-wrap gap-3"><Button type="button" className={touchButton} disabled={locked || Boolean(current.pendingRating)} onClick={() => { void run("resume"); }}><Play aria-hidden="true" />{tr("Resume review")}</Button><Button type="button" variant="outline" className={touchButton} disabled={locked || Boolean(current.pendingRating)} onClick={() => { void run("finish"); }}>{tr("End session")}</Button></div></section>
+								: current.current ? <article className="space-y-5" aria-label={tr("Review card")}>
+									{current.current.propositionName && <h3 className="break-words font-title text-2xl">{current.current.propositionName}</h3>}
+									<div className="min-w-0 rounded-lg border border-border bg-card px-4 py-5 text-[1.0625rem] leading-relaxed sm:px-6">{markdown(current.current.question)}</div>
+									{current.current.needsRefresh ? <div className="space-y-3"><p>{tr("Load this card again to continue. No new rating will be added.")}</p><Button type="button" variant="outline" className={touchButton} disabled={!canWork || expired} onClick={() => { void run("next"); }}><RefreshCw aria-hidden="true" />{tr("Reload card")}</Button></div>
+										: current.current.revealed ? <>
+											<section className="space-y-3 border-t border-border pt-5" aria-label={tr("Answer")}><h3 className="text-sm font-medium text-muted-foreground">{tr("Answer")}</h3><div className="min-w-0 text-[1.0625rem] leading-relaxed">{markdown(current.current.answer ?? "")}</div></section>
+											<div className="space-y-3"><p>{tr("How did your recall feel?")}</p><div className="grid grid-cols-2 gap-3 sm:grid-cols-4">{ratings.map(item => <Button key={item.rating} type="button" variant="outline" className={`${touchButton} h-auto min-h-18 flex-col gap-1`} disabled={!canWork} onClick={() => { void run("rate", { rating: item.rating }); }} title={tr(item.hint)}><span>{tr(item.label)}</span><kbd className="font-mono text-xs text-muted-foreground" aria-hidden="true">{item.rating}</kbd></Button>)}</div><p className="text-sm text-muted-foreground">{tr("Your assessment updates the existing Flashcards schedule.")}</p></div>
+										</> : <div className="space-y-3"><p className="text-muted-foreground">{tr("Take a moment to recall the answer before revealing it.")}</p><Button type="button" className={touchButton} disabled={!canWork} onClick={() => { void run("reveal"); }}>{tr("Reveal answer")}<kbd className="ml-2 font-mono text-xs opacity-70" aria-hidden="true">{tr("Space")}</kbd></Button></div>}
+								</article> : <section className="space-y-4"><p>{tr(expired ? "End this session when you are ready." : "Ready for the next card?")}</p><Button type="button" className={touchButton} disabled={!canWork || expired} onClick={() => { void run("next"); }}><ArrowRight aria-hidden="true" />{tr("Next card")}</Button>{current.nextDue && <p className="text-sm text-muted-foreground">{tr("Next due: {date}", { date: displayDate(current.nextDue) })}</p>}</section>}
+						<div className="min-h-8">{foregroundBusy && <div className="flex items-center gap-2 text-sm text-muted-foreground" role="status"><BrailleSpinner label="Saving review" />{tr("Saving your place…")}</div>}</div>
+					</>}
+				</>}
+			</div>
+		</main>
+	</div>;
+}
+
+function Readiness({ state, formatNumber, formatDate }: { state: ReviewUiState; formatNumber: (value: number) => string; formatDate: (value: string) => string }) {
+	const tr = useTranslate();
+	if (!state.readiness) return null;
+	const { duePropositions, newAvailable, nextDue } = state.readiness;
+	return <div className="space-y-3 border-y border-border py-4">
+		<p>{tr("{due} items due · {fresh} new available", { due: formatNumber(duePropositions), fresh: formatNumber(newAvailable) })}</p>
+		{duePropositions + newAvailable === 0 && <><p>{tr("No cards are ready in this selection.")}</p>{nextDue && <p className="text-sm text-muted-foreground">{tr("Next due: {date}", { date: formatDate(nextDue) })}</p>}<div className="flex flex-wrap gap-4"><Link href="/plugins/flashcards/library" className={textLink}>{tr("Open Flashcards")}</Link><Link href="/study" className={textLink}>{tr("Practical sheets")}</Link></div></>}
+	</div>;
+}
+
+function SessionList({ state, formatDate, formatNumber, disabled, onLoadMore, onReload }: { state: ReviewUiState; formatDate: (value: string) => string; formatNumber: (value: number) => string; disabled: boolean; onLoadMore: () => void; onReload: () => void }) {
+	const tr = useTranslate();
+	if (!state.sessions.length && !state.historyError) return null;
+	return <section className="space-y-3 border-t border-border pt-6"><h3 className="text-lg font-medium">{tr("Review history")}</h3><ul className="divide-y divide-border">{state.sessions.map(session => <li key={session.id} className="flex flex-wrap items-center gap-3 py-4"><div className="min-w-0 flex-1"><p>{tr("{minutes}-minute review", { minutes: session.budgetMinutes })} · {tr(statusLabel(session))}</p><p className="text-sm text-muted-foreground">{formatDate(session.updatedAt)} · {tr("{count} reviewed", { count: formatNumber(session.counts.reviewed) })}</p></div>{disabled ? <Button type="button" variant="outline" className={touchButton} disabled>{tr("Open session")}</Button> : <Link href={`/review?session=${encodeURIComponent(session.id)}${session.sheetId ? `&sheetId=${encodeURIComponent(session.sheetId)}` : ""}`} className={`${buttonVariants({ variant: "outline" })} ${touchButton}`}><Check className="size-4" aria-hidden="true" />{tr("Open session")}</Link>}</li>)}</ul>{state.historyError && <div role="alert" className="space-y-2"><p>{tr("Review history could not be loaded.")}</p><Button type="button" variant="outline" className={touchButton} disabled={disabled || state.loadingMore} onClick={onReload}>{tr("Reload review")}</Button></div>}{state.sessions.length < state.sessionsTotal && <Button type="button" variant="outline" className={touchButton} disabled={disabled || state.loadingMore} onClick={onLoadMore}>{state.loadingMore && <BrailleSpinner label="Loading review" />}{tr("Load older sessions")}</Button>}</section>;
+}

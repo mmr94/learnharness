@@ -110,3 +110,8 @@ export * from "./plugin-submissions.ts";
 export type * from "./plugin-ui.ts";
 export type * from "./plugin-tree.ts";
 export * from "./plugin-agents.ts";
+export * from "./study.ts";
+export * from "./study-http.ts";
+export * from "./study-review.ts";
+export * from "./study-reminders.ts";
+export * from "./study-cards.ts";

@@ -1,10 +1,12 @@
 # Installation locale — LearnHarness personnel
 
-État préparé le 29 novembre 2026 sur Mac Apple Silicon. Base : LearnHarness `0.7.0`, commit upstream `2112f61f` (l’historique et la licence AGPL-3.0-only sont conservés).
+État préparé le 29 novembre 2026 sur Mac Apple Silicon. La phase 1 est active sur le serveur ; le code et le paquet compilé de la phase 2 sont validés hors production. La suite globale, le build Next, l’assemblage et les smokes intégrés passent. Les interactions CRUD/révision passent également dans le navigateur sur une fixture compilée ; l’activation de production reste en attente et la phase 2 n’est pas encore activée. Base : LearnHarness `0.7.0`, commit upstream `2112f61f` (l’historique et la licence AGPL-3.0-only sont conservés).
+
+Le correctif final du cas initial sans plan passe la suite globale (5 956 tests : 5 954 réussis, deux ignorés, aucun échec ni annulation). Les preuves compilées ci-dessous décrivent le paquet précédent ; le build final après ce correctif est en cours.
 
 ## Dépôt et environnement
 
-- Fork : https://github.com/mmr94/learnharness
+- Fork : [mmr94/learnharness](https://github.com/mmr94/learnharness)
 - Copie locale : `/Users/mr/dev/learn`.
 - `origin` : fork personnel ; `upstream` : `https://github.com/amosblomqvist/learnharness.git`.
 - Branche de travail : `dev/personal-learning-setup`.
@@ -66,46 +68,18 @@ Le profil personnel est isolé du `data/` de référence que certains tests upst
 | Tâches persistantes | `data/personal/jobs/*.json` |
 | Propositions, raisonnements, sources et couverture | `data/personal/graph/` |
 | Réglages et instructions personnalisées | `data/personal/settings.json`, `prompts/` |
-| Données des extensions core | `data/personal/core-plugin-data/<id>/` |
+| Données des extensions core, cartes et échéances FSRS | `data/personal/core-plugin-data/<id>/` |
+| Checkpoints, fiches et versions de phase 2 | `data/personal/study/state.json` |
+| Admissions de génération, reçus de cartes et séances courtes | `data/personal/study/{generation,card-links,reviews,checkpoints}/` |
 | Extensions communautaires | `data/personal/plugins/<id>/{dist,data}/` |
 | Clés et liaison serveur personnalisé | `auth.json` à la racine, sauf `LH_AUTH_FILE` explicite |
 | Connexions par abonnement | `chatgpt-credentials.json`, `github-copilot-credentials.json`, `xai-credentials.json`, à côté de `LH_AUTH_FILE` |
+| Préférences, appareils et tâches push de phase 2 | `.env.study-reminders.json`, à côté de `LH_AUTH_FILE` |
+| Clés Web Push privées de phase 2 | `.env.study-webpush`, à côté de `LH_AUTH_FILE` |
 
 Les fichiers d’authentification sont du JSON privé à permissions restrictives, **pas un coffre chiffré**. Ne jamais afficher leur contenu dans des logs ou les inclure dans Git. Un seul serveur doit écrire dans un même profil. La version desktop distribuée utilise son propre profil sous `~/Library/Application Support/LearnHarness/`, distinct de ce profil de développement.
 
 Les clés issues de l’environnement peuvent prendre priorité sur celles enregistrées. Lors de l’installation, aucune variable de clé des fournisseurs examinés n’était présente ; aucune clé API payante n’a été ajoutée. Ne jamais imprimer leurs valeurs pour diagnostiquer un problème.
-
-## Connexions IA et facturation
-
-### ChatGPT — priorité
-
-Le code actuel prend en charge **Sign in with ChatGPT dans le serveur web/dev et dans Electron**. Il utilise un client OAuth propre à LearnHarness, le consentement du compte et les limites du plan. Il ne reprend pas l’authentification de Codex et n’a pas de repli automatique vers une clé API.
-
-1. Ouvrir **Réglages → Fournisseurs → Continuer avec ChatGPT** sur le Mac qui héberge le serveur local.
-2. Terminer personnellement l’authentification chez OpenAI et vérifier l’autorisation d’utilisation du plan dans le consentement.
-3. Choisir explicitement les modèles **Puissant**, **Économique** et **Vision** dans les modèles accessibles au compte.
-4. Vérifier le consentement d’utilisation en arrière-plan pour l’extraction/recherche/génération de cartes. Il est indépendant d’une simple connexion au compte.
-5. Envoyer une demande simple au tuteur, par exemple « Explique en français ce que mesure une tension électrique et pose-moi une question courte. »
-
-L’éligibilité du compte, le quota et la qualité d’une réponse réelle ne sont pas établis par les tests à fournisseurs simulés. En cas de refus, conserver le message et réparer la connexion ; ne pas sélectionner automatiquement un fournisseur API.
-
-Sources officielles : [SIWC pour applications open source](https://developers.openai.com/siwc/token-sharing-open-source), [enregistrement et connexion](https://developers.openai.com/siwc/token-sharing-open-source/sign-in), [conditions d’utilisation de SIWC](https://openai.com/policies/sign-in-with-chatgpt-terms/). L’utilisation du plan par une application locale ou un runtime que l’utilisateur contrôle reste soumise aux permissions et à l’éligibilité publiées.
-
-Pour le serveur Mimtech, le callback loopback s’exécute sur **le serveur**, pas sur le téléphone. Utiliser la procédure de tunnel dédiée dans [REMOTE_AUTH.md](REMOTE_AUTH.md) ; aucune copie de tokens depuis une autre application.
-
-### Claude Code — solution secondaire
-
-L’intégration invoque le binaire officiel non modifié installé **sur la machine du serveur**, via un pont MCP local. Le CLI installé sur le Mac n’est pas disponible dans le conteneur Linux distant. La version Mac relevée est trop ancienne pour le contrat actuel.
-
-Après mise à jour officielle, vérifier la version, la connexion native et `/status`, puis activer **Fournisseurs → CLI externe → Claude Code**. Ne pas extraire de tokens de `~/.claude` ou modifier les mécanismes d’authentification. Une clé `ANTHROPIC_API_KEY` présente dans l’environnement peut entraîner une facturation API même avec un abonnement : cette connexion n’est pas une garantie « abonnement uniquement ».
-
-Références : [guide du dépôt](claude-code.md), [authentification et variables API](https://support.claude.com/en/articles/12304248-manage-api-key-environment-variables-in-claude-code), [conditions officielles Claude Code](https://code.claude.com/docs/en/legal-and-compliance).
-
-### Ollama et serveur compatible OpenAI — facultatif
-
-Aucun backend Ollama n’était installé/détecté pendant cette mission. Le fournisseur natif **Serveur personnalisé** accepte une URL complète telle que `http://localhost:11434/v1`, sans ajout automatique de `/v1`, avec authentification sans clé ou clé explicitement liée à cette URL. Il ne télécharge pas de modèles.
-
-Sur Mimtech, `localhost` désigne le conteneur du compte, où Ollama n’est pas installé. Le loopback interne reste disponible pour les callbacks natifs. Les sorties vers l’hôte, le LAN et les autres runtimes sont bloquées ; seules les sorties DNS et HTTPS public sur 443 sont autorisées. Un Ollama sur le Mac ou l’hôte demande donc une exception réseau explicite administrée, actuellement absente. La recherche web « Ollama » utilise un service hébergé distinct du serveur local d’inférence. Les coûts inconnus ne doivent jamais être présentés comme gratuits. Voir [custom-providers.md](custom-providers.md).
 
 ## Web, Mac et téléphone
 
@@ -123,6 +97,29 @@ Le français est le choix initial du fork ; **Général → Langue de l’interf
 Flashcards, Drawing Pad et Rich Code Blocks sont activés dans le profil préparé. Le rendu des schémas techniques (TikZ/CircuitikZ/PGFPlots) est activé dans Rich Code Blocks. Coding Questions reste disponible dans les extensions intégrées, désactivé jusqu’à un choix explicite.
 
 L’activation des extensions ne lance pas de génération IA. Flashcards demande un modèle lors de la génération, puis révise les cartes enregistrées avec FSRS-6 sans nouvel appel modèle. Drawing Pad fournit les images de raisonnement ; Rich Code Blocks rend des schémas statiques. Les modules sont du code de confiance avec les droits du processus, pas des extensions isolées.
+
+## Phase 2 — fiches, séances courtes et rappels
+
+Le code des fonctionnalités suivantes est présent dans la branche. Leurs contrats, services et paquet compilé sont **validés hors production**, sans constituer encore une activation ni un contrôle des interactions navigateur de la version phase 2 en production. Le contrat de source est dans [STUDY_CONTRACT.md](STUDY_CONTRACT.md) ; le bilan d’intégration est tenu séparément dans [STUDY_VALIDATION.md](STUDY_VALIDATION.md).
+
+1. **Fiches pratiques** : le tuteur peut proposer un checkpoint rattaché à un nœud réel du parcours et à des messages/réponses sauvegardés. Le checkpoint reste proposé jusqu’à une confirmation humaine explicite. La décision utilisateur est arrêtée : **l’IA propose la fin d’étape, l’humain valide, puis la fiche est générée automatiquement**. Aucun tour terminé ne confirme à lui seul la compréhension. Une réponse libre ou un résultat de plugin peut rester « non évalué ».
+2. **Édition et provenance** : chaque fiche conserve ses versions, son digest de source et ses preuves. Une édition concurrente ou une source modifiée bloque une application tardive au lieu d’écraser le travail manuel. Les textes de l’apprenant, formules, titres et extraits de code restent littéraux pendant un changement de langue. L’archivage est réversible.
+3. **Génération** : création manuelle ou option automatique désactivée par défaut pour les autres comptes. L’utilisateur a autorisé son activation pour `owner` après déploiement ; cette activation reste à effectuer. Après confirmation du checkpoint, l’option utilise le modèle **Économique** du compte et le consentement natif d’utilisation en arrière-plan. La file accepte au plus dix travaux en attente et un actif. Les admissions et résultats sont persistants ; un redémarrage marque une exécution interrompue sans rejouer automatiquement l’appel de modèle. L’accord sur ce réglage ne connecte aucun fournisseur et ne donne pas le consentement d’arrière-plan à sa place. Aucune connexion IA n’a été créée par cette fonctionnalité pendant les validations.
+4. **Cartes** : l’import explicite des propositions de cartes est idempotent et conserve les reçus. Il réutilise Flashcards et son ordonnanceur FSRS existant ; il ne remet pas à zéro les échéances ni l’historique des cartes déjà présentes et n’écrit pas de maîtrise dans le graphe.
+5. **Réviser** : la page `/review` propose 3, 5 ou 10 minutes de temps actif. Un bail d’activité de 15 secondes borne le temps imputé en cas de disparition du navigateur. Pause, reprise et redémarrage n’ajoutent aucune note automatiquement. Une notation dont l’acquittement est incertain reste en attente de réconciliation avant de passer à une autre carte.
+6. **Rappels** : l’accord sur le calendrier et l’activation de chaque appareil sont deux actions séparées. Aucune heure d’envoi n’est présélectionnée comme autorisation. Le service ne rappelle que les révisions déjà dues, avec jours, fuseau, heures calmes et report. Il nécessite l’autorité fraîche du compte, d’une durée maximale de 30 secondes, et une souscription privée ; il ne déclenche pas de modèle IA. Les conditions d’installation/permission et la distinction entre acceptation et livraison sont dans [PWA.md](PWA.md).
+
+Le parcours « chapitre → checkpoint → fiche → cartes → révision → exercice de transfert » structure les liens, sans annoncer que l’apprenant maîtrise une compétence. Une vraie séance avec tuteur connecté et les notifications sur téléphone physique restent à vérifier après mise en service de la phase 2.
+
+## Sauvegardes — mécanisme global retenu, couverture à vérifier
+
+**Décision utilisateur : reprendre le mécanisme global de sauvegarde déjà présent sur le serveur, sans chiffrement supplémentaire.** Son audit est en lecture seule ; la présence du mécanisme ne prouve pas encore que les données LearnHarness sont couvertes et restaurables.
+
+Le moteur additionnel de sauvegarde chiffrée et de restauration isolée est implémenté comme alternative non activée, ainsi que les outils Mac associés. Le bilan opérationnel courant comporte **133 tests réussis**, reproduits par le responsable d’intégration : sauvegarde/restauration, admission, timer, passerelle, préparation et récupération Mac, export exact du SHA source et transaction de retour arrière. Les responsables ont exercé les contrôles Mac/Linux ; les restaurations utilisent de vrais GPG/zstd, une clé éphémère et des fixtures, sans sauvegarder le profil de production. Voir [BACKUP_ENGINE.md](BACKUP_ENGINE.md) pour les commandes et bornes et [BACKUP_RESTORE.md](BACKUP_RESTORE.md) pour les décisions d’exploitation.
+
+Aucune clé supplémentaire, minuterie dédiée ni copie Mac n’est à activer pour ce choix. La proposition antérieure de sept sauvegardes quotidiennes/quatre hebdomadaires et d’une clé GPG supplémentaire **n’est pas la politique retenue**. La portée, la destination, la rétention et une restauration des données applicatives via le mécanisme global restent à vérifier par l’audit ; aucune couverture effective ou copie externe n’est affirmée avant ces preuves.
+
+La restauration de contrôle produit un profil isolé et ne l’active pas en production. La reprise d’une sauvegarde doit révoquer les anciennes autorités applicatives, sessions, handoffs et leases selon le contrat, sans rejouer de génération IA.
 
 ## Premier parcours et validation pédagogique
 
@@ -148,7 +145,35 @@ Ne pas lancer le build pendant les tests ou des scripts qui modifient le profil 
 
 Les premiers contrôles avant les évolutions mobile/i18n : typecheck et lint réussis ; 53 tests Python réussis ; suite Node initiale de 5580 tests (5575 réussis, 2 ignorés, 1 échec de permission et 2 annulations liées au binaire Electron). Le test de lecture a ensuite réussi avec les permissions nécessaires (10/10) et les deux tests du helper Electron ont réussi après installation du binaire.
 
-**Bilan d’intégration local :** 5 688 tests Node, dont 5 686 réussis et 2 ignorés, aucun échec ni annulation. Typecheck global et lint réussis (un avertissement upstream dans une fixture utilisant `<head>`). Le build Next, le chargement hors réseau des fournisseurs natifs (595 modules, aucune tentative réseau) et le démarrage de la distribution standalone hors du dépôt ont réussi. La distribution et les traces de production ont été contrôlées sans données privées embarquées. Le contrôle des comptes couvre 69 tests dédiés et six sondes indépendantes, dont révocation des sessions, accès croisés et libération des connexions interrompues. Les rapports ciblés sont dans [MOBILE_VALIDATION.md](MOBILE_VALIDATION.md), [I18N_COVERAGE.md](I18N_COVERAGE.md), [PWA.md](PWA.md) et [SECURITY_LOCAL_AUDIT.md](SECURITY_LOCAL_AUDIT.md). Les observations du serveur réel figurent dans [DEPLOYMENT.md](DEPLOYMENT.md).
+**Référence de phase 1, avant intégration de la phase 2 :** 5 688 tests Node, dont 5 686 réussis et 2 ignorés, aucun échec ni annulation. Typecheck global et lint réussis (un avertissement upstream dans une fixture utilisant `<head>`). Le build Next, le chargement hors réseau des fournisseurs natifs (595 modules, aucune tentative réseau) et le démarrage de la distribution standalone hors du dépôt ont réussi. La distribution et les traces de production ont été contrôlées sans données privées embarquées. Le contrôle des comptes couvre 69 tests dédiés et six sondes indépendantes, dont révocation des sessions, accès croisés et libération des connexions interrompues. Les rapports ciblés sont dans [MOBILE_VALIDATION.md](MOBILE_VALIDATION.md), [I18N_COVERAGE.md](I18N_COVERAGE.md), [PWA.md](PWA.md) et [SECURITY_LOCAL_AUDIT.md](SECURITY_LOCAL_AUDIT.md). Les observations du serveur réel figurent dans [DEPLOYMENT.md](DEPLOYMENT.md).
+
+### Validation de la phase 2 — code et paquet validés, livraison en attente
+
+Les responsables des sous-chantiers ont communiqué les résultats suivants. Ces groupes peuvent se recouper : **ne pas les additionner pour fabriquer un total global**. La suite globale finale après le correctif du chat sans plan compte **5 956 tests Node : 5 954 réussis, 2 ignorés, aucun échec ni annulation**. Le TypeScript global est propre ; le lint compte zéro erreur et un avertissement préexistant dans `tests/source-name-ui.test.tsx`. L’audit UI statique strict ne relève aucun blocage. Le bilan détaillé est suivi dans [STUDY_VALIDATION.md](STUDY_VALIDATION.md).
+
+| Périmètre ciblé | Résultat communiqué |
+| --- | --- |
+| Sources et domaine des fiches | 35 tests |
+| Génération et admission | 89 tests |
+| Flashcards existant et adaptateur | 219 tests + 5 tests d’adaptateur |
+| Séances courtes et reprise native | 43 tests combinés |
+| API des fiches/révisions | 28 tests |
+| Service/transport push | 37 tests et 3 sondes |
+| Passerelle et authority leases | 29 tests et 3 sondes ; correctif login/handoff/déconnexion CSD : 44 tests ; service worker : 5 tests |
+| Interfaces | Révision : 14 tests ; rappels : 27 tests (groupe historique de 71) ; navigation : 106 tests |
+| Catalogue français | 1 541 entrées, nombre de traductions et non nombre de tests |
+| Exploitation et sauvegarde/restauration | 133 tests réussis, reproduits par le responsable d’intégration, incluant export exact du SHA source et transaction de retour arrière ; aucune activation de production |
+| Revue indépendante de phase 2 | 127 tests et 2 sondes ; aucun point P1/P2 dans le périmètre revu |
+
+Le correctif du cas initial « chat sans plan » retourne désormais `200` avec `nodes: []` pour la liste des sources, sans assouplir la capture stricte ; ses 65 tests ciblés passent. La vraie leçon vide sans plan retourne cette liste vide ; une ancienne source disparue reste signalée comme manquante. Le typecheck global du responsable et le lint ciblé passent ; le build final après ce correctif est en cours.
+
+Le **build Next et `build-server` passent** pour le paquet précédemment contrôlé. Après correction du pragma de traçage dans `authority.ts`, les **63 traces NFT de production** ne contiennent aucun chemin privé ni extérieur, et le garde standalone passe. Le cycle SSR des réglages a été supprimé ; la pagination est couverte avec 123 nœuds. Le smoke compilé complet passe **deux fois** avec les vraies cartes/échéances FSRS de fixtures, rejeu du reçu de notation et isolation de deux profils. Seule la clé VAPID publique est exposée et les deux serveurs comptent **zéro tentative externe**. Ces contrôles hors production ne configurent aucun fournisseur réel.
+
+Le contrôle navigateur sur une **fixture compilée passe** : édition, sauvegarde, versions et historique des fiches, archivage/restauration, cartes associées, séance de trois minutes avec pause/reprise, révélation, notation et fin, historique des révisions, recherche, accès aux paramètres depuis la nouvelle page et bascule FR → EN → FR sans modifier les données. Aucune erreur JavaScript ni aucun débordement horizontal n’a été observé aux largeurs 390, 768 et 1 280 px ; les cibles contrôlées mesurent au moins 44 px. Les outils d’export exact du SHA source et de retour arrière transactionnel sont figés et testés ; voir [SOURCE_EXPORT.md](SOURCE_EXPORT.md) et [PHASE2_RELEASE.md](PHASE2_RELEASE.md). Cela ne prouve pas un retour arrière réel en production. **Aucune activation de phase 2 n’est annoncée à ce stade.** Le bilan de production sera ajouté après la livraison ; les résultats ci-dessus décrivent le code et le paquet figés.
+
+Le contrôle navigateur de la passerelle démontre l’enregistrement du worker avec permission de notification `default`, sans souscription ni notification réelle. Le scénario de purge `Clear-Site-Data` après connexion réelle n’a pas été confirmé dans le harnais (réponse 403) ; les 44 tests du correctif restent réussis. La réauthentification navigateur ne doit donc pas être déduite du contrôle CRUD.
+
+Ces résultats couvrent les contrats exercés avec des données synthétiques ; ils ne démontrent pas la compréhension d’un apprenant, l’éligibilité d’un compte fournisseur ou l’affichage d’une notification sur un téléphone physique. Les validations IA réelles sont volontairement gardées pour la dernière étape ci-dessous.
 
 Aucun appel à un modèle payant n’est requis par les suites automatiques. Les doubles/fournisseurs simulés ne valident ni l’abonnement réel ni la qualité pédagogique d’un tuteur.
 
@@ -182,3 +207,37 @@ Le mode web upstream n’a pas de login. Les protections Host/same-origin rédui
 Le code actuel possède une restriction facultative des dossiers sources sous **Agent → Outils → Accès aux fichiers** (`src/core/file-access.ts`, `src/server/file-access.ts`), en complément des chemins sensibles refusés. Certaines descriptions upstream ne reflètent pas encore cette préférence. Cette limite de lecture ne s’étend pas automatiquement aux processus arbitraires d’un plugin.
 
 Ne jamais activer de capture brute de fournisseurs pour un simple diagnostic. Les répertoires générés, les clés, les conversations et `.env.local` restent exclus de Git. La distribution standalone doit passer les refus de fuite de données de `scripts/build-server.mjs`.
+
+## Dernière étape — connexion IA personnelle et validation réelle
+
+Aucune connexion IA n’est active dans les profils préparés et aucun modèle réel n’a été appelé pour valider la phase 2. Terminer d’abord les vérifications d’interface, de stockage, d’isolation et de déploiement, puis effectuer cette authentification personnellement. Chaque compte utilise exclusivement ses propres modèles, clés, quotas et consentements.
+
+### ChatGPT — priorité
+
+Le code actuel prend en charge **Sign in with ChatGPT dans le serveur web/dev et dans Electron**. Il utilise un client OAuth propre à LearnHarness, le consentement du compte et les limites du plan. Il ne reprend pas l’authentification de Codex et n’a pas de repli automatique vers une clé API.
+
+1. Ouvrir **Réglages → Fournisseurs → Continuer avec ChatGPT** sur le Mac qui héberge le serveur local.
+2. Terminer personnellement l’authentification chez OpenAI et vérifier l’autorisation d’utilisation du plan dans le consentement.
+3. Choisir explicitement les modèles **Puissant**, **Économique** et **Vision** dans les modèles accessibles au compte.
+4. Vérifier le consentement d’utilisation en arrière-plan pour l’extraction/recherche/génération de cartes. Il est indépendant d’une simple connexion au compte.
+5. Envoyer une demande simple au tuteur, par exemple « Explique en français ce que mesure une tension électrique et pose-moi une question courte. »
+
+L’éligibilité du compte, le quota et la qualité d’une réponse réelle ne sont pas établis par les tests à fournisseurs simulés. En cas de refus, conserver le message et réparer la connexion ; ne pas sélectionner automatiquement un fournisseur API.
+
+Sources officielles : [SIWC pour applications open source](https://developers.openai.com/siwc/token-sharing-open-source), [enregistrement et connexion](https://developers.openai.com/siwc/token-sharing-open-source/sign-in), [conditions d’utilisation de SIWC](https://openai.com/policies/sign-in-with-chatgpt-terms/). L’utilisation du plan par une application locale ou un runtime que l’utilisateur contrôle reste soumise aux permissions et à l’éligibilité publiées.
+
+Pour le serveur Mimtech, le callback loopback s’exécute sur **le serveur**, pas sur le téléphone. Utiliser la procédure de tunnel dédiée dans [REMOTE_AUTH.md](REMOTE_AUTH.md) ; aucune copie de tokens depuis une autre application.
+
+### Claude Code — solution secondaire
+
+L’intégration invoque le binaire officiel non modifié installé **sur la machine du serveur**, via un pont MCP local. Le CLI installé sur le Mac n’est pas disponible dans le conteneur Linux distant. La version Mac relevée est trop ancienne pour le contrat actuel.
+
+Après mise à jour officielle, vérifier la version, la connexion native et `/status`, puis activer **Fournisseurs → CLI externe → Claude Code**. Ne pas extraire de tokens de `~/.claude` ou modifier les mécanismes d’authentification. Une clé `ANTHROPIC_API_KEY` présente dans l’environnement peut entraîner une facturation API même avec un abonnement : cette connexion n’est pas une garantie « abonnement uniquement ».
+
+Références : [guide du dépôt](claude-code.md), [authentification et variables API](https://support.claude.com/en/articles/12304248-manage-api-key-environment-variables-in-claude-code), [conditions officielles Claude Code](https://code.claude.com/docs/en/legal-and-compliance).
+
+### Ollama et serveur compatible OpenAI — facultatif
+
+Aucun backend Ollama n’était installé/détecté pendant cette mission. Le fournisseur natif **Serveur personnalisé** accepte une URL complète telle que `http://localhost:11434/v1`, sans ajout automatique de `/v1`, avec authentification sans clé ou clé explicitement liée à cette URL. Il ne télécharge pas de modèles.
+
+Sur Mimtech, `localhost` désigne le conteneur du compte, où Ollama n’est pas installé. Le loopback interne reste disponible pour les callbacks natifs. Les sorties vers l’hôte, le LAN et les autres runtimes sont bloquées ; seules les sorties DNS et HTTPS public sur 443 sont autorisées. Un Ollama sur le Mac ou l’hôte demande donc une exception réseau explicite administrée, actuellement absente. La recherche web « Ollama » utilise un service hébergé distinct du serveur local d’inférence. Les coûts inconnus ne doivent jamais être présentés comme gratuits. Voir [custom-providers.md](custom-providers.md).

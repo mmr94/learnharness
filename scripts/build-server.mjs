@@ -24,6 +24,22 @@ const copyTree = (from, to) => {
 
 const exists = (p) => fs.existsSync(p);
 
+// These private runtime stores may live below a profile, account-status mount,
+// or a mistakenly copied public/static subtree. Check names only: reading their
+// contents is unnecessary, and root-only .env checks cannot catch nested leaks.
+// Directory symlinks are not followed; ordinary copies of runtime packages are
+// visited through their canonical locations in the payload.
+function refusePrivateRuntimeStores(directory, prefix = "") {
+	for (const entry of fs.readdirSync(directory, { withFileTypes: true })) {
+		const relative = path.join(prefix, entry.name);
+		if (!entry.name.endsWith(".example") && /^\.env\.(?:study-reminders\.json|study-webpush|authority\.json|backup-keyring)/i.test(entry.name)) {
+			console.error(`[build-server] REFUSING: standalone contains ${relative} — private runtime state would ship in the app.`);
+			process.exit(1);
+		}
+		if (entry.isDirectory()) refusePrivateRuntimeStores(path.join(directory, entry.name), relative);
+	}
+}
+
 if (!exists(path.join(STANDALONE, "server.js"))) {
 	console.error("[build-server] .next/standalone/server.js missing — run `next build` first (output: 'standalone').");
 	process.exit(1);
@@ -65,6 +81,7 @@ for (const secret of [...authSecrets, ...subscriptionSecrets, ...environmentSecr
 		process.exit(1);
 	}
 }
+refusePrivateRuntimeStores(STANDALONE);
 
 // Assemble plugin assets only after refusing unsafe traced data/credentials.
 // Runtime native plugin loader is deliberately outside Next's module graph.
@@ -85,6 +102,9 @@ try {
 // Reassemble from current source, never reuse a potentially stale dev download.
 // Ship the complete portable skill plus its static ZIP; no application toolchain.
 buildPluginAuthoring({ root: ROOT, standalone: true });
+// Recheck copied assets as well as the original trace, before any build-only
+// tree is removed. Curation must never silently erase evidence of a leak.
+refusePrivateRuntimeStores(STANDALONE);
 
 // 2c) Payload curation (2026-10-11): the trace sweep can copy repo-root
 // plugins/ (authoring sources/tests), dist/ (previous installers), and the development Electron

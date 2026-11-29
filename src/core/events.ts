@@ -6,6 +6,8 @@
  * live-only delivery limitation.
  */
 
+export type StudyChangeArea = "preferences" | "checkpoints" | "sheets" | "generations" | "reviews" | "reminders";
+
 /** The core event vocabulary plus the namespaced plugin extension channel. */
 export interface ServerEvents {
 	/** A native conversation turn began server-side, including sends, wake
@@ -25,6 +27,8 @@ export interface ServerEvents {
 	"sources-changed": Record<string, never>;
 	/** Web subscription state changed. No account or credential data on the bus. */
 	"subscriptions-changed": Record<string, never>;
+	/** A practical sheet, checkpoint, review or reminder changed. Refetch truth. */
+	"study-changed": { chatId?: string; area?: StudyChangeArea };
 	/** A chat's record changed WITHOUT a turn (the silent dismissal write).
 	 *  Same notify-then-fetch contract as the turn events: open views of
 	 *  the chat refetch and adopt the durable record. */
@@ -55,6 +59,7 @@ export const SERVER_EVENT_TYPES = [
 	"chats-changed",
 	"sources-changed",
 	"subscriptions-changed",
+	"study-changed",
 	"record-changed",
 	"compaction-changed",
 	"side-chats-changed",

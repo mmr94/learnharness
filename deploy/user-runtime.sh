@@ -5,7 +5,7 @@ umask 077
 user_id=${1:?Usage: user-runtime.sh user-id upstream-port image-release}
 port=${2:?Usage: user-runtime.sh user-id upstream-port image-release}
 release=${3:?Usage: user-runtime.sh user-id upstream-port image-release}
-case "$user_id" in ''|*[!a-z0-9-]*) echo 'Invalid user id.' >&2; exit 1 ;; esac
+python3 -c 'import re,sys; sys.exit(0 if re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", sys.argv[1]) else 1)' "$user_id" || { echo 'Invalid user id.' >&2; exit 1; }
 case "$release" in ''|*[!a-zA-Z0-9._-]*) echo 'Invalid release.' >&2; exit 1 ;; esac
 case "$port" in
     4109) test "$user_id" = owner || { echo '4109 is reserved for owner.' >&2; exit 1; }; index=0 ;;
@@ -42,8 +42,8 @@ sudo -n sh deploy/network-guard.sh "$subnet"
 if [ "$user_id" = owner ]; then profile=/var/www/learnharness/profile
 else profile="/var/www/learnharness/profiles/$user_id"
 fi
-mkdir -p "$profile/data" "$profile/materials"
-chmod 700 "$profile" "$profile/data" "$profile/materials"
+# This creates only private directories. The gateway alone issues authority files.
+python3 deploy/runtime-admission.py prepare-directories "$user_id"
 mkdir -p deploy/users
 cat > "deploy/users/.$user_id.env.tmp" <<EOF
 LH_USER_ID=$user_id

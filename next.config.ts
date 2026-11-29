@@ -56,6 +56,8 @@ const nextConfig: NextConfig = {
 			"chatgpt-credentials.json*",
 			"github-copilot-credentials.json*",
 			"xai-credentials.json*",
+			// Also covers private reminder/VAPID stores, account authority leases,
+			// and backup keyrings; keep this filename rule, never exclude SDK dirs.
 			".env*",
 			"users.json*",
 			"./sessions.json*",

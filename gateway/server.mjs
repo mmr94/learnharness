@@ -1,7 +1,8 @@
 import http from 'node:http';
 import { isIP } from 'node:net';
 import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
-import { readFile } from 'node:fs/promises';
+import { constants } from 'node:fs';
+import { open, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Transform } from 'node:stream';
@@ -9,6 +10,7 @@ import manifest from '../app/manifest.ts';
 import { createAccountStore } from './accounts.mjs';
 import { createSessionStore } from './sessions.mjs';
 import { createHandoffStore } from './handoffs.mjs';
+import { createAccountLeasePublisher } from './account-leases.mjs';
 import { renderLogin, renderAccount, renderLogoutPage, renderHandoff, safeInternalNext } from './ui.mjs';
 
 const SESSION_COOKIE = '__Host-lh-session';
@@ -16,6 +18,8 @@ const PORTAL_COOKIE = '__Host-lh-portal';
 const LOGIN_COOKIE = '__Host-lh-login';
 const MAX_AUTH_BODY = 16 * 1024;
 const MAX_PROXY_BODY = 32 * 1024 * 1024;
+const TRUSTED_WORKER_PATH = '/learning-sw.js';
+const MAX_WORKER_BYTES = 256 * 1024;
 const PUBLIC_ASSETS = new Map([
   ['/icons/icon-192.png', 'image/png'],
   ['/icons/icon-512.png', 'image/png'],
@@ -136,6 +140,17 @@ function authCookie(name, value, maxAge, secure) {
 
 function privateCookie(cookies, name, secure) { return cookies[secure ? name : name.replace('__Host-', '')]; }
 
+async function readTrustedWorker(publicDirectory) {
+  const file = await open(path.join(publicDirectory, TRUSTED_WORKER_PATH.slice(1)), constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0));
+  try {
+    const info = await file.stat();
+    if (!info.isFile() || info.size === 0 || info.size > MAX_WORKER_BYTES) throw new Error('Invalid trusted worker asset.');
+    const bytes = await file.readFile();
+    if (bytes.length === 0 || bytes.length > MAX_WORKER_BYTES) throw new Error('Invalid trusted worker asset.');
+    return bytes;
+  } finally { await file.close(); }
+}
+
 export async function createGateway(options) {
   const origin = new URL(options.publicOrigin);
   const secure = origin.protocol === 'https:';
@@ -154,6 +169,11 @@ export async function createGateway(options) {
   const maxActivePerAccount = options.maxActivePerAccount ?? 64;
   const maxActiveRequests = options.maxActiveRequests ?? 256;
   if (![maxActivePerAccount, maxActiveRequests].every(value => Number.isInteger(value) && value > 0 && value <= 4096)) throw new Error('Invalid proxy admission bound.');
+  const accountLeases = createAccountLeasePublisher({
+    directory: options.accountStatusDirectory ?? path.resolve(path.dirname(options.sessionsFile), 'account-status'),
+    accounts,
+  });
+  accountLeases.start();
   let passwordChecks = 0;
   const active = new Set();
   const closeSessionHash = hash => {
@@ -194,10 +214,13 @@ export async function createGateway(options) {
       const requestOrigin = addressed.origin;
       const url = new URL(req.url ?? '/', requestOrigin);
       if (url.origin !== requestOrigin || /[\x00-\x1f\x7f\\]/.test(req.url ?? '')) { sendJson(400, { error: 'Invalid request target.' }); return; }
-      // The current PWA has no service worker. A worker supplied by one
-      // runtime must not gain a persistent origin-wide interception scope
-      // across account changes. Dedicated workers (TeX/rendering) still work.
-      if (String(req.headers['service-worker'] ?? '').trim().toLowerCase() === 'script') { sendJson(403, { error: 'Service workers are not enabled.' }); return; }
+      // Only one exact, gateway-owned script may register an origin-wide
+      // worker. Runtime/plugin scripts never enter this exception, including
+      // query, encoded and dot-segment aliases of the trusted path.
+      const trustedWorker = req.url === TRUSTED_WORKER_PATH && url.pathname === TRUSTED_WORKER_PATH && (req.method === 'GET' || req.method === 'HEAD');
+      const serviceWorkerHeader = req.headers['service-worker'];
+      const workerRequest = serviceWorkerHeader !== undefined || String(req.headers['sec-fetch-dest'] ?? '').toLowerCase() === 'serviceworker';
+      if (workerRequest && (!trustedWorker || serviceWorkerHeader !== undefined && String(serviceWorkerHeader).trim().toLowerCase() !== 'script')) { sendJson(403, { error: 'This service worker is not enabled.' }); return; }
       const cookies = parseCookies(req.headers.cookie);
       const locale = localeOf(url, cookies);
       const token = privateCookie(cookies, SESSION_COOKIE, secure);
@@ -210,6 +233,17 @@ export async function createGateway(options) {
       if (!['GET', 'HEAD', ...MUTATIONS].includes(req.method)) { sendJson(405, { error: 'Unsupported method.' }); return; }
 
       if (url.pathname === '/auth/health' && req.method === 'GET') { sendJson(200, { ok: true }); return; }
+      if (trustedWorker) {
+        const bytes = await readTrustedWorker(publicDirectory);
+        res.writeHead(200, {
+          'Content-Type': 'application/javascript; charset=utf-8',
+          'Content-Length': bytes.length,
+          'Cache-Control': 'no-cache',
+          'Service-Worker-Allowed': '/',
+          'Content-Security-Policy': "default-src 'none'; script-src 'none'; connect-src 'none'; img-src 'self'",
+        });
+        res.end(req.method === 'HEAD' ? undefined : bytes); return;
+      }
       if (url.pathname === '/manifest.webmanifest' && (req.method === 'GET' || req.method === 'HEAD')) {
         res.writeHead(200, { 'Content-Type': 'application/manifest+json', 'Cache-Control': 'public, max-age=300' });
         res.end(req.method === 'HEAD' ? undefined : JSON.stringify(manifest())); return;
@@ -269,7 +303,11 @@ export async function createGateway(options) {
         const session = sessions.createSession(user);
         const maxAge = Math.max(0, (session.expiresAt - Date.now()) / 1000);
         res.setHeader('Set-Cookie', [authCookie(SESSION_COOKIE, session.token, maxAge, secure), authCookie(LOGIN_COOKIE, '', 0, secure), `lh-locale=${chosenLocale}; Path=/; Max-Age=31536000; SameSite=Lax${secure ? '; Secure' : ''}`]);
-        res.setHeader('Clear-Site-Data', '"cache", "storage"');
+        // The account owns this origin permanently. Reauthentication clears
+        // cached code and app-owned drafts, while preserving the trusted push
+        // worker and its browser subscription. Explicit logout still clears
+        // storage below; a different account can never use this origin.
+        res.setHeader('Clear-Site-Data', '"cache"');
         const nonce = opaque(); sendHtml(200, renderLogoutPage({ locale: chosenLocale, next, nonce, signedIn: true }), nonce); return;
       }
       if (url.pathname === '/auth/handoff' && req.method === 'POST') {
@@ -280,7 +318,7 @@ export async function createGateway(options) {
         if (typeof token === 'string') { sessions.revokeSession(token); closeSession(token); }
         const session = sessions.createSession(accepted.user, { parentHash: accepted.parentHash });
         res.setHeader('Set-Cookie', [authCookie(SESSION_COOKIE, session.token, Math.max(0, (session.expiresAt - Date.now()) / 1000), secure), `lh-locale=${chosenLocale}; Path=/; Max-Age=31536000; SameSite=Lax${secure ? '; Secure' : ''}`]);
-        res.setHeader('Clear-Site-Data', '"cache", "storage"');
+        res.setHeader('Clear-Site-Data', '"cache"');
         const nonce = opaque(); sendHtml(200, renderLogoutPage({ locale: chosenLocale, next: accepted.next, nonce, signedIn: true }), nonce); return;
       }
       // Same-site subdomains still have distinct browser authorities.
@@ -375,7 +413,7 @@ export async function createGateway(options) {
   server.keepAliveTimeout = 5_000;
   server.on('upgrade', (_req, socket) => socket.end('HTTP/1.1 426 Upgrade Required\r\nConnection: close\r\n\r\n'));
   server.on('connect', (_req, socket) => socket.end('HTTP/1.1 405 Method Not Allowed\r\nConnection: close\r\n\r\n'));
-  server.once('close', () => { clearInterval(timer); for (const stream of active) { stream.upstream.destroy(); stream.response.destroy(); } active.clear(); });
+  server.once('close', () => { clearInterval(timer); accountLeases.stop(); for (const stream of active) { stream.upstream.destroy(); stream.response.destroy(); } active.clear(); });
   return server;
 }
 
@@ -386,6 +424,7 @@ async function main() {
     publicOrigin: process.env.LH_PUBLIC_ORIGIN ?? 'https://learning.mimtech.fr',
     usersFile: process.env.LH_USERS_FILE ?? '/accounts/users.json',
     sessionsFile: process.env.LH_SESSIONS_FILE ?? '/state/sessions.json',
+    accountStatusDirectory: process.env.LH_ACCOUNT_STATUS_DIR,
   });
   server.listen(bindPort, '127.0.0.1', () => process.stdout.write(`LearnHarness account gateway is listening on loopback port ${bindPort}.\n`));
   for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, () => { server.close(); server.closeAllConnections(); });

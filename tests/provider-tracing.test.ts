@@ -16,7 +16,7 @@ describe("standalone JavaScript tracing exclusions and native workaround policy"
 		const file = (relative: string) => root + (windows ? "\\" : "/") + (windows ? relative.replaceAll("/", "\\") : relative);
 		const ignored = picomatch(patterns, { contains: true, dot: true, windows });
 		it(`excludes genuine data directories and secrets (${windows ? "Windows" : "POSIX"})`, () => {
-			for (const relative of ["data/canary.json", "nested/data/private.json", "auth.json", ".env", ".env.local", "chatgpt-credentials.json", "github-copilot-credentials.json", "xai-credentials.json", "chatgpt-credentials.json.fixture.tmp", "github-copilot-credentials.json.fixture.tmp", "xai-credentials.json.fixture.tmp"]) {
+			for (const relative of ["data/canary.json", "nested/data/private.json", "auth.json", ".env", ".env.local", "nested/profile/.env.study-reminders.json", "nested/profile/.env.study-webpush.tmp-1", "account-status/.env.authority.json", "nested/private/.env.backup-keyring", "chatgpt-credentials.json", "github-copilot-credentials.json", "xai-credentials.json", "chatgpt-credentials.json.fixture.tmp", "github-copilot-credentials.json.fixture.tmp", "xai-credentials.json.fixture.tmp"]) {
 				assert.equal(ignored(file(relative)), true, relative);
 			}
 			// The explicit includes remain necessary: this raw ignore still matches SDK data.
@@ -34,7 +34,7 @@ describe("standalone JavaScript tracing exclusions and native workaround policy"
 		const root = process.cwd();
 		const ignore = makeIgnoreFn(root, patterns);
 		assert.equal(ignore(`${root}/data/private.json`), true);
-		for (const secret of ["auth.json.tmp", "users.json", "sessions.json", "handoffs.json", "gateway/private/users.json", "gateway/state/sessions.json"]) {
+		for (const secret of ["auth.json.tmp", "users.json", "sessions.json", "handoffs.json", "gateway/private/users.json", "gateway/state/sessions.json", "profile/.env.study-reminders.json", "profile/.env.study-webpush", "account-status/.env.authority.json", "private/.env.backup-keyring"]) {
 			assert.equal(ignore(`${root}/${secret}`), true, secret);
 		}
 		assert.equal(ignore(`${root}/node_modules/gcp-metadata/build/src/index.js`), false);

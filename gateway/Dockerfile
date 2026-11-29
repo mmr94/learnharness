@@ -12,6 +12,7 @@ COPY --chown=node:node gateway ./gateway
 COPY --chown=node:node LICENSE ./LICENSE
 COPY --chown=node:node app/manifest.ts ./app/manifest.ts
 COPY --chown=node:node public/icons ./public/icons
+COPY --chown=node:node public/learning-sw.js ./public/learning-sw.js
 USER node
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
     CMD node -e "fetch('http://127.0.0.1:4110/auth/health',{headers:{Host:'learning.mimtech.fr'}}).then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"

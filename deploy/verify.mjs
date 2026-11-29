@@ -40,13 +40,25 @@ for (const [icon, size] of [["icon-192.png", 192], ["icon-512.png", 512], ["appl
 	assert.equal(bytes.readUInt32BE(16), size, `${icon}: width`);
 	assert.equal(bytes.readUInt32BE(20), size, `${icon}: height`);
 }
-assert.equal((await request("/icons/not-an-installation-asset.png")).status, 303);
-console.log("[deploy-verify] exact public manifest/icons available, other asset paths protected");
+const worker = await request("/learning-sw.js", {
+	headers: { "service-worker": "script", "sec-fetch-dest": "serviceworker" },
+});
+assert.equal(worker.status, 200, "The exact trusted worker must be public.");
+assert.match(worker.headers.get("content-type") ?? "", /^application\/javascript(?:\s*;|$)/i);
+assert.equal(worker.headers.get("cache-control")?.trim().toLowerCase(), "no-cache", "The worker must be revalidated.");
+assert.equal(worker.headers.get("service-worker-allowed"), "/");
+const workerBytes = Buffer.from(await worker.arrayBuffer());
+const expectedWorkerBytes = fs.readFileSync(path.join(root, "public", "learning-sw.js"));
+assert.ok(workerBytes.equals(expectedWorkerBytes), "The public worker must match the approved source bytes.");
+for (const route of ["/icons/not-an-installation-asset.png", "/not-an-installation-script.js", "/learning-sw.js?alias=1", "/learning-sw.js/extra"]) {
+	assert.equal((await request(route)).status, 303, `Anonymous ${route} must remain protected.`);
+}
+console.log("[deploy-verify] exact public manifest/icons/worker available; worker bytes and cache verified; other asset paths protected");
 
 session = await loginGateway(access);
 assert.equal(session.accountId, "owner");
 try {
-for (const route of ["/", "/api/chats", "/api/settings", "/api/models", "/api/plugins"]) {
+for (const route of ["/", "/study", "/review", "/api/chats", "/api/settings", "/api/models", "/api/plugins"]) {
 	const response = await request(route, { authenticated: true });
 	assert.equal(response.status, 200, `Authenticated ${route}`);
 }

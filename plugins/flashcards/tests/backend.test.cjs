@@ -322,6 +322,39 @@ test('manual creation atomically makes a local target and first cue in the chose
   assert.deepEqual(h.state().decks[0].propositionIds, [another.propositionId, p.id]);
 });
 
+test('deck creation with a request ID is atomic and survives a lost response, rename, restart and deletion without resurrection', async t => {
+  const h = harness(t, graph()), input = { name: '  Chapter checkpoint  ', requestId: 'checkpoint-deck' };
+  const first = await h.call('create-deck', input), before = h.disk();
+  assert.ok(first.deckId); assert.equal(first.decks.length, 1); assert.equal(first.decks[0].name, 'Chapter checkpoint');
+  assert.equal((await h.call('create-deck', input)).deckId, first.deckId);
+  assert.deepEqual(h.disk(), before, 'acknowledging a duplicate does not increment revision');
+  await assert.rejects(h.call('create-deck', { ...input, name: 'Different chapter' }), /different work/);
+  await h.call('save-deck', { id: first.deckId, name: 'User renamed this' });
+  h.activate();
+  assert.equal((await h.call('create-deck', input)).decks[0].name, 'User renamed this');
+  await h.call('delete-deck', { id: first.deckId }); h.activate();
+  const deleted = h.disk(), retry = await h.call('create-deck', input);
+  assert.equal(retry.deckId, first.deckId); assert.deepEqual(retry.decks, []); assert.deepEqual(h.disk(), deleted);
+  assert.equal(JSON.stringify(h.disk().deckCreationReceipts).includes('Chapter checkpoint'), false, 'receipt keeps no title text');
+  assert.equal(h.workers.starts, 0); assert.equal(h.catalogReads, 0);
+});
+
+test('deck save failure creates neither a deck nor a receipt and legacy creation remains unchanged', async t => {
+  const h = harness(t, graph()), input = { name: 'Checkpoint', requestId: 'retry-deck' };
+  for (const patch of [{ name: '' }, { requestId: '' }, { requestId: null }, { requestId: 1 }]) {
+    await assert.rejects(h.call('create-deck', { ...input, ...patch }), /blank/);
+  }
+  const rename = t.mock.method(fs, 'renameSync', () => { throw new Error('Synthetic deck save failure'); });
+  try { await assert.rejects(h.call('create-deck', input), /Synthetic deck save failure/); }
+  finally { rename.mock.restore(); }
+  assert.equal(h.state().decks.length, 0); assert.equal(h.state().revision, 0);
+  const created = await h.call('create-deck', input);
+  assert.equal(created.decks.length, 1); assert.equal(h.disk().deckCreationReceipts.length, 1);
+  const legacy = await h.call('create-deck', { name: 'Checkpoint' });
+  assert.equal(Object.hasOwn(legacy, 'deckId'), false); assert.equal(legacy.decks.length, 2, 'intentional legacy saves still create distinct decks');
+  assert.equal(h.disk().deckCreationReceipts.length, 1);
+});
+
 test('manual add-cue works on graph, file and handwritten targets without resetting schedules, history, memberships or learning pins', async t => {
   for (const origin of ['graph', 'file', 'manual']) {
     const h = harness(t, origin === 'graph' ? graph('p1') : graph());
@@ -1092,6 +1125,83 @@ test('remaining simulates deterministic shared-deck admission, charging every me
   assert.equal((await h.grade({})).propositionId, 'onlyB');
   assert.deepEqual(await h.call('next-review'), { ticket: null, remaining: 0 });
   assert.deepEqual(h.state().decks.map(d => d.newToday), [1, 2]);
+});
+
+test('readiness deduplicates shared notions and simulates the native admission limits without tickets, choices, writes or AI', async t => {
+  t.mock.method(Date, 'now', () => +new Date(2026, 0, 2, 12));
+  const h = harness(t, graph('shared', 'onlyA', 'onlyB'));
+  await h.generate(cards('shared', 'Shared cue', 'Second shared cue'), cards('onlyA', 'A cue'), cards('onlyB', 'B cue'));
+  const a = h.state().decks[0]; await h.call('create-deck', { name: 'B' });
+  const b = h.state().decks.find(d => d.name === 'B');
+  await h.call('set-memberships', { propositionId: 'shared', deckIds: [a.id, b.id] });
+  await h.call('set-memberships', { propositionId: 'onlyB', deckIds: [b.id] });
+  await h.call('save-deck', { id: a.id, newLimit: 1 }); await h.call('save-deck', { id: b.id, newLimit: 1 });
+  const bytes = fs.readFileSync(path.join(h.directory, 'flashcards.json'), 'utf8'), starts = h.workers.starts, catalogReads = h.catalogReads;
+  const random = t.mock.method(Math, 'random', () => { throw new Error('Readiness must not choose a cue'); });
+  assert.deepEqual(await h.call('review-readiness'), { duePropositions: 0, newAvailable: 1, nextDue: null });
+  assert.deepEqual(await h.call('review-readiness'), { duePropositions: 0, newAvailable: 1, nextDue: null });
+  assert.deepEqual(await h.call('review-readiness', { deckIds: [a.id, b.id], propositionIds: ['shared'] }), { duePropositions: 0, newAvailable: 1, nextDue: null });
+  assert.deepEqual(await h.call('review-readiness', { cueIds: [] }), { duePropositions: 0, newAvailable: 0, nextDue: null });
+  assert.equal(fs.readFileSync(path.join(h.directory, 'flashcards.json'), 'utf8'), bytes);
+  assert.equal(h.workers.starts, starts); assert.equal(h.catalogReads, catalogReads);
+  random.mock.restore();
+  assert.equal((await h.call('next-review')).remaining, 1);
+  await h.call('save-deck', { id: a.id, newLimit: 2 }); await h.call('save-deck', { id: b.id, newLimit: 0 });
+  assert.equal((await h.call('review-readiness')).newAvailable, 2, 'a zero limit elsewhere does not block the admitting deck');
+  assert.equal((await h.call('review-readiness', { deckIds: [b.id] })).newAvailable, 0);
+});
+
+test('readiness keeps due obligations uncapped and excludes archives, future cards and unselected learning pins', async t => {
+  let now = +new Date(2026, 0, 2, 12);
+  t.mock.method(Date, 'now', () => now);
+  const h = harness(t, graph('learning', 'review', 'future', 'new'));
+  await h.generate(cards('learning', 'Pinned', 'Alternate'), cards('review', 'Review cue'), cards('future', 'Future cue'), cards('new', 'New cue'));
+  await h.grade({ propositionIds: ['review'] }, 4); now += 30 * 86400000;
+  await h.grade({ propositionIds: ['learning'] }, 1); now += 60000;
+  await h.grade({ propositionIds: ['future'] }, 1);
+  await h.call('save-deck', { id: h.state().decks[0].id, newLimit: 0 });
+  const future = h.state().propositions.find(p => p.id === 'future'), before = h.disk();
+  assert.deepEqual(await h.call('review-readiness'), { duePropositions: 2, newAvailable: 0, nextDue: new Date(future.schedule.due).toISOString() });
+  const next = await h.call('next-review'), learning = h.state().propositions.find(p => p.id === 'learning');
+  const alternate = learning.cues.find(c => c.id !== learning.learningCueId);
+  assert.equal((await h.call('review-readiness', { cueIds: [alternate.id] })).duePropositions, 0);
+  assert.deepEqual(h.disk(), before);
+  await h.call('reveal-review', { ticketId: next.ticket.id });
+  await h.call('rate-review', { ticketId: next.ticket.id, rating: 1, requestId: 'after-readiness' });
+  h.graph.propositions = h.graph.propositions.filter(p => p.id !== 'review');
+  assert.equal((await h.call('review-readiness')).duePropositions, 0, 'an archived due notion is never offered by a reminder');
+  now = future.schedule.due;
+  assert.equal((await h.call('review-readiness', { propositionIds: ['future'] })).duePropositions, 1);
+});
+
+test('readiness returns no future date for an empty selection and validates the same native scopes', async t => {
+  const h = harness(t, graph());
+  assert.deepEqual(await h.call('review-readiness'), { duePropositions: 0, newAvailable: 0, nextDue: null });
+  for (const scope of [{ deckIds: ['missing'] }, { deckIds: null }, { propositionIds: 'p' }, { cueIds: [42] }]) {
+    await assert.rejects(h.call('review-readiness', scope), /Selected deck|Invalid/);
+  }
+  assert.equal(h.state().revision, 0); assert.equal(fs.existsSync(path.join(h.directory, 'flashcards.json')), false);
+});
+
+test('readiness reports the earliest UTC cutoff and follows native logical review dates after a rollover-setting change', async t => {
+  let now = +new Date(2026, 0, 2, 12);
+  t.mock.method(Date, 'now', () => now);
+  const h = harness(t, graph('review', 'learning'));
+  await h.generate(cards('review', 'Review cue'), cards('learning', 'Learning cue'));
+  await h.grade({ propositionIds: ['review'] }, 4);
+  const reviewed = h.state().propositions.find(p => p.id === 'review'), dueDay = reviewed.schedule.dueDay;
+  await h.call('save-settings', { dayStart: 17 });
+  const before = h.disk(), [year, month, day] = dueDay.split('-').map(Number);
+  assert.deepEqual(await h.call('review-readiness', { propositionIds: ['review'] }), {
+    duePropositions: 0, newAvailable: 0, nextDue: new Date(year, month - 1, day, 17).toISOString(),
+  });
+  assert.deepEqual(h.disk(), before, 'reading a new rollover never moves the saved FSRS epoch');
+  await h.grade({ propositionIds: ['learning'] }, 1);
+  const learning = h.state().propositions.find(p => p.id === 'learning');
+  assert.equal((await h.call('review-readiness')).nextDue, new Date(learning.schedule.due).toISOString());
+  now = learning.schedule.due;
+  const ready = await h.call('review-readiness');
+  assert.equal(ready.duePropositions, 1); assert.equal(ready.nextDue, new Date(year, month - 1, day, 17).toISOString());
 });
 
 test('get-state adds read-only aggregate statistics, deduplicating shared propositions and retaining actual archived/deleted review activity', async t => {

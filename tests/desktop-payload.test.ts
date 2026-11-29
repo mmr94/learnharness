@@ -193,6 +193,37 @@ describe("desktop standalone payload", () => {
 		}
 	});
 
+	it("refuses nested reminder, push, authority and backup stores from traces and copied assets", () => {
+		const marker = "synthetic-private-payload-must-never-be-logged";
+		for (const name of [".env.study-reminders.json", ".env.study-webpush", ".env.authority.json", ".env.backup-keyring"]) {
+			for (const directory of [path.join(STANDALONE, "account-status", "nested"), path.join("public", "assets", "nested"), path.join(".next", "static", "nested")]) {
+				withPayload(({ write, run }) => {
+					write(path.join(directory, name), marker);
+					const result = run();
+					assert.equal(result.status, 1, path.join(directory, name));
+					assert.match(String(result.stderr), /REFUSING/);
+					assert.ok(!String(result.stdout).includes(marker) && !String(result.stderr).includes(marker));
+				});
+			}
+		}
+		withPayload(({ write, run }) => {
+			write(path.join(STANDALONE, "profile", ".ENV.STUDY-WEBPUSH.tmp-1"), marker);
+			assert.equal(run().status, 1, "temporary/case variants must remain private");
+		});
+	});
+
+	it("preserves non-secret templates and similarly named runtime modules", () => {
+		withPayload(({ root, write, run }) => {
+			for (const name of [".env.example", ".env.study-webpush.example", ".env.backup-keyring.example"]) {
+				write(path.join("public", "templates", name), "non-secret template");
+			}
+			write(path.join(STANDALONE, "node_modules", "fixture", "study-reminders.js"), "export {};");
+			assert.equal(run().status, 0);
+			assert.ok(fs.existsSync(path.join(root, STANDALONE, "public", "templates", ".env.study-webpush.example")));
+			assert.ok(fs.existsSync(path.join(root, STANDALONE, "node_modules", "fixture", "study-reminders.js")));
+		});
+	});
+
 	it("refuses user data accidentally placed inside a Core plugin", () => {
 		withPayload(({ write, run }) => {
 			write(path.join("core-plugins", "flashcards", "data", "private.json"));

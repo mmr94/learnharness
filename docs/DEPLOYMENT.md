@@ -48,6 +48,9 @@ limite par runtime est de deux cœurs, 3 Gio et 256 processus. Les logs tournent
 trois fichiers de 10 Mio.
 
 La passerelle seule utilise le réseau hôte et écoute sur `127.0.0.1:4110`.
+Son unité `learnharness-gateway.service` gère sa reprise avec une politique Docker
+`restart: no`, comme les unités de runtimes. Son admission vérifie le conteneur
+exact, ses étiquettes, son image et ses deux montages connus.
 Les runtimes pédagogiques utilisent chacun un bridge Docker distinct, avec
 communication interconteneurs désactivée, IPv6 désactivée et publication de port
 sur `127.0.0.1` uniquement. Le pool réservé est `172.30.240.0/22`, découpé en
@@ -88,6 +91,12 @@ Le service `learnharness-network-guard.service` restaure les règles après Dock
 Les unités sont vérifiées avec `systemd-analyze verify`. Aucun redémarrage global
 de Docker ni redémarrage du serveur n’a été effectué pour tester cette installation.
 Le scénario complet après reboot reste donc à vérifier séparément.
+
+La migration de la passerelle vers son unité dédiée a été vérifiée sans changer
+d’image ni redémarrer le runtime propriétaire : PID et date de démarrage du
+propriétaire inchangés, session HTTPS existante et cours conservés, écoute de la
+passerelle confirmée uniquement sur `127.0.0.1:4110`. Voir
+[GATEWAY_SERVICE.md](GATEWAY_SERVICE.md).
 
 Ces protections ne transforment pas LearnHarness en service public pour du code
 hostile. Les extensions et programmes restent du code de confiance dans le
@@ -216,8 +225,11 @@ LH_RELEASE="$(cat current-release.txt)" docker compose -f deploy/gateway-compose
 Les logs peuvent contenir des éléments de leçon ou des diagnostics fournisseur.
 Les vérifier avant tout partage. Pour sauvegarder un profil de façon cohérente,
 arrêter son unité seulement, créer une archive privée de ce profil puis redémarrer
-l’unité. Les sauvegardes contiennent des identifiants d’abonnement et doivent être
-stockées de façon chiffrée. La sauvegarde récurrente n’est pas automatisée.
+l’unité. Les sauvegardes contiennent des identifiants d’abonnement et restent privées.
+Le dispositif global existant du serveur est retenu, sans chiffrement
+supplémentaire propre à LearnHarness. Son audit est en cours : couverture et
+restauration ne sont pas encore prouvées. Aucun timer dédié, clé GPG ou client
+Mac n’a été activé. Voir [BACKUP_RESTORE.md](BACKUP_RESTORE.md).
 Ne pas nettoyer globalement Docker, ni utiliser de suppression de volumes.
 
 ```sh

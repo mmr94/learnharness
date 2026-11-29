@@ -12,11 +12,15 @@ services:
       LH_ALLOWED_HOSTS: ${LH_USER_ID}.learning.mimtech.fr
       LH_DATA_DIR: /profile/data
       LH_AUTH_FILE: /profile/auth.json
+      LH_ACCOUNT_ID: ${LH_USER_ID}
+      LH_ACCOUNT_AUTHORITY_FILE: /account-status/.env.authority.json
       NEXT_TELEMETRY_DISABLED: "1"
     ports:
       - "127.0.0.1:${LH_UPSTREAM_PORT:?required}:3000"
     volumes:
       - ${LH_USER_PROFILE:?required}:/profile
+      # Mount this account's directory, not the shared sessions/authority parent.
+      - /var/www/learnharness/gateway-state/account-status/${LH_USER_ID}:/account-status:ro
     networks:
       isolated:
         ipv4_address: ${LH_USER_IP:?required}

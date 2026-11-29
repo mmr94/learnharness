@@ -3,11 +3,42 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { execFileSync } = require('node:child_process');
 const scheduler = require('../src/scheduler.cjs');
-const { createSchedule, rate, preview, chooseCue, studyDay, dayBounds, isDue } = scheduler;
+const { createSchedule, rate, preview, chooseCue, studyDay, dayBounds, isDue, dueAt } = scheduler;
 const MINUTE = 60000;
 const local = (day, hour = 12, minute = 0) => +new Date(2026, 0, day, hour, minute);
 const numeric = (s) => [s.stability, s.difficulty, s.elapsed_days, s.scheduled_days,
   s.reps, s.lapses, s.learning_steps, s.state];
+
+test('read-only due cutoff follows logical review dates and leaves minute-based or legacy due timestamps intact', () => {
+  const logical = Object.freeze({ ...createSchedule(local(1)), state: 2, dueDay: '2026-01-09', due: local(8, 1) });
+  const instant = dueAt(logical, 17);
+  assert.equal(instant, local(9, 17));
+  assert.equal(isDue(logical, instant - 1, 17), false); assert.equal(isDue(logical, instant, 17), true);
+  for (const state of [0, 1, 3]) assert.equal(dueAt({ ...logical, state }, 17), logical.due);
+  const legacy = { ...logical }; delete legacy.dueDay;
+  assert.equal(dueAt(legacy, 17), logical.due);
+  assert.equal(logical.due, local(8, 1));
+  for (const dueDay of ['invalid', '2026-02-31', '2026-13-01']) assert.throws(() => dueAt({ ...logical, dueDay }, 4), /logical review date/);
+  assert.throws(() => dueAt(logical, 24), /dayStart/);
+});
+
+test('logical cutoffs match native due eligibility through DST gaps, repeated hours and timezone changes', () => {
+  const result = execFileSync(process.execPath, ['-e', `
+    const s = require(${JSON.stringify(require.resolve('../src/scheduler.cjs'))});
+    const out = [];
+    for (const zone of ['Europe/Paris', 'America/New_York', 'Asia/Tokyo']) {
+      process.env.TZ = zone;
+      for (const dueDay of ['2026-03-29', '2026-10-25']) {
+        const p = {state:2,due:0,dueDay}; const at = s.dueAt(p,2);
+        out.push([s.isDue(p,at-1,2),s.isDue(p,at,2),s.studyDay(at,2),dueDay]);
+      }
+    }
+    console.log(JSON.stringify(out));
+  `], { encoding: 'utf8' });
+  for (const [before, at, day, expected] of JSON.parse(result)) {
+    assert.equal(before, false); assert.equal(at, true); assert.equal(day, expected);
+  }
+});
 
 // Fixed FSRS-6 fixtures, independently evaluated with ts-fsrs@5.2.3's published
 // parameters and logical review dates normalized to UTC noon. Dates deliberately

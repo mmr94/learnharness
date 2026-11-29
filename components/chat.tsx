@@ -67,13 +67,17 @@ import {
 	type ChatInput,
 	type ChatSettings,
 	type LhMessage,
+	type LhViewMessage,
+	type LhViewPart,
 	type ModelSlotName,
 } from "@/src/core";
 import { PlanBlock, PlanPopup, latestTree } from "@/components/plan-block";
 import { PlanMarginalia, planExists } from "@/components/plan-window";
+import { CheckpointPanel } from "@/components/study/checkpoint-panel";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { MermaidOverlay, SessionMermaidContext, type SessionImage } from "@/components/session-overlay";
 import { AbortTurnDialog, type AbortMode } from "@/components/abort-turn-dialog";
-import { ArrowRightIcon, DumbbellIcon, MessageCircleQuestionIcon, WaypointsIcon } from "lucide-react";
+import { ArrowRightIcon, BookOpenIcon, ChevronDownIcon, DumbbellIcon, MessageCircleQuestionIcon, WaypointsIcon } from "lucide-react";
 import type { PlanBlockData } from "@/src/core";
 import { QuestionDock } from "@/components/question-dock";
 import { PluginQuestionDock } from "./plugin-question-dock";
@@ -260,6 +264,38 @@ export function PendingTurnIndicator({ evaluating }: { evaluating: boolean }) {
 	);
 }
 
+/** A non-modal companion to the plan. Closed means its children are not
+ * mounted, so reading a lesson never starts study requests or generation. */
+export function StudySessionCheckpoints({ children }: { children: React.ReactNode }) {
+	const tr = useTranslate();
+	const [open, setOpen] = useState(false);
+	return <Collapsible open={open} onOpenChange={setOpen} className="shrink-0 border-b border-border/60" data-testid="study-session-checkpoints">
+		<CollapsibleTrigger className="flex min-h-11 w-full cursor-pointer items-center gap-2 px-4 py-2 text-left font-ui text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground active:bg-accent">
+			<BookOpenIcon className="size-3.5 shrink-0" aria-hidden="true" />
+			<span className="min-w-0 flex-1">{tr("Practical sheets for this session")}</span>
+			<ChevronDownIcon className={cn("size-3.5 shrink-0 transition-transform motion-reduce:transition-none", open && "rotate-180")} aria-hidden="true" />
+		</CollapsibleTrigger>
+		<CollapsibleContent className="max-h-[35dvh] overflow-y-auto border-t border-border/60 px-4 py-3">
+			{open ? children : null}
+		</CollapsibleContent>
+	</Collapsible>;
+}
+
+/** Question evidence can refer to a native message with no prose. Keep the
+ * existing prose anchor authoritative; otherwise use that message's first
+ * native step boundary, never the assistant group's ID or a tool-call ID. */
+export function firstSourceStepParts(messages: readonly LhViewMessage[], proseSources = firstSourceTextParts(messages)): Map<string, LhViewPart> {
+	const first = new Map<string, LhViewPart>();
+	for (const message of messages) {
+		if (message.role !== "assistant") continue;
+		for (const part of message.parts) {
+			const sourceId = part.sourceMessageId;
+			if (part.type === "step-start" && sourceId && !proseSources.has(sourceId) && !first.has(sourceId)) first.set(sourceId, part);
+		}
+	}
+	return first;
+}
+
 /**
  * The teaching session. All chat state lives in useChat; the server persists
  * the canonical transcript after every turn.
@@ -360,6 +396,7 @@ export function Chat({
 	const textTarget = (): Extract<PluginSubmissionTarget, { type: "text" }> | undefined => surfaceTarget ? { type: "text", sessionId: chatId, sessionKind: kind === "practice" ? "practice" : "teaching", surfaceTarget, channels: ["content"] } : undefined;
 	const scrollContextRef = useRef<StickToBottomContext | null>(null);
 	const sourceTextParts = useMemo(() => firstSourceTextParts(messages), [messages]);
+	const sourceStepParts = useMemo(() => firstSourceStepParts(messages, sourceTextParts), [messages, sourceTextParts]);
 	const newestTurnFrom = newestLearnerTurnFrom(messages);
 	const sideEntries = useMemo(() => sideEntryPoints(nativeMessages, messages), [nativeMessages, messages]);
 
@@ -1765,6 +1802,7 @@ export function Chat({
 					<PluginSessionTopBarActions readContext={actionContext} captureContext={captureActionContext} refreshRef={refreshPluginActions} />
 				</TopBar>
 
+				{kind !== "practice" && planTree && <StudySessionCheckpoints key={chatId}><CheckpointPanel chatId={chatId} /></StudySessionCheckpoints>}
 				<SessionFind scopeRef={sessionFindScopeRef} scrollContextRef={scrollContextRef} />
 				<div ref={sessionFindScopeRef} className="relative flex min-h-0 flex-1">
 				<Conversation className="h-full min-w-0 flex-1" initial="instant" contextRef={scrollContextRef}>
@@ -1945,6 +1983,7 @@ export function Chat({
 														);
 													case "step-start":
 														return <Fragment key={`step-${pi}`}>
+															{part.sourceMessageId && sourceStepParts.get(part.sourceMessageId) === part && <span id={messageAnchorId(part.sourceMessageId)} data-source-message-id={part.sourceMessageId} aria-hidden="true" className="lh-source-passage block" />}
 															{renderSideEntry(sideEntries.get(m.id)?.get(pi))}
 															{teachBoundary ? <PhaseDivider phase="teach" /> : pi > 0 ? <Separator className="my-3" /> : null}
 														</Fragment>;

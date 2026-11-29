@@ -1,8 +1,9 @@
 # Audit de sécurité du fork et du portail
 
 État observé le 29 novembre 2026, LearnHarness 0.7.0, base upstream `2112f61f`.
-Revue du code et des configurations en cours de préparation. Ce document ne
-remplace pas la validation HTTP de la configuration effectivement déployée.
+Ce document conserve les observations de la phase 1, puis la revue des ajouts de phase 2. Les validations ciblées de phase 2 ne remplacent pas la validation HTTP de la version effectivement déployée ; la suite globale, le build Next, l’assemblage standalone et les smokes intégrés de phase 2 passent hors production. Les interactions navigateur passent sur une fixture compilée ; la livraison reste en attente et la phase 2 n’est pas encore activée.
+
+Le correctif final du cas initial sans plan passe la suite globale (5 956 tests : 5 954 réussis, deux ignorés, aucun échec ni annulation). Les preuves compilées ci-dessous décrivent le paquet précédent ; le build final après ce correctif est en cours.
 
 Les premières sections conservent l’analyse de la base personnelle initiale.
 La section « Revue du portail multiutilisateur » décrit la frontière d’accès
@@ -235,7 +236,7 @@ tiers. Les redirections restent des chemins internes validés.
 Les écritures privées exigent l’Origin exact. Les lectures avec un Origin
 étranger sont refusées, les en-têtes CORS du runtime sont retirés et les réponses
 portent COOP/CORP same-origin, X-Frame-Options DENY et Referrer-Policy no-referrer.
-Les scripts de service worker sont refusés. La configuration Nginx doit écraser
+Dans la phase 1, les scripts de service worker sont refusés. La phase 2 conserve ce refus général et ajoute la seule exception de confiance `/learning-sw.js`, servie par la passerelle ; son périmètre est précisé plus bas. La configuration Nginx doit écraser
 X-Real-IP ; l’en-tête n’est accepté comme adresse de limitation que depuis un
 pair loopback et après validation de sa syntaxe IP.
 
@@ -317,3 +318,58 @@ au LAN et au HTTP public non autorisé refusés. IPv6 est désactivé dans le r�
 Docker et dans le runtime. Ces résultats doivent être conservés et vérifiés
 pour les réseaux effectivement activés avant publication ; le réseau host ne
 doit pas être réintroduit dans un runtime utilisateur.
+
+
+## Phase 2 — fiches, révisions et rappels : revue du code implémenté
+
+**Statut : code, paquet et interactions CRUD/révision de phase 2 validés hors production ; activation encore en attente.** La phase 1 reste la version active tant que la livraison ne confirme pas la bascule. Les chiffres de la section « Validation finale de la base corrigée » sont son historique, pas le nouveau total ni un audit des nouvelles dépendances. Le bilan global courant et ses limites sont suivis dans [STUDY_VALIDATION.md](STUDY_VALIDATION.md) et [LOCAL_SETUP.md](LOCAL_SETUP.md).
+
+### Sources, confirmation et sortie des modèles
+
+Les checkpoints possèdent des preuves ancrées dans les messages natifs, des occurrences et un digest canonique. Le constructeur exclut les questions non répondues, solutions engagées encore privées, placeholders et générations avortées. Une réponse libre ou un résultat de plugin reste « non évalué » quand son contrat ne définit pas une correction universelle. Ni le graphe, ni une fiche générée, ni une auto-évaluation de carte ne sont des mesures de maîtrise.
+
+Le tuteur peut proposer un checkpoint via un intent explicite et acquitté. Le coordinateur ne confirme pas le checkpoint : **la confirmation humaine est une mutation distincte**. La politique est désormais validée par l’utilisateur : l’IA propose la fin d’étape, l’humain confirme, puis la fiche est générée automatiquement. `turn-settled` et les reprises au redémarrage ne donnent aucune autorisation implicite de clôture.
+
+Les fiches sont versionnées ; source, révision et digest sont revérifiés avant application. Un résultat tardif ne remplace ni une source modifiée, ni une fiche archivée, ni une édition manuelle sans l’autorisation supplémentaire correspondante. Les cartes générées ne peuvent référencer que les preuves admises. Les textes de l’apprenant, titres, codes et formules restent littéraux ; le catalogue d’interface n’est pas appliqué arbitrairement à leur contenu. Voir [STUDY_CONTRACT.md](STUDY_CONTRACT.md).
+
+La génération utilise le modèle Économique du **compte concerné**, sans fournisseur de secours. Le mode automatique reste désactivé par défaut pour les autres comptes. L’utilisateur a autorisé son activation pour `owner` après déploiement ; elle n’est pas encore revendiquée. Cette décision n’authentifie aucun modèle et ne remplace pas le consentement natif de la connexion pour les usages d’arrière-plan. La file est bornée à dix travaux en attente et un actif ; les admissions et reçus rendent les demandes répétées idempotentes. Une interruption devient un état visible sans rejouer automatiquement de requête au redémarrage. **Aucune connexion IA ni appel de modèle réel n’a été utilisé pour les tests de phase 2.**
+
+### Révisions et idempotence
+
+L’import de cartes conserve les reçus et délègue à Flashcards l’écriture de ses cartes et échéances. L’adaptateur ne remplace pas FSRS et ne remet pas à zéro les historiques existants. Une fiche ou une version ne devient pas une autorisation de modifier un autre profil.
+
+Les séances de 3 / 5 / 10 minutes comptent le temps actif sous un bail serveur de 15 secondes. Pause, expiration de temps, perte d’onglet et redémarrage ne notent jamais une carte automatiquement. Un résultat de notation incertain reste en attente de réconciliation sous sa même identité ; cette incertitude bloque la progression plutôt que fabriquer un acquittement ou un second enregistrement. Réviser des cartes enregistrées n’appelle pas de modèle ; le serveur reste nécessaire dans la version web actuelle.
+
+### Autorité des comptes et Web Push
+
+Chaque compte conserve son origine et son runtime. L’identité/origine d’un compte ne doit jamais être recyclée pour une autre personne. Les nouvelles API de fiches, révisions et rappels ne permettent pas de choisir un profil ou upstream à partir d’une valeur client. La passerelle contrôle l’identité, l’origine et les flux comme pour les routes pédagogiques existantes.
+
+Le service push exige deux accords distincts : un calendrier explicitement choisi et l’activation du navigateur sur chaque appareil. Aucun horaire implicite n’autorise un envoi. Les rappels sont fondés uniquement sur les propositions déjà dues ; les cartes nouvelles ne suffisent pas. Ils ne font pas d’appel de modèle.
+
+La passerelle publie des leases de compte privés, montés en lecture seule dans le runtime, avec **30 secondes de validité maximum**. L’admission relit l’autorité immédiatement avant une tentative réseau ; une autorité absente, périmée, incohérente ou rattachée à un autre compte ferme l’accès. Les changements administratifs cessent le renouvellement ; un lease déjà publié n’est pas présenté comme une révocation rétroactive instantanée. Le contrat est dans [RUNTIME_AUTHORITY.md](RUNTIME_AUTHORITY.md).
+
+Les endpoints et clés de `PushSubscription`, ainsi que la clé VAPID privée, sont conservés à côté de `LH_AUTH_FILE` dans `.env.study-reminders.json` et `.env.study-webpush`, hors Git et logs. Les statuts publics ne les exposent pas. Le transport accepte uniquement les opérateurs push HTTPS reconnus, refuse les réseaux privés et les redirections, et borne taille, délais et tentatives. Une souscription ne doit pas devenir une primitive SSRF vers l’hôte ou un autre runtime.
+
+Le seul script accepté pour l’enregistrement est **`/learning-sw.js`**, lu et servi directement par la passerelle de confiance ; les réponses des runtimes ne peuvent élargir `Service-Worker-Allowed`. Le worker n’intercepte aucune requête `fetch` et ne met en cache aucune conversation, clé, réponse d’API ou donnée push. Le texte et le lien du payload ne font pas autorité : il affiche un message générique et ouvre le chemin fixe `/review` de la même origine. Un login/handoff conserve le worker via une purge de cache seule ; la déconnexion explicite purge cache et stockage. L’ancienne autorité serveur ne survit pas à une simple présence du worker dans un navigateur.
+
+Le correctif de purge est couvert par 44 tests réussis. L’observation navigateur confirme seulement l’enregistrement du worker avec permission `default`, sans souscription ni notification réelle. La purge après une vraie connexion n’a pas été confirmée dans le harnais (réponse 403) ; aucune validation navigateur de réauthentification ou de conservation de souscription après handoff n’est revendiquée.
+
+La durée de vie transport est bornée à **deux heures**. Une tentative réseau à acceptation incertaine n’est pas automatiquement renvoyée ; la reprise d’un état `sending` après panne ne fabrique pas une deuxième livraison. Les retours temporaires explicites peuvent être retentés dans des bornes. L’état dû est relu avant envoi, mais un message déjà expédié peut encore arriver après une révision. « Accepté » par le service push ne signifie ni livré, ni affiché, ni révisé. Aucun test synthétique n’a validé une notification sur le téléphone physique de l’utilisateur. Voir [PWA.md](PWA.md).
+
+### Sauvegarde et restauration : mécanisme global retenu, audit en cours
+
+Le bilan opérationnel courant compte **133 tests réussis**, reproduits par le responsable d’intégration : sauvegarde/restauration, admission, timer, passerelle, préparation et récupération Mac, export exact du SHA source et transaction de retour arrière. Les responsables ont exercé les chemins Mac/Linux ; le moteur utilise de vrais GPG/zstd, des clés éphémères et des profils de fixture pour ses restaurations. Les contrôleurs de services de ces suites restent simulés ; ils ne constituent ni une sauvegarde du serveur de production, ni une répétition de son reboot complet.
+
+**L’utilisateur a choisi de reprendre le mécanisme global existant du serveur, sans chiffrement supplémentaire.** L’audit en lecture seule doit encore établir sa couverture de LearnHarness et la restaurabilité des données ; ces résultats ne sont pas déduits des tests du moteur additionnel. Aucune clé supplémentaire, minuterie dédiée ni copie Mac n’est à activer. Les outils GPG/Mac déjà codés et la proposition sept quotidiennes/quatre hebdomadaires restent des alternatives non activées, pas la politique retenue. Le fichier exemple incomplet ne déclenche rien. Une restauration de test n’active pas un runtime ; elle révoque les anciennes autorités selon le contrat sans rejouer d’appel IA. Les commandes et limites sont documentées par leurs propriétaires dans [BACKUP_ENGINE.md](BACKUP_ENGINE.md) et [BACKUP_RESTORE.md](BACKUP_RESTORE.md).
+
+Les nouveaux secrets de push, leases et sauvegarde restent exclus des images et traces de production par les garde-fous de packaging. La preuve d’intégration finale demande un build frais, le scan de toutes les traces/du standalone et les smokes hors réseau ; leur réussite de phase 1 ne doit pas être reportée par simple supposition sur la phase 2.
+
+### Preuves ciblées et limites encore ouvertes
+
+Les rapports de sous-chantiers indiquent : source/domaine 35 tests ; génération/admission 89 ; Flashcards 219 et adaptateur 5 ; séances courtes 43 combinés ; API 28 ; push/transport 37 et trois sondes ; passerelle/leases 29 et trois sondes ; correctif CSD login/handoff/déconnexion 44 ; worker cinq ; interfaces révision 14, rappels 27 (groupe historique de 71) et navigation 106. Ces groupes peuvent se recouper : aucun total global n’est déduit de leur somme. Le catalogue français comporte 1 541 entrées, ce qui n’est pas un nombre de tests.
+
+La suite globale finale après le correctif du chat sans plan compte **5 956 tests Node : 5 954 réussis et deux ignorés, aucun échec ni annulation**. Le correctif retourne une liste de sources `200` avec `nodes: []` pour ce cas initial, sans assouplir la capture stricte ; ses 65 tests ciblés passent. La vraie leçon vide sans plan est couverte et une ancienne source disparue reste manquante. Le typecheck global et le lint ciblé du responsable passent ; le build final après ce correctif est en cours. Le TypeScript global est propre ; le lint a zéro erreur et un avertissement préexistant dans `tests/source-name-ui.test.tsx`. La revue indépendante a exécuté **127 tests et deux sondes**, sans P1/P2 dans son périmètre, après correction des gardes de génération. Ce résultat ne signifie pas « zéro point ouvert » sur toute la livraison.
+
+Le garde de packaging avait détecté un traçage de `data/` via `src/server/study-reminders/authority.ts`. Après correction minimale du pragma, **le build Next et `build-server` passent** : les **63 traces NFT de production** ne contiennent aucun chemin privé ni extérieur, et le garde standalone passe. Le cycle SSR des réglages a également été supprimé, et la pagination interne est vérifiée avec 123 nœuds. Ces résultats constituent de nouvelles preuves de phase 2, distinctes de l’historique de phase 1.
+
+Le smoke compilé complet passe **deux fois**, avec cartes et FSRS natifs de fixtures, rejeu du reçu de notation, isolation A/B et exposition de la seule clé VAPID publique. Les deux serveurs comptent **zéro tentative de connexion externe**. L’audit UI statique strict ne relève aucun blocage. Le contrôle navigateur sur fixture compilée passe pour édition/sauvegarde/versions/historique, archivage/restauration, cartes associées, révision de trois minutes avec pause/reprise/révélation/notation/fin, recherche, paramètres et FR → EN → FR sans modifier les données. Aucune erreur JavaScript ni aucun débordement horizontal n’ont été observés à 390/768/1 280 px ; les cibles contrôlées mesurent au moins 44 px. Cela ne constitue pas une certification d’accessibilité ou une validation sur appareil physique. Les outils d’export exact du SHA et de retour arrière transactionnel sont figés et testés, selon [SOURCE_EXPORT.md](SOURCE_EXPORT.md) et [PHASE2_RELEASE.md](PHASE2_RELEASE.md), sans prétendre avoir exécuté un retour arrière réel en production ; **aucune activation de phase 2 en production n’est revendiquée**. Les essais réels de tutorat attendent l’authentification personnelle du fournisseur en dernière étape. Installation et push iOS/Android sur appareil physique restent à réaliser ; aucun secret fournisseur ni souscription personnelle n’est nécessaire aux tests synthétiques.

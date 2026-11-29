@@ -214,4 +214,22 @@ function isDue(schedule, now = Date.now(), startHour = 4) {
   return schedule.due <= now;
 }
 
-module.exports = { createSchedule, rate, preview, chooseCue, studyDay, dayBounds, isDue };
+/** Read the actual cutoff used by isDue without moving a stored schedule.
+ * Logical review dates follow the current process timezone/day rollover;
+ * minute-based learning and legacy review timestamps retain their epoch due. */
+function dueAt(schedule, startHour = 4) {
+  if (schedule.state !== 2 || !schedule.dueDay) return timestamp(schedule.due);
+  dayBounds(0, startHour); // Validate the same rollover range as isDue.
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(schedule.dueDay);
+  if (!match) throw new RangeError('Expected a logical review date');
+  const [, year, month, day] = match.map(Number);
+  const date = new Date(0);
+  date.setFullYear(year, month - 1, day);
+  date.setHours(startHour, 0, 0, 0);
+  if (date.getFullYear() !== year || date.getMonth() !== month - 1 || date.getDate() !== day) {
+    throw new RangeError('Expected a valid logical review date');
+  }
+  return timestamp(+date);
+}
+
+module.exports = { createSchedule, rate, preview, chooseCue, studyDay, dayBounds, isDue, dueAt };

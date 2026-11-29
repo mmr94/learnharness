@@ -1,0 +1,22 @@
+[Unit]
+Description=Private LearnHarness account gateway
+After=docker.service
+Requires=docker.service
+BindsTo=docker.service
+PartOf=docker.service
+RequiresMountsFor=/var/www/learnharness
+
+[Service]
+Type=simple
+WorkingDirectory=/var/www/learnharness
+Environment=PATH=/usr/sbin:/usr/bin:/sbin:/bin
+ExecStartPre=/bin/sh /var/www/learnharness/deploy/gateway-prepare.sh
+ExecStart=/usr/bin/docker start -a learnharness-account-gateway
+ExecStop=/usr/bin/docker stop -t 20 learnharness-account-gateway
+Restart=always
+RestartSec=5
+TimeoutStartSec=90
+TimeoutStopSec=35
+
+[Install]
+WantedBy=multi-user.target docker.service

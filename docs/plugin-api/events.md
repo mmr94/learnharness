@@ -7,6 +7,7 @@
 - [ServerEvent](#serverevent) — supporting declaration
 - [ServerEvents](#serverevents) — supporting declaration
 - [ServerEventType](#servereventtype) — supporting declaration
+- [StudyChangeArea](#studychangearea) — supporting declaration
 
 ## ServerEvent
 
@@ -29,12 +30,6 @@ export type ServerEvent<K extends ServerEventType = ServerEventType> = {
 
 Supporting declaration used by a public type. This is not an additional runtime API or SDK helper.
 
-Live app notifications for turn, job, record and availability changes.
-Consumers fetch authoritative state after a notification and refetch on
-reconnect; notifications are not a durable replay log. The plugin-message
-channel additionally carries plugin-scoped JSON data, with the same
-live-only delivery limitation.
-
 The core event vocabulary plus the namespaced plugin extension channel.
 
 ```ts
@@ -52,6 +47,10 @@ export interface ServerEvents {
     "chats-changed": Record<string, never>;
     "sources-changed": Record<string, never>;
     "subscriptions-changed": Record<string, never>;
+    "study-changed": {
+        chatId?: string;
+        area?: StudyChangeArea;
+    };
     "record-changed": {
         chatId: string;
     };
@@ -71,6 +70,8 @@ export interface ServerEvents {
 }
 ```
 
+**Related types:** [StudyChangeArea](events.md#studychangearea).
+
 **Member index** (including nested object members; inherited members are defined in the linked base types):
 
 - ["turn-started"](#serverevents-turn-started)
@@ -83,6 +84,9 @@ export interface ServerEvents {
 - ["chats-changed"](#serverevents-chats-changed)
 - ["sources-changed"](#serverevents-sources-changed)
 - ["subscriptions-changed"](#serverevents-subscriptions-changed)
+- ["study-changed"](#serverevents-study-changed)
+- ["study-changed".chatId](#serverevents-study-changedchatid)
+- ["study-changed".area](#serverevents-study-changedarea)
 - ["record-changed"](#serverevents-record-changed)
 - ["record-changed".chatId](#serverevents-record-changedchatid)
 - ["compaction-changed"](#serverevents-compaction-changed)
@@ -177,6 +181,29 @@ Web subscription state changed. No account or credential data on the bus.
 
 ```ts
 "subscriptions-changed": Record<string, never>;
+```
+
+### ServerEvents "study-changed"
+
+A practical sheet, checkpoint, review or reminder changed. Refetch truth.
+
+```ts
+"study-changed": {
+    chatId?: string;
+    area?: StudyChangeArea;
+};
+```
+
+### ServerEvents "study-changed".chatId
+
+```ts
+chatId?: string;
+```
+
+### ServerEvents "study-changed".area
+
+```ts
+area?: StudyChangeArea;
 ```
 
 ### ServerEvents "record-changed"
@@ -286,3 +313,17 @@ export type ServerEventType = keyof ServerEvents;
 ```
 
 **Related types:** [ServerEvents](events.md#serverevents).
+
+## StudyChangeArea
+
+Supporting declaration used by a public type. This is not an additional runtime API or SDK helper.
+
+Live app notifications for turn, job, record and availability changes.
+Consumers fetch authoritative state after a notification and refetch on
+reconnect; notifications are not a durable replay log. The plugin-message
+channel additionally carries plugin-scoped JSON data, with the same
+live-only delivery limitation.
+
+```ts
+export type StudyChangeArea = "preferences" | "checkpoints" | "sheets" | "generations" | "reviews" | "reminders";
+```

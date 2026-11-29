@@ -13,5 +13,6 @@ cp "$source/gateway/Dockerfile" "$context/Dockerfile"
 cp "$source/LICENSE" "$context/LICENSE"
 cp "$source/app/manifest.ts" "$context/app/manifest.ts"
 cp -R "$source/public/icons" "$context/public/icons"
+cp "$source/public/learning-sw.js" "$context/public/learning-sw.js"
 DOCKER_BUILDKIT=0 docker build --memory=1g --memory-swap=1g --cpu-period=100000 --cpu-quota=100000 \
     -t "learnharness-gateway:$release" "$context"

@@ -1,0 +1,12 @@
+{
+  "root": "/var/www/learnharness",
+  "destination": null,
+  "recipientFingerprint": null,
+  "gnupgHome": null,
+  "keepDaily": null,
+  "keepWeekly": null,
+  "maxBytes": null,
+  "minFreeBytes": null,
+  "maxRestoreBytes": null,
+  "timeoutSeconds": null
+}

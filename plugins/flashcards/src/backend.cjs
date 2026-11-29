@@ -21,6 +21,7 @@ const memberships = (s, id) => s.decks.filter(d => d.propositionIds.includes(id)
 const isLocal = p => p.origin === 'file' || p.origin === 'manual';
 const reviewConfiguration = s => fingerprint({ retention: s.retention, learningSteps: s.learningSteps, relearningSteps: s.relearningSteps, dayStart: s.dayStart, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone });
 const fail = (message) => { throw new Error(message); };
+const reviewFail = (code, message) => { const error = new Error(message); error.code = `FLASHCARDS_REVIEW_${code}`; throw error; };
 function requiredText(value, label) { if (typeof value !== 'string' || !value.trim()) fail(`${label} must not be blank.`); return value; }
 function validateSettings(patch, old) {
   const allowed = new Set(['retention', 'learningSteps', 'relearningSteps', 'dayStart', 'chunkBudget', 'modelOverride', 'thinkingOverride']);
@@ -238,7 +239,27 @@ function activate(ctx) {
   register('get-state', view);
   register('get-catalog', () => ctx.inference.catalog());
   register('save-settings', patch => { change(s => { s.settings = validateSettings(patch, s.settings); }); return view(); });
-  register('create-deck', ({ name }) => { change(s => s.decks.push({ id: randomUUID(), name: requiredText(name, 'Deck name').trim(), newLimit: 20, propositionIds: [] })); return view(); });
+  register('create-deck', ({ name, requestId }) => {
+    const title = requiredText(name, 'Deck name').trim();
+    if (requestId !== undefined) requiredText(requestId, 'Request ID');
+    const hash = fingerprint({ kind: 'create-deck', name: title });
+    const prior = requestId === undefined ? null : store.get().deckCreationReceipts?.find(r => r.requestId === requestId);
+    if (prior) {
+      if (prior.hash !== hash) fail('This request ID was already used for different work.');
+      // A retry acknowledges the original creation, even if the user has since
+      // renamed or deleted that deck. It must never recreate deleted content.
+      return { ...view(), deckId: prior.deckId };
+    }
+    const id = randomUUID();
+    change(s => {
+      s.decks.push({ id, name: title, newLimit: 20, propositionIds: [] });
+      if (requestId !== undefined) {
+        s.deckCreationReceipts ??= [];
+        s.deckCreationReceipts.push({ requestId, hash, deckId: id });
+      }
+    });
+    return requestId === undefined ? view() : { ...view(), deckId: id };
+  });
   function createManualCard(input, newTarget) {
     const requestId = requiredText(input.requestId, 'Request ID');
     const question = requiredText(input.question, 'Question'), answer = requiredText(input.answer, 'Answer');
@@ -495,25 +516,53 @@ function activate(ctx) {
     if (pinned && !scope.cueIds.includes(pinned.id)) return [];
     return active.filter(c => scope.cueIds.includes(c.id));
   }
-  function validTicket(id, mustReveal = false, now = Date.now()) {
-    const t = tickets.get(id) ?? fail('This review expired. Load the next card.');
-    const s = store.get(), p = prop(s, t.propositionId);
-    if (p.version !== t.version || reviewConfiguration(s.settings) !== t.settingsHash || scheduler.studyDay(now, s.settings.dayStart) !== t.day) fail('This review changed elsewhere. Load the next card.');
-    if (!isLocal(p) && !graphNow().propositions.some(n => n.id === p.id)) fail('The proposition is no longer in the graph.');
-    const { ids } = scopeIds(s, t.scope);
-    if (!ids.includes(p.id)) fail('The review selection changed. Load the next card.');
-    const c = reviewCues(p, t.scope).find(c => c.id === t.cueId) ?? fail('This card is no longer available in the review selection.');
-    if (mustReveal && !t.revealed) fail('Reveal the answer before rating.');
-    if (p.schedule.state === 0) { const d = deck(s, t.admittingDeckId); if (counts(s, now)[d.id] >= d.newLimit) fail('The new-proposition limit has been reached for this deck.'); }
-    else if (!scheduler.isDue(p.schedule, now, s.settings.dayStart)) fail('This proposition is not due.');
-    return { t, p, c, s };
-  }
-  register('next-review', scope => {
-    const s = store.get(), live = liveIds(s), now = Date.now();
-    const selection = scopeIds(s, scope), used = counts(s, now);
+  function reviewSelection(s, scope, now) {
+    const live = liveIds(s), selection = scopeIds(s, scope), used = counts(s, now);
     const candidates = selection.ids.map(id => s.propositions[id]).filter(p => p && live.has(p.id) && reviewCues(p, scope).length);
     const ready = candidates.filter(p => p.schedule.state !== 0 && scheduler.isDue(p.schedule, now, s.settings.dayStart));
     ready.sort((a, b) => ((a.schedule.state === 1 || a.schedule.state === 3) ? 0 : 1) - ((b.schedule.state === 1 || b.schedule.state === 3) ? 0 : 1) || a.schedule.due - b.schedule.due);
+    // Use the same deterministic admission order for the review and read-only
+    // readiness. A shared proposition consumes each membership's allowance,
+    // but only the deck currently admitting it is allowed to gate admission.
+    const simulated = { ...used }, introduced = new Set();
+    for (const d of selection.decks) for (const p of candidates) {
+      if (simulated[d.id] >= d.newLimit) break;
+      if (p.schedule.state !== 0 || introduced.has(p.id) || !d.propositionIds.includes(p.id)) continue;
+      introduced.add(p.id);
+      for (const id of memberships(s, p.id)) simulated[id]++;
+    }
+    return { ...selection, used, candidates, ready, newAvailable: introduced.size };
+  }
+  register('review-readiness', scope => {
+    const s = store.get(), now = Date.now(), selection = reviewSelection(s, scope, now);
+    let nextDue = null;
+    for (const p of selection.candidates) if (p.schedule.state !== 0 && !scheduler.isDue(p.schedule, now, s.settings.dayStart)) {
+      const due = scheduler.dueAt(p.schedule, s.settings.dayStart);
+      nextDue = nextDue === null ? due : Math.min(nextDue, due);
+    }
+    return {
+      duePropositions: selection.ready.length,
+      newAvailable: selection.newAvailable,
+      nextDue: nextDue === null ? null : new Date(nextDue).toISOString(),
+    };
+  });
+  function validTicket(id, mustReveal = false, now = Date.now()) {
+    const t = tickets.get(id) ?? reviewFail('EXPIRED', 'This review expired. Load the next card.');
+    const s = store.get(), p = Object.hasOwn(s.propositions, t.propositionId) ? s.propositions[t.propositionId] : reviewFail('UNAVAILABLE', 'Proposition not found.');
+    if (p.version !== t.version || reviewConfiguration(s.settings) !== t.settingsHash || scheduler.studyDay(now, s.settings.dayStart) !== t.day) reviewFail('CHANGED', 'This review changed elsewhere. Load the next card.');
+    if (!isLocal(p) && !graphNow().propositions.some(n => n.id === p.id)) reviewFail('UNAVAILABLE', 'The proposition is no longer in the graph.');
+    if (t.scope.deckIds?.some(id => !s.decks.some(d => d.id === id))) reviewFail('CHANGED', 'Selected deck no longer exists.');
+    const { ids } = scopeIds(s, t.scope);
+    if (!ids.includes(p.id)) reviewFail('CHANGED', 'The review selection changed. Load the next card.');
+    const c = reviewCues(p, t.scope).find(c => c.id === t.cueId) ?? reviewFail('UNAVAILABLE', 'This card is no longer available in the review selection.');
+    if (mustReveal && !t.revealed) fail('Reveal the answer before rating.');
+    if (p.schedule.state === 0) { const d = deck(s, t.admittingDeckId); if (counts(s, now)[d.id] >= d.newLimit) reviewFail('CHANGED', 'The new-proposition limit has been reached for this deck.'); }
+    else if (!scheduler.isDue(p.schedule, now, s.settings.dayStart)) reviewFail('CHANGED', 'This proposition is not due.');
+    return { t, p, c, s };
+  }
+  register('next-review', scope => {
+    const s = store.get(), now = Date.now();
+    const selection = reviewSelection(s, scope, now), { used, candidates, ready } = selection;
     let p = ready[0], admittingDeckId = null;
     if (!p) {
       for (const d of selection.decks) {
@@ -526,16 +575,7 @@ function activate(ctx) {
       const future = candidates.filter(p => [1, 3].includes(p.schedule.state) && p.schedule.due > now).map(p => p.schedule.due);
       return { ticket: null, ...(future.length ? { nextDue: Math.min(...future) } : {}), remaining: 0 };
     }
-    // Count introductions in the same deterministic admission order without
-    // consuming allowances, changing schedules, or making additional cue choices.
-    let remaining = ready.length;
-    const simulated = { ...used }, introduced = new Set();
-    for (const d of selection.decks) for (const candidate of candidates) {
-      if (simulated[d.id] >= d.newLimit) break;
-      if (candidate.schedule.state !== 0 || introduced.has(candidate.id) || !d.propositionIds.includes(candidate.id)) continue;
-      introduced.add(candidate.id); remaining++;
-      for (const id of memberships(s, candidate.id)) simulated[id]++;
-    }
+    const remaining = ready.length + selection.newAvailable;
     const active = reviewCues(p, scope);
     const chosen = ([1, 3].includes(p.schedule.state) && active.find(c => c.id === p.learningCueId)) || scheduler.chooseCue(active);
     const id = randomUUID();

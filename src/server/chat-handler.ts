@@ -761,6 +761,7 @@ export async function handleChatInput(
 			? createTeacherAgent(
 					{
 						chatId,
+						studyCheckpoints: true,
 						chatStore: stores.chatStore,
 						jobStore: stores.jobStore,
 						spawn: (job, input) => void jobRunner.runJob(job.id, input),

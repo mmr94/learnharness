@@ -14,6 +14,11 @@ alice.learning.mimtech.fr    → session alice → runtime alice → profil alic
 
 La séparation d’origine protège aussi les cookies, brouillons et stockages navigateur. Un ancien onglet d’un compte ne doit pas pouvoir lire les API d’un autre compte après une connexion dans le même navigateur. Chaque compte installe sa PWA depuis son propre sous-domaine.
 
+L’identifiant, l’origine et le profil sont durablement rattachés à la même personne.
+L’administrateur ne doit jamais les réattribuer à un nouvel apprenant, même après
+une désactivation : il crée un nouvel identifiant et un profil neuf. Renommer le
+nom de connexion d’une même personne ne change pas cette règle.
+
 ## Contrat d’authentification
 
 `gateway/server.mjs` est un serveur Node autonome, derrière Nginx HTTPS, lié à `127.0.0.1:4110`. Il ne monte aucun profil pédagogique et ne reçoit ni credentials IA ni socket Docker.
@@ -27,6 +32,18 @@ La séparation d’origine protège aussi les cookies, brouillons et stockages n
 - Les écritures exigent l’origine exacte ; les lectures privées avec une autre Origin sont refusées. Les réponses privées sont sans cache, sans CORS partagé, avec COOP/CORP same-origin et referrer-policy no-referrer. Les en-têtes de routage envoyés par le client sont remplacés. Les runtimes ne peuvent ni recevoir ni remplacer les cookies de session.
 
 L’interface de connexion et de déconnexion est en français et anglais. Le garde client contrôle l’identité au retour arrière BFCache, au focus et lors des signaux de déconnexion entre onglets. Il masque l’ancien contenu pendant une vérification incertaine, garde les brouillons lors d’une panne réseau et impose une navigation complète si la session change. La passerelle reste la frontière d’autorisation.
+
+Après une connexion directe ou un transfert central accepté, la réponse émet
+`Clear-Site-Data: "cache"` uniquement. Le script protégé par nonce efface encore
+les clés `lh.*` et `lh:*` de `localStorage` et `sessionStorage`, signale le
+changement aux autres onglets puis impose une navigation complète. Il ne demande
+pas l’effacement du service worker de confiance ni de sa souscription : une simple
+réauthentification après expiration de session ne révoque pas le consentement
+aux rappels. Elle ne déclenche aucune nouvelle demande de permission ni inscription
+push automatique. La déconnexion explicite conserve
+`Clear-Site-Data: "cache", "storage"`, avec le même nettoyage ciblé et la
+révocation serveur ; les navigateurs qui appliquent cet en-tête effacent aussi
+le stockage du site et ses enregistrements de service worker.
 
 ## Provisionnement et réseau
 
@@ -58,7 +75,14 @@ Chaque nouveau profil démarre sans clé et sans modèle préconfiguré. L’uti
 
 Le callback OAuth distant est spécifique au runtime. Le helper administratif ChatGPT se connecte directement au sous-domaine attendu, vérifie `/api/account`, puis relaie uniquement le callback opaque de cette tentative au conteneur prévu. Il ne copie jamais la connexion Codex ou celle d’un autre utilisateur. La connexion réelle et l’inférence avec un fournisseur sont des vérifications volontaires distinctes des tests synthétiques.
 
-La PWA actuelle ne fournit pas de service worker : la passerelle refuse l’enregistrement d’un worker provenant d’un runtime et filtre `Service-Worker-Allowed`. Les futurs rappels Web Push demanderont un worker explicitement audité et une permission facultative par utilisateur ; ils ne sont pas déclarés livrés par cette couche de comptes.
+La passerelle autorise uniquement le script statique de confiance
+`/learning-sw.js`, copié dans sa propre image et servi sans cache persistant.
+Les autres scripts et alias de chemin demandés comme service worker sont refusés,
+et les réponses des runtimes ne peuvent pas fournir `Service-Worker-Allowed`.
+Ce worker n’intercepte aucune requête et ne conserve ni cours, ni réponse API,
+ni clé dans un cache hors ligne. Les rappels demandent une permission facultative
+et un enrôlement propres à l’appareil ; leur consentement reste distinct de la
+durée d’une session de connexion.
 
 ## Vérifications
 

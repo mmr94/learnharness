@@ -135,6 +135,7 @@ export function Toggle({
 	label,
 	discIcon,
 	title,
+	touchTarget = false,
 }: {
 	checked: boolean;
 	disabled?: boolean;
@@ -147,8 +148,24 @@ export function Toggle({
 	discIcon?: ReactNode;
 	/** Optional native tooltip on the switch. */
 	title?: string;
+	/** Preserve the compact track inside a full 44px touch target. */
+	touchTarget?: boolean;
 }) {
 	const tr = useTranslate();
+	const trackClassName = cn(
+		"relative h-4.5 w-8 shrink-0 rounded-full border border-border transition-colors",
+		checked ? "bg-(--lh-accent)" : "bg-muted",
+		!touchTarget && disabled && "cursor-not-allowed",
+	);
+	const knob = discIcon ? (
+		<span className={cn("absolute left-0 top-0.5 flex size-3 items-center justify-center rounded-full transition-transform",
+			checked ? "translate-x-4 text-foreground" : "translate-x-0.5 text-muted-foreground")}>
+			{discIcon}
+		</span>
+	) : (
+		<span className={cn("absolute left-0 top-0.5 size-3 rounded-full transition-transform",
+			checked ? "translate-x-4 bg-foreground" : "translate-x-0.5 bg-muted-foreground")} />
+	);
 	return (
 		<button
 			type="button"
@@ -159,36 +176,10 @@ export function Toggle({
 			disabled={disabled}
 			data-testid={`toggle-${label.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`}
 			onClick={() => onChange(!checked)}
-			className={cn(
-				"relative h-4.5 w-8 shrink-0 rounded-full border border-border transition-colors",
-				// Owner (2026-09-20): on is a gray track with a WHITE disc (a full-white
-				// track was too loud); off stays the muted track. Theme wave: the on
-				// track is the theme accent (Default's accent IS that gray).
-				checked ? "bg-(--lh-accent)" : "bg-muted",
-				disabled && "cursor-not-allowed",
-			)}
+			className={touchTarget ? cn("inline-flex size-11 shrink-0 items-center justify-center rounded-md transition-colors",
+				disabled ? "cursor-not-allowed" : "cursor-pointer hover:bg-accent active:bg-accent") : trackClassName}
 		>
-			{discIcon ? (
-				// The icon IS the disc: same size, same slide, same state colors —
-				// only the knob's face changes (the invert affordance).
-				<span
-					className={cn(
-						"absolute left-0 top-0.5 flex size-3 items-center justify-center rounded-full transition-transform",
-						checked ? "translate-x-4 text-foreground" : "translate-x-0.5 text-muted-foreground",
-					)}
-				>
-					{discIcon}
-				</span>
-			) : (
-				<span
-					className={cn(
-						"absolute left-0 top-0.5 size-3 rounded-full transition-transform",
-						// 2px inset from each inner edge, both states (owner round: the on
-						// disc used to touch the pill's right edge).
-						checked ? "translate-x-4 bg-foreground" : "translate-x-0.5 bg-muted-foreground",
-					)}
-				/>
-			)}
+			{touchTarget ? <span aria-hidden="true" className={cn("block", trackClassName)}>{knob}</span> : knob}
 		</button>
 	);
 }

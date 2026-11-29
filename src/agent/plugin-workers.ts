@@ -16,10 +16,19 @@ import { runSubagent } from "./subagents/pi-run.ts";
 export type PluginWorkerActivityMetadata = Pick<PluginTaskRecord,
 	"id" | "definitionId" | "status" | "createdAt" | "updatedAt" | "activity" | "model" | "usage">;
 
+/** Immutable accepted authority, detached from the live task. The host can
+ * revalidate a task's current source and consent immediately before dispatch. */
+export type PluginWorkerRequestMetadata = Readonly<Pick<PluginTaskRecord,
+	"id" | "definitionId" | "requestId" | "input" | "model" | "purpose">>;
+
 export interface PluginWorkerServiceDeps {
 	store: PluginTaskRecordStore;
 	engineFor(model: PluginModelSpec, purpose: PluginCallPurpose, options?: PluginInferenceOptions): PiEngine | Promise<PiEngine>;
 	onUsage?: (model: PluginModelSpec, usage: Usage) => void;
+	/** Optional application-specific admission, in addition to provider authority.
+	 * Runs before every model request, including schema-correction turns. Throwing
+	 * prevents dispatch. The snapshot and its nested values are frozen. */
+	beforeRequest?: (task: PluginWorkerRequestMetadata) => void | Promise<void>;
 	signal?: AbortSignal;
 	onChange?: (metadata: PluginWorkerActivityMetadata) => void;
 }
@@ -200,7 +209,14 @@ export function createPluginWorkerService(deps: PluginWorkerServiceDeps): Plugin
 				commit(t, { ...t.record, messages });
 			};
 			await runSubagent(tools, { engine, systemPrompt: d.instructions, messages: clone(t.record.messages), maxTurns: t.record.maxTurns, abortSignal: t.controller.signal,
-				beforeRequest: active, shouldStop: () => terminal(t.record),
+				beforeRequest: async () => {
+					active();
+					if (deps.beforeRequest) {
+						const { id, definitionId, requestId, input, model, purpose } = t.record;
+						await deps.beforeRequest(freeze(clone({ id, definitionId, requestId, input, model, purpose })));
+						active();
+					}
+				}, shouldStop: () => terminal(t.record),
 				onEvent: (event: AgentEvent) => {
 					if (disposed || t.closed || t.poisoned || t.controller.signal.aborted) throw t.poisoned ?? new Error("Task writer is closed");
 					if (event.type === "message_update" && event.message.role === "assistant") {

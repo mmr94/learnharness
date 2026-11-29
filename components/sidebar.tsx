@@ -9,13 +9,14 @@ import { usePathname, useRouter } from "next/navigation";
 import { MenuShell } from "@/components/menu-shell";
 import { DeleteFolderDialog, DeleteSessionDialog, folderDeleteCopy, type DeleteDialogCopy } from "@/components/delete-session-dialog";
 import type { ChatDeleteMode, ThemeMode } from "@/src/core";
-import { DumbbellIcon, FolderPlusIcon, PanelLeftCloseIcon, PanelLeftOpenIcon, PlusIcon, SearchIcon, SettingsIcon, XIcon } from "lucide-react";
+import { BookOpenIcon, DumbbellIcon, FolderPlusIcon, PanelLeftCloseIcon, PanelLeftOpenIcon, PlusIcon, SearchIcon, SettingsIcon, TimerIcon, XIcon } from "lucide-react";
 import { ActivitySection } from "@/components/activity-dock";
 import { CoverageMenuBlock } from "@/components/extraction-coverage";
 import { LhMark } from "@/components/lh-mark";
 import { BrailleSpinner } from "@/components/braille-spinner";
 import { KeyboardShortcuts } from "@/components/keyboard-shortcuts";
-import { SettingsDialogProvider, useSettingsDialog } from "@/components/settings/settings-dialog.tsx";
+import { SettingsDialogProvider } from "@/components/settings/settings-dialog-provider";
+import { useSettingsDialog } from "@/components/settings/settings-context";
 import { Hint } from "@/components/ui/hint";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -453,6 +454,26 @@ export function RenameRow({ chat, onCommit, onCancel, depth = 0, compact = false
  *  snapshot, persisted in localStorage, defaulting to All. */
 export type SessionKindFilter = "teach" | "all" | "practice";
 const KIND_FILTER_KEY = "lh:session-kind-filter";
+
+/** Study destinations use the existing route and mobile-close authority. */
+export function StudyNavigationLink({ destination, pathname, onNavigate }: {
+	destination: "sheets" | "review";
+	pathname: string | null;
+	onNavigate: () => void;
+}) {
+	const tr = useTranslate();
+	const href = destination === "sheets" ? "/study" : "/review";
+	const label = destination === "sheets" ? "Practical sheets" : "Quick review";
+	const Icon = destination === "sheets" ? BookOpenIcon : TimerIcon;
+	const active = pathname === href || pathname?.startsWith(`${href}/`);
+	return <Link href={href} onClick={onNavigate} aria-current={active ? "page" : undefined}
+		title={tr(label)} data-testid={`study-nav-${destination}`}
+		className={cn("flex min-h-11 min-w-0 w-full cursor-pointer items-center gap-1.5 rounded-md px-2 py-1.5 text-xs uppercase tracking-wider transition-colors hover:bg-accent hover:text-foreground active:bg-accent",
+			active ? "bg-accent text-foreground" : "text-muted-foreground")}>
+		<Icon className="size-3 shrink-0" aria-hidden="true" />
+		<span className="min-w-0 truncate">{tr(label)}</span>
+	</Link>;
+}
 
 function SessionsSidebar() {
 	const tr = useTranslate();
@@ -935,6 +956,8 @@ function SessionsSidebar() {
 						<span className="min-w-0 truncate"><UiText text={"Practice"} /></span>
 						<span className="sr-only"><UiText text={"create a new practice session"} /></span>
 					</button>
+					<StudyNavigationLink destination="sheets" pathname={pathname} onNavigate={close} />
+					<StudyNavigationLink destination="review" pathname={pathname} onNavigate={close} />
 				</PluginSidebarActions>
 
 				<div className="mx-3 mb-2 flex items-center gap-2">

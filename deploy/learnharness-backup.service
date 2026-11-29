@@ -1,0 +1,22 @@
+[Unit]
+Description=Encrypted backup of private LearnHarness data
+After=docker.service network-online.target
+Requisite=docker.service
+RequiresMountsFor=/var/www/learnharness
+ConditionPathExists=/var/www/learnharness/private/backup.json
+
+[Service]
+Type=oneshot
+User=root
+Group=root
+WorkingDirectory=/var/www/learnharness
+Environment=PATH=/usr/sbin:/usr/bin:/sbin:/bin
+UMask=0077
+ExecStart=/usr/bin/python3 /var/www/learnharness/deploy/backup.py backup --config /var/www/learnharness/private/backup.json
+TimeoutStartSec=15min
+TimeoutStopSec=60
+Nice=10
+CPUQuota=50%
+MemoryMax=512M
+IOSchedulingClass=best-effort
+IOSchedulingPriority=7

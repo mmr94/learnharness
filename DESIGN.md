@@ -44,6 +44,8 @@ Application pédagogique personnelle pour comprendre des sujets techniques par l
 
 Cette évolution adapte le même produit au navigateur mobile et ajoute français/anglais. Elle ne crée ni une seconde application ni un nouveau moteur pédagogique. Aucun marché japonais ni autre langue supplémentaire n’est actuellement ciblé.
 
+Les fiches pratiques, les séances de révision courtes et les rappels prolongent ce carnet de travail. La fiche décrit une méthode et ses sources ; la carte entraîne le rappel ; l’étape validée organise le parcours. Aucun de ces éléments ne doit devenir une jauge décorative de maîtrise.
+
 La signature existante reste le graphe de raisonnements associé à la leçon. Les écrans de configuration restent utilitaires ; pas de cartes décoratives, de nouvelle palette ou de refonte marketing.
 
 **Propriété des tokens : modèle B.** `src/core/themes.ts` et `app/globals.css` sont les sources d’exécution canoniques. Les valeurs ci-dessus reflètent le thème sombre par défaut ; `AppearanceProvider` applique les thèmes et personnalisations. Ce document n’est pas un générateur CSS.
@@ -85,7 +87,7 @@ La gamme existante est de 4/8/12/16 px selon le rôle. Les compositeurs et certa
 | Capacité | Propriétaire canonique | Évolution autorisée |
 | --- | --- | --- |
 | Navigation | `SidebarProvider`, `SessionsSidebar`, `TopBar` | tiroir web mobile, barre desktop existante |
-| Fenêtres et focus | `HostDialog`, `interaction-layers.tsx` | réutilisation, pas de second gestionnaire modal |
+| Fenêtres et focus | `HostDialog`, `interaction-layers.tsx`, hôte `settings-dialog-provider` | réutilisation, contexte feuille unique, pas de second gestionnaire modal |
 | Champs/réglages | `components/settings/controls.tsx` | retours à la ligne et géométrie mobile |
 | Menus de modèles | `MenuShell`, `model-menu.tsx` | conserver clavier, ancrage et collisions |
 | Langue | `LocaleProvider`, `useTranslate`, `UiText` | catalogue français, source anglaise conservée |
@@ -94,10 +96,19 @@ La gamme existante est de 4/8/12/16 px selon le rôle. Les compositeurs et certa
 | Connexion hébergée | `gateway/ui.mjs`, `AccountProvider`, `AccountAccess` | portail sobre, identité visible, vérification et reconnexion explicites |
 | Clés de fournisseurs | `SecretInput` | masquées par défaut, action afficher/masquer accessible et traduite |
 | Réponses et brouillons | contrats de session existants | aucun changement de langue ne les efface |
+| Fiches pratiques | pages `/study`, `CheckpointPanel`, `HostMarkdown` | bibliothèque paginée, lecture et édition, provenance et versions |
+| Révision rapide | pages `/review`, service de séance et adaptateur Flashcards | budget 3/5/10 minutes, pause et reprise sans note automatique |
+| Automatisation des fiches | `StudyGenerationSettings`, préférences Study | activation explicite avec confirmation du coût, modèle personnel et consentements natifs conservés |
+| Rappels | `RemindersSection`, `HostDialog`, client Push et worker statique | résumé dans Général, brouillon conservé, accord par appareil, contenu générique |
+| Switch tactile | `Toggle` dans `settings/controls.tsx` | `touchTarget` agrandit le bouton à 44 px en conservant la piste compacte |
 
 Le focus clavier doit être visible. Les principaux contrôles mobiles doivent viser une cible tactile de 44 px ; aucun état ne dépend uniquement du survol. Une action occupée ou indisponible reste expliquée. Les formulaires, erreurs et mutations conservent les mécanismes de récupération existants.
 
 Sur l’hébergement multiutilisateur, chaque compte possède une origine distincte. Le retour depuis un onglet ou une page mise en sommeil déclenche une vérification avant de réafficher le contenu privé. Une erreur réseau propose Réessayer ; une session expirée propose une reconnexion complète. Le mode local reste utilisable sans passerelle de comptes.
+
+La navigation distingue « Fiches pratiques », « Révision rapide » et les « Fiches de révision » du plugin Flashcards. Le compagnon de session est une divulgation non modale via `Collapsible`, fermée au départ et montée uniquement à l’ouverture ; il ne déplace pas les questions dans le flux de conversation. Les réglages restent dans la fenêtre Général. La taille des contrôles s’adapte au toucher sans modifier la palette, les polices ou la piste des anciens switches.
+
+Les rappels ouvrent leur formulaire dans un `HostDialog` imbriqué ; le brouillon garde ses valeurs lors d’un conflit ou d’un changement de langue. Les horaires utilisent des champs natifs `time` et la langue de notification un `select` natif : leurs popups restent sous l’autorité de l’OS. Désabonner un appareil possède sa confirmation distincte dans le même système de fenêtres.
 
 ## Do's and Don'ts
 

@@ -1,34 +1,22 @@
-# LearnHarness sur l’écran d’accueil
+# LearnHarness sur téléphone et notifications
 
-Cette version web partage le même serveur et les mêmes données sur Mac, iPhone,
-iPad et Android. Le manifeste permet aux navigateurs compatibles de proposer une
-installation sur l’écran d’accueil, dans une fenêtre autonome. Ce n’est pas une
-application native distribuée sur l’App Store ou Google Play.
+La phase 1 fournit une interface web responsive, français/anglais, et un manifeste d’installation. La phase 2 ajoute dans le code des séances de révision et un transport Web Push facultatif. **Son code et son paquet compilé sont validés hors production : suite globale, Next, assemblage et smokes intégrés passent. Les interactions CRUD/révision passent dans le navigateur sur une fixture compilée ; l’activation de production reste à terminer et la phase 2 n’est pas encore activée.** Ne pas confondre ce statut avec des notifications déjà activées sur un téléphone.
+
+Le correctif final du cas initial sans plan passe la suite globale (5 956 tests : 5 954 réussis, deux ignorés, aucun échec ni annulation). Les preuves compilées ci-dessous décrivent le paquet précédent ; le build final après ce correctif est en cours.
+
+Chaque compte possède sa propre origine et son profil serveur. Mac, iPhone, iPad et Android retrouvent les données du même compte, sans partager les cours, cartes, réglages ni connexions IA avec un autre utilisateur. Il s’agit d’une application web installable, pas d’une application native publiée sur l’App Store ou Google Play.
 
 ## Installation
 
-1. Ouvrir [learning.mimtech.fr](https://learning.mimtech.fr) et s’authentifier.
-2. Sur iPhone/iPad, utiliser Safari → Partager → Sur l’écran d’accueil.
-3. Sur Android, utiliser Chrome → menu → Installer l’application ou Ajouter à
-   l’écran d’accueil. Le libellé et la disponibilité dépendent du navigateur.
-4. Ouvrir l’icône LearnHarness. Si la fenêtre autonome redemande l’authentification,
-   se connecter à nouveau : le navigateur peut séparer ses contextes de connexion.
+1. Ouvrir [learning.mimtech.fr](https://learning.mimtech.fr) et se connecter à son compte.
+2. Installer la page de l’origine personnelle après redirection, par exemple `owner.learning.mimtech.fr`, pour conserver ce compte comme destination.
+3. Sur iPhone/iPad, utiliser Safari → Partager → Sur l’écran d’accueil.
+4. Sur Android, utiliser Chrome → menu → Installer l’application ou Ajouter à l’écran d’accueil. La disponibilité et le libellé dépendent du navigateur.
+5. Ouvrir l’icône LearnHarness. Si la fenêtre autonome demande une connexion, se reconnecter : le navigateur peut séparer ses contextes de session.
 
-Les instructions sont aussi disponibles dans Réglages → Général. Aucun bouton
-personnalisé ne prétend déclencher l’installation sur un navigateur qui ne fournit
-pas cette capacité. Le site reste utilisable dans un onglet normal.
+Les instructions sont disponibles dans Réglages → Général. L’installation reste facultative et le site fonctionne dans un onglet normal. Aucun bouton ne prétend déclencher une capacité que le navigateur ne fournit pas.
 
-## Connexion et confidentialité
-
-Une connexion au serveur est nécessaire pour les cours, les conversations et les
-appels IA. Aucun service worker, cache hors ligne des conversations, synchronisation
-automatique en arrière-plan ou permission de notification n’a été ajouté.
-L’installation sur l’écran d’accueil ne donne aucun accès supplémentaire aux données
-et ne remplace pas l’authentification du serveur.
-
-Le manifeste contient uniquement le nom public, les couleurs et les chemins des
-icônes. Pour les navigateurs qui le chargent sans authentification, le reverse proxy
-peut rendre publics ces chemins exacts :
+Les métadonnées publiques utilisent les chemins exacts suivants :
 
 ```text
 /manifest.webmanifest
@@ -37,124 +25,72 @@ peut rendre publics ces chemins exacts :
 /icons/apple-touch-icon.png
 ```
 
-Conserver la protection sur la page d’accueil, les routes `/api/` et les données.
-Ne pas rendre public un dossier entier ou une route de connexion pour résoudre un
-problème d’installation. Les icônes reprennent `build/icon-flat.svg`, sous la licence
-et les mentions d’origine du projet.
+Les icônes reprennent `build/icon-flat.svg`, avec la licence et les mentions d’origine. Ces exceptions n’ouvrent ni les pages privées, ni `/api/`, ni les données du profil.
 
-## Vérifications et limites
+## Connexion, service worker et confidentialité
 
-Le 29 novembre 2026, les deux tests de `tests/pwa-manifest.test.ts` passent : champs
-d’installation, absence de données de profil dans le manifeste et dimensions
-réelles des PNG. Le serveur local répond en HTTP 200 pour `/manifest.webmanifest`
-avec `application/manifest+json`, puis pour les trois icônes avec `image/png` et les
-dimensions déclarées. La page contient le lien du manifeste, l’icône Apple, les
-métadonnées Apple et le viewport adapté au téléphone. Ces vérifications locales ne
-valident pas encore la configuration HTTPS/authentification du déploiement distant.
+Une connexion au serveur est nécessaire pour les conversations, les cartes et les séances de révision de cette version web. Réviser des cartes existantes ne fait pas d’appel de modèle IA ; cela ne constitue pas une promesse de fonctionnement hors ligne ou d’hébergement gratuit.
 
-Une émulation de largeur mobile ne prouve pas l’installation sur un appareil réel.
-La proposition d’installation, la persistance de connexion dans la fenêtre autonome,
-le clavier iOS/Android et l’authentification derrière le reverse proxy restent à
-vérifier sur les appareils de l’utilisateur.
+Le code phase 2 inclut **un seul service worker de confiance**, servi directement par la passerelle au chemin exact `/learning-sw.js`. Il ne provient pas d’un runtime ou d’un plugin. La passerelle continue de refuser les autres enregistrements de service worker et ne transmet pas une autorisation arbitraire de scope issue du backend.
 
-Sources consultées le 29 novembre 2026 :
+Ce worker reçoit les messages push et affiche un texte générique français/anglais. Il n’intercepte pas les requêtes `fetch`, ne met en cache ni leçons, conversations, clés, réponses d’API ou payloads push, et n’exécute pas de synchronisation pédagogique silencieuse. La présence de ce script dans la distribution ne lui donne aucune souscription : l’utilisateur doit activer explicitement l’appareil.
 
-- [Next.js : Progressive Web Applications](https://nextjs.org/docs/app/guides/progressive-web-apps).
-- [MDN : rendre une PWA installable](https://developer.mozilla.org/en-US/docs/Web/Progressive_web_apps/Guides/Making_PWAs_installable).
+L’origine du compte est une identité de sécurité durable ; elle ne doit jamais être réattribuée à une autre personne. Le login et le handoff de connexion utilisent `Clear-Site-Data: "cache"` afin de purger les réponses obsolètes sans supprimer automatiquement le worker et sa souscription. La **déconnexion explicite** purge cache et stockage (`"cache", "storage"`). Après déconnexion, vérifier l’état de l’appareil et le réactiver si le navigateur a supprimé son enregistrement. L’autorité côté serveur reste obligatoire même si un navigateur conserve un ancien worker.
 
-Ces références confirment qu’un service worker n’est pas requis pour l’installation
-dans les navigateurs qui prennent en charge cette forme d’application ; HTTPS et
-un manifeste valide sont nécessaires. Les choix de présentation et d’installation
-restent propres au navigateur.
+Ce contrat de purge est couvert par 44 tests. Le contrôle navigateur a confirmé l’enregistrement du worker avec permission de notification `default` seulement ; il n’a créé ni souscription ni notification réelle. Le scénario CSD après une vraie connexion n’a pas été confirmé dans le harnais (réponse 403) : la réauthentification et la conservation effective de la souscription après handoff restent à vérifier dans un navigateur authentifié.
 
-## Notifications de révision : évolution préparée, non activée
+## Fiches après validation d’étape
 
-Les rappels mobiles font partie de la prochaine évolution demandée. La version
-actuelle ne demande aucune permission de notification, n’enregistre aucune
-souscription push et n’envoie aucun rappel. Le plan pédagogique et le modèle de
-révision sont décrits dans la [roadmap de personnalisation](ROADMAP_PERSONNALISATION.md).
+La politique validée est : l’IA propose la fin d’étape, l’humain confirme, puis la fiche est générée automatiquement. L’activation de cette option pour `owner` est autorisée après déploiement et reste à effectuer ; elle reste désactivée par défaut pour les autres comptes. Le modèle Économique du compte et son consentement natif d’arrière-plan restent nécessaires ; ce réglage ne les connecte ni ne les autorise à la place de l’utilisateur. Les rappels sur téléphone gardent leurs deux accords distincts décrits ci-dessous.
+
+## Révisions courtes
+
+La page `/review` propose des séances de **3, 5 ou 10 minutes de temps actif**, fondées sur les cartes et échéances Flashcards/FSRS existantes. Un bail d’activité serveur de 15 secondes borne le temps imputé quand l’onglet disparaît. La disparition de la page, la pause ou l’expiration du budget ne note jamais une carte à la place de l’apprenant.
+
+Une notation envoyée dont l’acquittement est incertain reste en attente de réconciliation. Le retour dans l’application ne doit ni la renvoyer sous une nouvelle identité, ni passer à une autre carte en présumant un succès. Une révision terminée ne constitue pas une mesure de maîtrise universelle ; les réponses et les preuves d’activité restent distinctes d’une compétence acquise.
+
+## Activer les rappels : deux accords séparés
+
+Cette section décrit le **code de phase 2 validé hors production**, avant son activation et les essais sur appareils réels. Aucun calendrier ni appareil de production n’a été activé par les tests documentés.
+
+1. Dans les réglages de rappels, choisir volontairement les jours, l’heure, le fuseau, les heures calmes et un éventuel report, puis enregistrer le calendrier. Les rappels sont désactivés par défaut ; aucune heure implicite n’autorise un envoi.
+2. Utiliser ensuite **Activer les rappels sur cet appareil**. Cette action déclenche la demande de permission du navigateur et l’enregistrement de la souscription pour ce compte et cet appareil.
+
+Accepter le calendrier n’autorise pas tous les appareils. Accepter la permission du navigateur ne remplace pas le calendrier enregistré. Un refus ou une révocation laisse les leçons et la liste de révisions utilisables. Les réglages peuvent désactiver les rappels ou retirer un appareil sans supprimer les cartes ni modifier FSRS. Il n’y a pas de demande automatique à l’ouverture du site.
+
+Le serveur ne programme un rappel que s’il existe des **propositions déjà dues**. La présence de nouvelles cartes disponibles ne suffit pas à provoquer une notification. La préparation et l’envoi n’appellent pas de modèle IA.
 
 ### Conditions sur les appareils
 
-| Plateforme | Conditions à prévoir | Vérification nécessaire |
+| Plateforme | Conditions | Vérification réelle restant nécessaire |
 | --- | --- | --- |
-| iPhone/iPad | iOS/iPadOS 16.4 ou ultérieur ; application ajoutée à l’écran d’accueil puis ouverte depuis son icône ; permission demandée après une action explicite. | Installer l’application réelle, autoriser/refuser les notifications, la fermer puis tester appareil verrouillé. |
-| Android | Navigateur prenant en charge Push API, Notifications API et Service Workers ; HTTPS ; autorisations du site et du système. L’installation et la permission de notification sont deux opérations distinctes. | Chrome sur le téléphone cible, permissions du navigateur/système, restrictions de batterie, application fermée et réseau interrompu. |
+| iPhone/iPad | iOS/iPadOS 16.4 ou ultérieur, application ajoutée à l’écran d’accueil puis ouverte depuis son icône, permission après un geste direct. | Installation, accord/refus, application fermée et appareil verrouillé, réglages Concentration. |
+| Android | Navigateur compatible Push API, Notifications API et Service Workers, HTTPS, permissions du site et du système. Installation et permission push sont distinctes. | Navigateur du téléphone cible, restrictions batterie, application fermée et réseau interrompu. |
 
-Sur iOS, les notifications s’intègrent notamment aux modes Concentration. Les
-capacités doivent être détectées dans le navigateur ; le nom du navigateur seul
-ne prouve pas leur disponibilité. L’abonnement Apple Developer Program n’est pas
-nécessaire pour ce Web Push standard. [WebKit : Web Push sur iOS et iPadOS](https://webkit.org/blog/13878/web-push-for-web-apps-on-ios-and-ipados/).
+Les capacités sont détectées dans le navigateur. Sur iOS, les modes Concentration et les réglages système restent prioritaires ; aucun abonnement Apple Developer Program n’est requis pour le Web Push standard. [WebKit : Web Push sur iOS/iPadOS](https://webkit.org/blog/13878/web-push-for-web-apps-on-ios-and-ipados/).
 
-La demande « Activer les rappels sur cet appareil » devra suivre un geste de
-l’utilisateur, sans demande automatique à l’ouverture du site. En cas de refus,
-conserver la liste des révisions dans l’application et expliquer comment modifier
-le réglage du navigateur. Sur mobile, utiliser les notifications persistantes du
-service worker, pas le constructeur `new Notification()` réservé à d’autres
-contextes. [MDN : utilisation des notifications](https://developer.mozilla.org/en-US/docs/Web/API/Notifications_API/Using_the_Notifications_API).
+Le worker affiche une notification persistante ; l’application ne s’appuie pas sur `new Notification()` comme solution mobile. Un service worker actif permet de recevoir les messages quand l’onglet est fermé, sans nécessiter un cache hors ligne. [MDN : notifications](https://developer.mozilla.org/en-US/docs/Web/API/Notifications_API/Using_the_Notifications_API), [MDN : Push API](https://developer.mozilla.org/en-US/docs/Web/API/Push_API).
 
-Un service worker **actif** est nécessaire pour recevoir les messages push, même
-si l’onglet n’est pas ouvert. Il ne nécessite pas de cache hors ligne des leçons.
-La future implémentation devra conserver cette séparation : réception/affichage
-des rappels d’un côté, conversations, clés et données pédagogiques privées de
-l’autre. [MDN : Push API](https://developer.mozilla.org/en-US/docs/Web/API/Push_API).
+### Autorité, planification et transport
 
-### Livraison et exécution en arrière-plan
+La passerelle publie une autorité de compte valable **au maximum 30 secondes**, montée en lecture seule dans le runtime concerné. Avant chaque tentative réseau, le service exige une autorité fraîche correspondant au compte et à la souscription. Un compte suspendu, une autorité périmée, absente ou modifiée ne donne pas le droit d’envoyer. Le mécanisme est décrit dans [RUNTIME_AUTHORITY.md](RUNTIME_AUTHORITY.md).
 
-Web Push ne constitue ni une alarme à heure exacte ni un processus permanent sur
-le téléphone. Une réponse HTTP 201 du service push signifie que le message a été
-accepté, sans prouver sa livraison. Les messages peuvent expirer, y compris avant
-la durée de vie proposée ; les souscriptions peuvent aussi expirer. La révision
-due devra donc rester visible dans l’application, même si aucun rappel n’arrive.
-[RFC 8030 : acceptation, expiration et fiabilité](https://datatracker.ietf.org/doc/html/rfc8030#section-7.4).
+Le calendrier et les tâches sont persistants côté serveur ; le service tourne dans le runtime supervisé, sans dépendre de l’onglet ou d’un timer de téléphone. Il ne s’agit pas d’un ordonnanceur `ctx.workers`, et un serveur arrêté n’envoie rien. Les calculs utilisent le fuseau enregistré, notamment `Europe/Paris`, avec contrôles d’heures calmes, jours, report et déduplication par compte/appareil/date locale.
 
-Le réseau, les autorisations révoquées, les réglages de notification et les
-politiques du système peuvent retarder ou empêcher un affichage. Il faudra tester
-ces limites sur les appareils réels, sans annoncer une livraison garantie. Safari
-exige une notification visible à la réception : un push silencieux utilisé pour
-réveiller un calcul ou synchroniser des données peut entraîner la révocation de
-permission. [Apple : envoi de notifications Web Push](https://developer.apple.com/documentation/usernotifications/sending-web-push-notifications-in-web-apps-and-browsers).
+Les `PushSubscription` (endpoints et clés de chiffrement) et les clés VAPID privées restent dans des fichiers privés du profil, à côté de `LH_AUTH_FILE`, hors Git, logs et contexte des modèles. Le code impose une liste d’opérateurs push HTTPS et bloque les destinations privées, redirections et réponses non bornées pour éviter de transformer une souscription en accès réseau arbitraire. [MDN : PushSubscription](https://developer.mozilla.org/en-US/docs/Web/API/PushSubscription), [MDN : subscribe et VAPID](https://developer.mozilla.org/en-US/docs/Web/API/PushManager/subscribe).
 
-### Contrat technique proposé pour la suite
+L’envoi est limité à la fenêtre prévue, avec une durée de vie de transport **d’au plus deux heures**. Les réponses temporaires explicites peuvent être retentées de façon bornée ; une erreur réseau laissant l’acceptation incertaine n’est pas suivie d’un renvoi aveugle. Un redémarrage ne transforme pas une tentative `sending` non résolue en permission de doublon. Les abonnements expirés sont retirés et les tâches encore en attente réévaluées.
 
-Ces points sont des choix d’architecture proposés pour la future version, pas des
-capacités présentes ni des obligations du standard :
+Le service revalide les éléments dus avant l’envoi et annule un rappel devenu inutile. Un message déjà confié au transport peut néanmoins arriver après une révision faite sur un autre appareil : ne pas promettre son effacement. Une réponse HTTP 201 prouve l’acceptation par le service push, **pas sa livraison, son affichage ou une révision effectuée**. [RFC 8030 : fiabilité et expiration](https://datatracker.ietf.org/doc/html/rfc8030#section-7.4).
 
-1. **Réutiliser les échéances FSRS existantes.** Le serveur calcule les rappels à
-   partir de la source pédagogique de référence ; il ne maintient pas un second
-   calendrier concurrent. Un rappel n’appelle pas de modèle IA.
-2. **Planifier sur le serveur.** Ajouter une file durable et un ordonnanceur
-   relançable après redémarrage, indépendant de l’onglet, des timers du service
-   worker et des agents temporaires `ctx.workers`. Enregistrer les instants en
-   UTC, la zone choisie (initialement `Europe/Paris`) et les heures calmes en heure
-   locale ; tester les changements d’heure et les changements de zone.
-3. **Respecter l’accord par appareil.** Séparer consentement aux rappels, réglages
-   horaires et souscriptions. Prévoir une action de désabonnement qui met aussi à
-   jour le serveur, ainsi que le retrait des souscriptions invalides. Les données
-   `PushSubscription` contiennent l’endpoint et les clés de chiffrement ; elles
-   restent privées et hors Git et des logs. La clé VAPID privée reste au serveur.
-   [MDN : PushSubscription](https://developer.mozilla.org/en-US/docs/Web/API/PushSubscription),
-   [MDN : subscribe et clé publique VAPID](https://developer.mozilla.org/en-US/docs/Web/API/PushManager/subscribe).
-4. **Limiter les rappels.** Définir une clé de déduplication par profil, appareil
-   et créneau de révision ; revalider les échéances juste avant l’envoi ; annuler
-   les rappels encore en attente quand l’apprenant révise. Un message déjà confié
-   au service push peut encore arriver : utiliser une durée de vie adaptée,
-   regrouper les doublons et revalider l’état à l’ouverture plutôt que promettre
-   de rappeler ou d’effacer tout message déjà transmis.
-5. **Préserver la confidentialité.** Proposer par défaut un texte générique comme
-   « Votre séance de révision est prête », sans titre de cours, erreur personnelle
-   ou extrait de leçon sur l’écran verrouillé. Le lien ouvre un chemin de la même
-   origine, repasse par l’authentification puis recharge les révisions actuelles ;
-   il ne contient ni secret ni autorisation réutilisable.
-6. **Tester le transport sans fragiliser l’accès privé.** Souscriptions et réglages
-   doivent être authentifiés et protégés contre les requêtes intersites. Pour un
-   futur script de service worker public, autoriser uniquement son chemin statique
-   exact si le navigateur en a besoin ; ne jamais ouvrir `/api/` ou les données.
-   Vérifier les mises à jour du service worker et le retour de connexion après un
-   clic sur notification derrière le proxy d’authentification.
+Le texte affiché ne contient ni titre personnel, erreur, réponse, leçon ou secret. Le clic ouvre le chemin fixe `/review` de la même origine ; aucune URL ou autorisation provenant du payload ne décide de la destination. Si la session a expiré, le login puis le handoff retrouvent cette destination interne après contrôle d’identité. L’état dû est rechargé, sans écraser le brouillon d’une autre leçon déjà ouverte.
 
-La validation future devra couvrir au minimum : accord et refus, désabonnement,
-multiappareil, révision déjà faite, rappels dupliqués, redémarrage du serveur,
-passage heure d’été/hiver, téléphone hors ligne, souscription expirée et clic sur
-une notification avec une session de connexion expirée. Les résultats devront
-distinguer « envoi accepté », « notification affichée » et « révision effectuée ».
+Web Push n’est pas une alarme à la seconde. Le système, le réseau ou les permissions peuvent retarder ou empêcher l’affichage. Safari exige une notification visible ; le worker ne doit pas recevoir de push silencieux pour lancer FSRS ou un modèle. [Apple : envoi Web Push](https://developer.apple.com/documentation/usernotifications/sending-web-push-notifications-in-web-apps-and-browsers).
+
+## Vérifications et limites
+
+La phase 1 a validé le manifeste, les dimensions PNG, les réponses locales et la configuration des ressources publiques. La phase 2 dispose de tests ciblés pour le service push et le transport (37 tests et trois sondes), la passerelle/les leases (29 tests et trois sondes), le correctif de purge login/handoff/déconnexion (44 tests), le worker (cinq tests), l’interface de rappels (27 tests, dans un groupe historique de 71) et les révisions (14 tests UI, avec d’autres suites de service). Ces groupes peuvent se recouper et ne représentent pas le total global du projet. La suite globale finale après le correctif du chat sans plan compte 5 956 tests Node, dont 5 954 réussis et deux ignorés, sans échec ni annulation ; le TypeScript global et le lint passent, avec un avertissement préexistant. La revue indépendante compte 127 tests et deux sondes, sans P1/P2 dans son périmètre. Le build final après le correctif du chat sans plan est en cours. Le paquet standalone précédemment contrôlé passe après correction du traçage : 63 traces NFT de production sans chemin privé ni extérieur, garde standalone passant. Le smoke compilé complet passe deux fois avec cartes/FSRS de fixtures, rejeu idempotent, isolation de deux profils et clé VAPID publique seule, sans tentative réseau externe. Le contrôle navigateur sur fixture compilée passe pour édition/sauvegarde/versions, historique, archivage/restauration, cartes associées, révision de trois minutes (pause/reprise, révélation, note et fin), recherche, paramètres et FR → EN → FR sans modifier les données. Aucune erreur JavaScript ni aucun débordement à 390/768/1 280 px n’ont été observés ; les cibles contrôlées mesurent au moins 44 px. Ce contrôle ne valide ni la réauthentification CSD ni un push réel ; aucune phase 2 n’est activée en production. Le bilan intégré est suivi dans [STUDY_VALIDATION.md](STUDY_VALIDATION.md).
+
+Les contrôles utilisent des profils et transports synthétiques ; ils n’activent aucune permission sur le téléphone de l’utilisateur. L’installation physique, l’affichage de vraies notifications iOS/Android, le clavier virtuel, la rotation, les modes Concentration/batterie, le hors-réseau et le retour après expiration de connexion nécessitent des essais sur ses appareils. Aucune connexion IA réelle ni qualité pédagogique n’est prouvée par ces tests.
+
+L’installation repose sur HTTPS et un manifeste valide dans les navigateurs compatibles ; un service worker n’est pas nécessaire à la seule installation. Le worker de ce fork existe pour les rappels facultatifs, avec les restrictions ci-dessus. [Next.js : PWA](https://nextjs.org/docs/app/guides/progressive-web-apps), [MDN : rendre une PWA installable](https://developer.mozilla.org/en-US/docs/Web/Progressive_web_apps/Guides/Making_PWAs_installable).
