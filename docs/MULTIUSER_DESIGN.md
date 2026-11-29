@@ -39,11 +39,13 @@ La passerelle ne provisionne jamais un conteneur depuis une requête web. Le run
 Sur le serveur sans Node global, le déploiement prépare le binaire officiel `toolchain/node`. Depuis `/var/www/learnharness`, après démarrage et contrôles du propriétaire :
 
 ```sh
-toolchain/node gateway/cli.mjs add --file /var/www/learnharness/accounts/users.json --id owner --username mmr --port 4109
+active_release=$(cat current-release.txt)
+# Initialisation uniquement : ne pas recréer owner s’il existe déjà.
+toolchain/node "releases/$active_release/gateway/cli.mjs" add --file /var/www/learnharness/accounts/users.json --id owner --username mmr --port 4109
 # Pour un nouveau compte : fournir le mot de passe par stdin depuis une saisie privée.
-toolchain/node gateway/provision.mjs alice alice 4200 --password-stdin
-toolchain/node gateway/cli.mjs disable --file /var/www/learnharness/accounts/users.json --id alice
-toolchain/node gateway/cli.mjs set-password --file /var/www/learnharness/accounts/users.json --id alice
+toolchain/node "releases/$active_release/gateway/provision.mjs" alice alice 4200 --password-stdin
+toolchain/node "releases/$active_release/gateway/cli.mjs" disable --file /var/www/learnharness/accounts/users.json --id alice
+toolchain/node "releases/$active_release/gateway/cli.mjs" set-password --file /var/www/learnharness/accounts/users.json --id alice
 ```
 
 Ne jamais coller un mot de passe dans l’historique du shell. Le registre doit être sauvegardé séparément des profils. Un verrou orphelin après interruption exige une vérification administrative avant retrait ; il n’est pas supprimé automatiquement pendant une autre opération.
