@@ -40,7 +40,10 @@ opération d’administration du serveur ; l’interface publique ne fournit pas
 l’administration de Docker ni la création libre de comptes.
 
 Chaque runtime fonctionne comme utilisateur `node` non privilégié (UID 1000),
-avec uniquement son propre profil monté. Les mêmes UID dans les conteneurs ne
+avec son propre profil en lecture/écriture et son seul répertoire d’autorité
+de compte en lecture seule sur `/account-status`. Ce dernier contient une lease
+éphémère émise par la passerelle ; le parent des sessions et les autorités des
+autres comptes ne sont pas montés. Les mêmes UID dans les conteneurs ne
 signifient pas que leurs volumes sont partagés. Le système applicatif est en
 lecture seule ; les capacités Linux sont retirées. Un répertoire temporaire de
 512 Mio permet aux exercices natifs de lancer des programmes temporaires. La
@@ -116,7 +119,9 @@ Nginx ne route en HTTPS que les vhosts enregistrés. Il réécrit `Host`,
 valeurs de confiance, retire les en-têtes d’identité entrants et ne transmet pas
 les anciens identifiants HTTP Basic. Le garde de compte appartient à la passerelle.
 
-Seuls le manifeste et les trois icônes d’installation sont publics. Les API et
+Seuls le manifeste, les trois icônes d’installation et le worker exact
+`/learning-sw.js` sont publics. Le worker est servi sans cache, avec une portée
+`/`, sans exposer les autres chemins JavaScript. Les API et
 profils pédagogiques exigent une session correspondant à l’origine du compte.
 Les flux SSE ne sont pas bufferisés ; le proxy n’a aucun cache de contenu privé.
 La limite de requête Nginx est de 32 Mio, puis les bornes natives s’appliquent.
@@ -171,18 +176,18 @@ suivies dans `examples/plugins/` restent présentes pour le guide d’extensions
 Le packaging refuse un bundle qui contient des données ou clés de développement.
 Ne pas lancer en parallèle les tests qui écrivent le profil de test.
 
-Depuis le dépôt local, après validation :
+La livraison validée utilise un export strict d’un commit complet, avec
+`deploy/export-source.py`, puis vérifie le SHA256 après transfert avant toute
+extraction. Le checkout du Mac et ses fichiers privés ne servent pas de source.
+Voir [SOURCE_EXPORT.md](SOURCE_EXPORT.md) pour la commande et les contrôles.
+`publish.sh` conserve son ancien fonctionnement ; il n’est pas le chemin utilisé
+pour cette livraison immuable.
 
-```sh
-sh deploy/publish.sh version-validee
-```
-
-Le script crée une source et une image distinctes, puis construit la passerelle
-avec un contexte minimal : `gateway/`, le manifeste et les icônes. Il n’écrase
-aucune source ou donnée précédente. Le serveur n’a pas Buildx ; le builder Docker
-classique est utilisé, limité à deux cœurs et 6 Gio de mémoire sans swap
-supplémentaire. Une construction de l’application seule peut être préparée avec
-`--build-only`.
+Les deux images sont construites depuis l’export vérifié. La passerelle utilise
+un contexte minimal : `gateway/`, licence, manifeste, icônes et worker public.
+Le serveur n’a pas Buildx ; le builder Docker classique est utilisé, limité à
+deux cœurs et 6 Gio de mémoire sans swap supplémentaire. Aucune source ou image
+précédente n’est supprimée.
 
 L’activation et les retours arrière utilisent un verrou serveur. Une image doit
 être construite avant remplacement. Les runtimes activés sont ceux des comptes
@@ -190,7 +195,10 @@ autorisés du registre ; les profils sont conservés. Le script attend leur éta
 sain et celui de la passerelle, puis remplace atomiquement le marqueur de version.
 Une version précédente peut être réactivée en cas d’échec. Cela ne restaure pas
 les données éventuellement écrites : sauvegarder les profils avant une évolution
-de format.
+de format. Pour la bascule propriétaire vérifiée, utiliser la transaction
+[PHASE2_RELEASE.md](PHASE2_RELEASE.md) : point privé cohérent, remplacement ciblé,
+vérifications pendant `await-verdict`, puis verdict explicite. Un échec restaure
+le profil et les anciennes opérations avant tout redémarrage de l’ancienne image.
 
 Les configurations `deploy/` et les unités systemd sont installées explicitement
 sur le serveur. Une modification de ces fichiers exige une nouvelle vérification
@@ -227,8 +235,10 @@ Les vérifier avant tout partage. Pour sauvegarder un profil de façon cohérent
 arrêter son unité seulement, créer une archive privée de ce profil puis redémarrer
 l’unité. Les sauvegardes contiennent des identifiants d’abonnement et restent privées.
 Le dispositif global existant du serveur est retenu, sans chiffrement
-supplémentaire propre à LearnHarness. Son audit est en cours : couverture et
-restauration ne sont pas encore prouvées. Aucun timer dédié, clé GPG ou client
+supplémentaire propre à LearnHarness. L’adaptation et ses fixtures sont préparées,
+mais non installées ; aucune réception distante ni restauration de production
+n’est encore prouvée. Voir [GLOBAL_BACKUP.md](GLOBAL_BACKUP.md).
+Aucun timer dédié, clé GPG ou client
 Mac n’a été activé. Voir [BACKUP_RESTORE.md](BACKUP_RESTORE.md).
 Ne pas nettoyer globalement Docker, ni utiliser de suppression de volumes.
 
@@ -247,8 +257,9 @@ HTTPS autorisés, hôte, autre runtime joignable depuis l’hôte, métadonnées
 refusés. IPv6 est désactivée dans le namespace testé. Aucun autre service n’a été
 arrêté.
 
-La version active est `20261129-multiuser-delivery` : application Linux
-`587cdb6f16e4`, passerelle `9c2aa4dc2d8c`. La construction Next/TypeScript,
+La version active est `20261129-study-push-final`, issue du commit
+`2adb8138f83e6d9444c31b2c25f716911077c681` : application Linux
+`55037b9eae13`, passerelle `6da1909518cf`. La construction Next/TypeScript,
 l’empaquetage standalone et le contrôle de 595 modules fournisseurs sans tentative
 réseau ont réussi. Le runtime vérifie réellement Chromium headless, Skia Canvas,
 Resvg et la présence du relais OAuth. Les fichiers privés et le code de construction
@@ -256,14 +267,16 @@ de la passerelle sont absents du runtime pédagogique.
 
 Les contrôles HTTPS publics ont confirmé la redirection des pages anonymes vers
 la connexion, les API anonymes en `401`, les API authentifiées en `200`, les quatre
-ressources PWA publiques exactes et la protection des autres chemins. Une commande
+ressources d’installation et le worker publics exacts, ainsi que la protection
+des autres chemins. Les pages compilées `/study` et `/review` répondent en `200`
+avec une session. Une commande
 d’abonnement invalide avec l’origine HTTPS correcte atteint sa validation (`400`) ;
 la même commande avec une origine étrangère est refusée (`403`). Aucun modèle
 n’est invoqué par ces contrôles. La gate HTTP Basic temporaire a été retirée après
 validation ; seules les sessions de la passerelle donnent accès aux données.
 
-Deux comptes synthétiques réels ont été provisionnés et vérifiés sur les images
-finales. Chacun ne voyait que son cours ; les cours de l’autre et du propriétaire
+Lors de la première livraison multiutilisateur, deux comptes synthétiques réels
+ont été provisionnés et vérifiés. Chacun ne voyait que son cours ; les cours de l’autre et du propriétaire
 répondaient `404`. Un cookie de A présenté sur l’origine B recevait `401`, une
 origine A présentée sur B `403`, sans autorisation CORS. Le portail central, le
 handoff POST à usage unique et la révocation de la famille précédente après un
@@ -278,6 +291,14 @@ d’accès, le cours vide `chat_mx1ys674_f766bd5c` et son titre complet, ainsi q
 Flashcards, Drawing Pad et Rich Code Blocks activés, avec `technicalDiagrams`.
 Coding Questions reste désactivé. Les services du propriétaire et le garde sont
 actifs ; les autres services du serveur n’ont pas été redémarrés.
+
+La transaction phase 2 a été conclue après vérifications authentifiées et
+redémarrages ciblés. Son point privé reste dans `private/upgrade-points/` ; aucune
+purge automatique ne l’efface. Les profils désactivés sont restés inchangés.
+La préférence `automaticGeneration` du seul propriétaire est activée (révision 2)
+selon le choix humain ; elle ne configure aucun modèle ni consentement fournisseur
+et ne lance pas de génération à elle seule. Les rappels sont disponibles mais
+désactivés, avec zéro appareil inscrit. Les autres comptes gardent leurs réglages.
 
 L’authentification personnelle auprès d’un fournisseur, l’éligibilité du forfait,
 une réponse réelle du tuteur, l’installation sur un téléphone physique et le

@@ -2,8 +2,9 @@
 
 Décision utilisateur du 29 novembre 2026 : utiliser le mécanisme de sauvegarde
 déjà présent sur le serveur, sans ajouter de chiffrement propre à LearnHarness.
-Son audit est en cours, en lecture seule. **La couverture de LearnHarness et sa
-restauration ne sont pas encore prouvées.** La politique des autres applications
+L’audit en lecture seule et les fixtures de l’adaptation sont terminés ; cette
+adaptation n’est pas installée. **Aucune sauvegarde globale réelle de LearnHarness
+ni restauration depuis sa destination ne sont encore prouvées.** La politique des autres applications
 ne sera pas modifiée pour cette intégration.
 
 Aucune clé GPG de production, sauvegarde périodique dédiée, copie Mac ou
@@ -11,7 +12,7 @@ LaunchAgent LearnHarness n’a été activé. Les outils GPG/Mac conservés dans
 dépôt sont un prototype alternatif non retenu, pas un choix utilisateur encore
 attendu.
 
-## Ce que l’audit doit établir
+## Audit et intégration préparée
 
 L’inventaire porte sur les unités, timers, cron et scripts existants, leur
 périmètre, destination, rétention et derniers résultats. Les secrets et les
@@ -27,12 +28,14 @@ LearnHarness stocke principalement des fichiers :
 | Configuration d’exploitation | Version active, descripteurs de runtimes, garde réseau et unités LearnHarness |
 | État éphémère | Sessions, handoffs et leases ne doivent pas être réactivés lors d’une restauration |
 
-L’intégration minimale utilisera le point d’extension du dispositif global qui
-sera effectivement constaté. Sa destination, son horaire et sa rétention seront
-rapportés depuis la configuration existante ; aucun remplacement de politique
-n’est supposé. Un service de réplication d’une autre application était déjà en
-échec au premier inventaire : son lien avec le mécanisme global reste à établir,
-sans modification aveugle.
+L’intégration minimale préparée utilise le hook existant, en conservant ses
+étapes et sa politique. Un correctif distinct de dimensionnement mesure la
+sélection GNU tar réelle au lieu de sommer les arbres exclus. Il ne change ni
+le seuil ni les exclusions des autres données. Les constats opérationnels réels
+restent dans un audit privé hors dépôt ; aucun service tiers n’a été modifié.
+Voir [GLOBAL_BACKUP.md](GLOBAL_BACKUP.md) pour la couverture conservatrice et la
+restauration, et [GLOBAL_BACKUP_AUDIT.md](GLOBAL_BACKUP_AUDIT.md) pour les preuves
+du correctif de dimensionnement.
 
 ## Cohérence et restauration à valider
 
@@ -50,10 +53,12 @@ Les sessions, handoffs et leases restaurés seront vidés, et `sessionVersion`
 incrémenté pour tous les comptes restaurés afin d’invalider les anciens bindings
 Push. Cette rotation ne modifie pas les tokens IA des profils.
 
-Ces exigences ne sont pas encore une validation du dispositif global. Les tests
-de chiffrement/restauration déjà réalisés concernent seulement l’ancien prototype
-GPG, avec des fixtures et un conteneur jetable sans réseau ; ils ne prouvent pas
-la couverture ou la restauration par les sauvegardes existantes.
+Les 23 tests du nouveau hook et de son wrapper, ainsi que les 18 tests GNU tar du dimensionnement, passent
+en isolation. Ils couvrent notamment les profils orphelins, points privés de
+reprise, fichiers pédagogiques aux suffixes habituellement exclus, interruptions,
+ajouts tardifs refusés, modes et propriétaires restaurés. Ils ne prouvent pas une
+réception distante réelle. L’installation et le premier job global restent à
+valider séparément, sans suppression d’archives existantes avant cette preuve.
 
 ## Point privé de mise à jour
 

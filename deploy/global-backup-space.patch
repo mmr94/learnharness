@@ -1,0 +1,31 @@
+--- a/server-backup.sh
++++ b/server-backup.sh
+@@ -1187,14 +1187,18 @@ build_archive() {
+   mkdir -p "${WORK_DIR}"
+   chmod 700 "${WORK_DIR}"
+-
++
+-  # Contrôle d'espace AVANT d'écrire : sur un gros serveur, découvrir un disque
+-  # plein après une heure de compression coûte une nuit de sauvegarde, et
+-  # laisse une archive tronquée à nettoyer. L'archive intermédiaire est écrite
+-  # non compressée, il faut donc prévoir la taille brute des sources.
+-  local need_kb=0 avail_kb=0 inc
+-  for inc in "${includes[@]}"; do
+-    need_kb=$(( need_kb + $(du -sk "/${inc}" 2>/dev/null | awk '{print $1}' || echo 0) ))
+-  done
++  # Même sélection GNU tar, avec exclusions déjà construites, et staging du hook.
++  # Le helper ne stocke aucune archive et ne relit pas la configuration.
++  # Ce contrôle reste APRÈS before_backup et capture_system_state ; coefficient,
++  # seuil, commandes d'archivage, destination et rétention ne changent pas.
++  local need_kb=0 avail_kb=0
++  need_kb="$(python3 "${SCRIPT_DIR}/global-backup-space.py" \
++    --staging-dir "${STAGING_DIR}" \
++    --option-count "${#tar_opts[@]}" --include-count "${#includes[@]}" \
++    -- "${tar_opts[@]}" "${includes[@]}" "${staging_includes[@]}")" \
++    || die "Impossible d'estimer la sélection existante de l'archive." 3
++  [[ "${need_kb}" =~ ^[0-9]+$ ]] \
++    || die "Estimation d'espace invalide : archivage annulé." 3
+   avail_kb="$(df -Pk "${WORK_DIR}" 2>/dev/null | awk 'NR==2{print $4}' || echo 0)"
+-
++
+   if (( need_kb > 0 && avail_kb > 0 )); then

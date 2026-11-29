@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+# INACTIVE EXAMPLE: review and install explicitly after the separate commit.
+# Additive adapter: the original database hook remains byte-for-byte intact.
+set -euo pipefail
+case "${BACKUP_DRY_RUN-}" in yes|no) ;; *) echo 'BACKUP_DRY_RUN must be yes or no.' >&2; exit 64 ;; esac
+[[ "${BACKUP_MODE_NAME-}" == history ]] || { echo 'The existing global history job is required.' >&2; exit 64; }
+[[ "${BACKUP_STAGING_DIR-}" =~ ^/var/backups/server-backup/staging\.[A-Za-z0-9_-]+$ ]] || { echo 'Invalid global staging path.' >&2; exit 64; }
+[[ -d "$BACKUP_STAGING_DIR" && ! -L "$BACKUP_STAGING_DIR" ]] || { echo 'Missing regular global staging directory.' >&2; exit 64; }
+[[ "$(/usr/bin/stat -c %a -- "$BACKUP_STAGING_DIR")" == 700 && "$(/usr/bin/stat -c %u -- "$BACKUP_STAGING_DIR")" == 0 ]] || { echo 'Global staging must be private and root-owned.' >&2; exit 64; }
+[[ -f /root/server-backup/before_backup.sh && ! -L /root/server-backup/before_backup.sh ]] || { echo 'Original database hook is unavailable.' >&2; exit 64; }
+if [[ "$BACKUP_DRY_RUN" == yes ]]; then
+    /usr/bin/python3 -I -B /var/www/learnharness/deploy/global-backup-hook.py snapshot
+    exit 0
+fi
+/root/server-backup/before_backup.sh
+/usr/bin/python3 -I -B /var/www/learnharness/deploy/global-backup-hook.py snapshot
