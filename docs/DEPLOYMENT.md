@@ -277,7 +277,7 @@ HTTPS autorisés, hôte, autre runtime joignable depuis l’hôte, métadonnées
 refusés. IPv6 est désactivée dans le namespace testé. Aucun autre service n’a été
 arrêté.
 
-La version active est `20261129-study-push-final`, issue du commit
+La livraison du 29 novembre `20261129-study-push-final` est issue du commit
 `2adb8138f83e6d9444c31b2c25f716911077c681` : application Linux
 `55037b9eae13`. La passerelle initiale était `6da1909518cf` ; le correctif
 `20261129-origin-hotfix` sert désormais l’image `17a050580426`, issue de
@@ -334,6 +334,19 @@ signale une ergonomie insuffisante ; voir [MOBILE_VALIDATION.md](MOBILE_VALIDATI
 pour son retour.
 Le raccordement de sauvegarde n’a pas redémarré le runtime propriétaire ; son
 premier passage planifié et un nouveau point post-connexion restent à observer.
+
+### Déploiement du 30 novembre 2026
+
+La livraison active `20261130-sessions-flashcards` (source
+`be6eb829e2ed8c1c8ac879685707340b5d62b894`) est confirmée `COMMITTED`.
+L’application `0e17c64d0c11` et la passerelle `5acaffbea308` sont saines.
+Les contrôles HTTPS exécutés par root et par l’agent ont réussi. La session
+existante de 12 heures a survécu à la bascule et son cookie a été renouvelé à
+365 jours. Une nouvelle connexion a également obtenu un cookie de 365 jours.
+Ces cookies sont propres à leur hôte et portent `Secure`, `HttpOnly` et
+`SameSite=Lax`. La connexion ChatGPT et le forfait actif ont été confirmés sans
+appel au modèle. Les verrous de livraison ont été libérés. Le nouveau point
+privé et les éléments du retour arrière sont conservés.
 
 Références : [authentification Nginx](https://nginx.org/en/docs/http/ngx_http_auth_basic_module.html),
 [image officielle Node](https://hub.docker.com/_/node), [développement LearnHarness](development.md).

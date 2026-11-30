@@ -14,9 +14,9 @@ La matrice Playwright finale compte 189 cas, dont 178 réussis et 11 ignorés se
 
 ### Avenant du 30 novembre
 
-Le candidat élargit la table des paquets Flashcards sur mobile à 51 rem, avec un minimum de 192 px pour le nom et un défilement horizontal des trois colonnes. La présentation sur ordinateur est conservée.
+La version `20261130-sessions-flashcards` est déployée avec transaction `COMMITTED`. Elle élargit la table des paquets Flashcards sur mobile à 51 rem, avec un minimum de 192 px pour le nom et un défilement horizontal des trois colonnes. Un toucher sur le bord du libellé d’une case déclenche une seule sélection. Les 12 scénarios Flashcards passent en français et en anglais sur les trois profils mobiles Playwright. La suite Node compte 6 011 réussites et deux tests ignorés.
 
-La politique de session approuvée prévoit 365 jours depuis la dernière activité, avec renouvellement à l’usage et une écriture de renouvellement au plus par jour. Les révocations restent disponibles et les cookies restent limités à leur hôte. Une visite sur l’origine personnelle ne renouvelle pas le cookie du portail. La validation du candidat est en cours. [Détails de l’avenant](MOBILE_VALIDATION.md#avenant-du-30-novembre--validation-en-cours)
+Les tests de session valident l’expiration après 365 jours d’inactivité, le renouvellement à l’usage avec une écriture au plus par jour et les révocations. Après le déploiement, le contrôle HTTPS confirme qu’une session de test créée sous la politique de 12 heures reste utilisable et reçoit une validité de 365 jours sans reconnexion. Une visite sur l’origine personnelle ne renouvelle pas le cookie du portail. [Détails de l’avenant](MOBILE_VALIDATION.md#avenant-du-30-novembre)
 
 ## Dépôt et environnement
 

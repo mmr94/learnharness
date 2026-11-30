@@ -112,11 +112,11 @@ La gamme existante est de 4/8/12/16 px selon le rôle. Les compositeurs et certa
 
 Le focus clavier doit être visible. Les principaux contrôles mobiles doivent viser une cible tactile de 44 px ; aucun état ne dépend uniquement du survol. Une action occupée ou indisponible reste expliquée. Les formulaires, erreurs et mutations conservent les mécanismes de récupération existants.
 
-Sur l’hébergement multiutilisateur, chaque compte possède une origine distincte. Le retour depuis un onglet ou une page mise en sommeil déclenche une vérification avant de réafficher le contenu privé. Une erreur réseau propose Réessayer ; une session expirée propose une reconnexion complète. Le mode local reste utilisable sans passerelle de comptes.
+Sur l’hébergement multiutilisateur, chaque compte possède une origine distincte. La session reste valide 365 jours depuis la dernière activité, se renouvelle à l’usage et peut être révoquée. Le retour depuis un onglet ou une page mise en sommeil déclenche une vérification avant de réafficher le contenu privé. Une erreur réseau propose Réessayer. Une session expirée propose une reconnexion complète. Le mode local reste utilisable sans passerelle de comptes.
 
 La navigation distingue « Fiches pratiques », « Révision rapide » et les « Fiches de révision » du plugin Flashcards. Le compagnon de session est une divulgation non modale via `Collapsible`, fermée au départ et montée uniquement à l’ouverture ; il ne déplace pas les questions dans le flux de conversation. Les réglages restent dans la fenêtre Général. La taille des contrôles s’adapte au toucher sans modifier la palette, les polices ou la piste des anciens switches.
 
-Dans Flashcards, la table des paquets sur mobile a une largeur minimale de 51 rem et la colonne du nom une largeur minimale de 192 px. Les trois colonnes se parcourent par défilement horizontal dans la table. La présentation sur ordinateur est conservée.
+Dans Flashcards, la table des paquets sur mobile a une largeur minimale de 51 rem et la colonne du nom une largeur minimale de 192 px. Les trois colonnes se parcourent par défilement horizontal dans la table. Toucher le libellé d’une case met la ligne en évidence et laisse le navigateur activer la case, sans déplacement de la ligne sous le doigt. La présentation sur ordinateur est conservée.
 
 Les rappels ouvrent leur formulaire dans un `HostDialog` imbriqué ; le brouillon garde ses valeurs lors d’un conflit ou d’un changement de langue. Les horaires utilisent des champs natifs `time` et la langue de notification un `select` natif : leurs popups restent sous l’autorité de l’OS. Désabonner un appareil possède sa confirmation distincte dans le même système de fenêtres.
 

@@ -51,13 +51,17 @@ Deux contrôles indépendants Node/HTTPS passent. ChatGPT est connecté et autor
 
 Les processus Appium ont été arrêtés. Le simulateur QA créé pour la campagne (`4418A764…`), le disque de l’AVD QA, WebDriverAgent QA et le cache npm temporaire ont été retirés. Les outils, SDK, runtimes préexistants et preuves privées sont conservés. L’espace libre est passé d’environ 17 à 23 Gio.
 
-## Avenant du 30 novembre — validation en cours
+## Avenant du 30 novembre
 
-L’élargissement de la table des paquets Flashcards sur mobile a été approuvé et appliqué au candidat. Sa largeur minimale passe à 51 rem, avec 192 px minimum pour le nom et un défilement horizontal des trois colonnes. La présentation sur ordinateur est conservée.
+La table des paquets Flashcards sur mobile a désormais une largeur minimale de 51 rem, avec 192 px minimum pour le nom et un défilement horizontal des trois colonnes. La présentation sur ordinateur est conservée.
 
-La politique approuvée fixe une expiration après 365 jours sans activité, renouvelable à l’usage, avec des écritures de renouvellement espacées d’au moins un jour. Les cookies restent limités à leur hôte et les mécanismes de révocation sont conservés. L’origine personnelle ne peut donc pas renouveler le cookie du portail.
+Sur le profil iPhone SE de Playwright, le début du toucher sur le libellé d’une case faisait défiler la ligne avant la sélection. L’arbre met désormais la ligne en évidence et laisse le navigateur activer la case sans déplacer la ligne pendant le toucher. Le test touche le bord du libellé, hors du pictogramme, et vérifie un seul événement de changement ainsi qu’une cible d’au moins 44 px. Il contrôle aussi la largeur minimale des noms et l’absence de débordement horizontal de la page.
 
-Les contrôles du candidat sont en cours. Le SHA et les résultats ci-dessus concernent la version livrée le 29 novembre.
+Les tests valident l’expiration après 365 jours sans activité, le renouvellement à l’usage avec des écritures espacées d’au moins un jour et le maintien des révocations. Les cookies restent limités à leur hôte. L’origine personnelle ne peut donc pas renouveler le cookie du portail.
+
+La révision `be6eb829e2ed8c1c8ac879685707340b5d62b894` passe la compilation et l’assemblage standalone. Les 12 scénarios Playwright Flashcards passent en français et en anglais sur WebKit (iPhone 13 et iPhone SE 3e génération) et Chromium (Pixel 7). La suite Node compte 6 013 tests, dont 6 011 réussis et deux ignorés, sans échec. Le contrôle TypeScript passe et le lint relève un avertissement hérité. Les essais sur téléphone physique restent à faire.
+
+La livraison `20261130-sessions-flashcards` est confirmée `COMMITTED`. L’application `0e17c64d0c11` et la passerelle `5acaffbea308` sont saines. Les deux contrôles HTTPS de production passent. La même session de test, créée sous la politique de 12 heures, reste utilisable après le déploiement et reçoit un cookie valable 365 jours sans reconnexion. Le cookie est limité à son hôte et porte les attributs `Secure`, `HttpOnly` et `SameSite=Lax`. ChatGPT demeure connecté avec l’usage du plan actif. Les données et le point de retour ont été préservés.
 
 ## Historique — contrôles antérieurs à cet audit
 
