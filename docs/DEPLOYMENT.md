@@ -22,6 +22,17 @@ le domaine parent. Nginx impose `X-Frame-Options: DENY` et
 `Cross-Origin-Opener-Policy: same-origin`. La politique HTML de la passerelle et
 les deux configurations Nginx utilisent `Referrer-Policy: strict-origin`.
 
+Une session LearnHarness dure 365 jours. L’usage authentifié sur sa propre
+origine renouvelle cette échéance avec une précision d’un jour, pour limiter
+les écritures dans le registre. Une session précédente encore valide est
+migrée à sa prochaine utilisation avant son échéance. La déconnexion, le
+changement de mot de passe et la désactivation révoquent les accès concernés.
+L’origine personnelle peut rester connectée grâce à son activité même si le
+cookie du portail, propre à son hôte, a expiré. Une visite du portail avec un
+cookie encore valide le renouvelle. Après son expiration, le portail demande
+les identifiants. Le changement de compte depuis le portail révoque la famille
+de sessions identifiée par le cookie du portail lorsqu’il est encore présent.
+
 | Élément | Emplacement serveur |
 | --- | --- |
 | Connexion SSH | `ssh -p 31292 mmr@163.172.111.35` |

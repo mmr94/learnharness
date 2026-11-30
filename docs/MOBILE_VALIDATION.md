@@ -39,7 +39,7 @@ Dans Safari paysage, le clavier et la barre d’adresse déployée peuvent laiss
 
 Les corrections bornent les menus, tiroirs, plugins, fiches et dialogues au viewport visuel, ajustent les conversations complémentaires et les statistiques, et généralisent les cibles tactiles aux commandes concernées. Le dessin Safari tolère l’absence de `isContextLost`. La commande Copier dispose d’une marge de visibilité. L’arborescence et les libellés bénéficient des corrections clavier et tactiles, et les éléments `main` imbriqués sont retirés. Les contrastes Ivory/Latte, les quatre encres Shiki et le masquage de l’indication de recherche sur mobile ont été approuvés.
 
-La politique Tab upstream est conservée. Les contrôles axe couvrent les états automatisés. Le téléphone physique, VoiceOver, TalkBack et les notifications push réelles restent à tester. La référence du dessin reste fixe à 670 px et se déplace avec Main. Flashcards reste à **40 rem**. La proposition de 51 rem attend le choix de l’utilisateur.
+La politique Tab upstream est conservée. Les contrôles axe couvrent les états automatisés. Le téléphone physique, VoiceOver, TalkBack et les notifications push réelles restent à tester. La référence du dessin reste fixe à 670 px et se déplace avec Main. La version auditée le 29 novembre utilise une table Flashcards de **40 rem** sur mobile.
 
 ## Livraison et nettoyage
 
@@ -50,6 +50,14 @@ Le wrapper strict a refusé de lancer le build avec `INCOMPLETE_IMAGE_GRAPH`, ca
 Deux contrôles indépendants Node/HTTPS passent. ChatGPT est connecté et autorisé pour un compte, sans demande en attente ni erreur. Aucun appel IA ni changement de réglage n’a été effectué pour ce contrôle. Le smoke WebKit de production mesure un document de 390 px et un bouton de navigation de 44 × 44 px, ouvre et ferme le tiroir et relève zéro erreur de page. La recherche a été exercée dans la matrice locale. La recette sur téléphone physique reste ouverte.
 
 Les processus Appium ont été arrêtés. Le simulateur QA créé pour la campagne (`4418A764…`), le disque de l’AVD QA, WebDriverAgent QA et le cache npm temporaire ont été retirés. Les outils, SDK, runtimes préexistants et preuves privées sont conservés. L’espace libre est passé d’environ 17 à 23 Gio.
+
+## Avenant du 30 novembre — validation en cours
+
+L’élargissement de la table des paquets Flashcards sur mobile a été approuvé et appliqué au candidat. Sa largeur minimale passe à 51 rem, avec 192 px minimum pour le nom et un défilement horizontal des trois colonnes. La présentation sur ordinateur est conservée.
+
+La politique approuvée fixe une expiration après 365 jours sans activité, renouvelable à l’usage, avec des écritures de renouvellement espacées d’au moins un jour. Les cookies restent limités à leur hôte et les mécanismes de révocation sont conservés. L’origine personnelle ne peut donc pas renouveler le cookie du portail.
+
+Les contrôles du candidat sont en cours. Le SHA et les résultats ci-dessus concernent la version livrée le 29 novembre.
 
 ## Historique — contrôles antérieurs à cet audit
 

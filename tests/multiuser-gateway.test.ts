@@ -121,7 +121,9 @@ test('gateway keeps every API family, stream and provider operation in the authe
       assert.equal((await response.json()).owner, owner);
       assert.equal(response.headers.get('cache-control'), 'no-store, private');
       assert.equal(response.headers.get('service-worker-allowed'), null);
-      assert(!response.headers.getSetCookie().some((cookie: string) => cookie.startsWith('__Host-lh-session=')));
+      assert.equal(sessionCookie(response), cookie);
+      assert(response.headers.getSetCookie().includes('lh-locale=en; Path=/'));
+      assert(!response.headers.getSetCookie().some((value: string) => value.includes('forged')));
     }
   }
   for (const [owner, name] of [['a', 'alice'], ['b', 'bob']] as const) for (const call of captured[owner]) {
@@ -137,6 +139,76 @@ test('gateway keeps every API family, stream and provider operation in the authe
   const account = await requestAs('a', '/api/account', { headers: { Cookie: a.cookie } });
   assert.deepEqual(Object.keys(await account.json()).sort(), ['expiresAt', 'id', 'username']);
 }));
+
+test('authorized use refreshes only the cookie for its own origin and retains upstream locale', async () => {
+  const day = 24 * 60 * 60 * 1000, year = 365 * day;
+  let time = Date.now();
+  await fixture(async ({ requestAs, portalLogin, sessionsFile }: any) => {
+    const signedIn = await portalLogin('a');
+    assert(signedIn.response.headers.getSetCookie().some((value: string) => value.includes('Max-Age=31536000')));
+    const originalDeadline = time + year;
+    time += 2 * day;
+    const committed = fs.readFileSync(sessionsFile, 'utf8');
+    for (const response of [
+      await requestAs('a', '/api/account', { headers: { Cookie: signedIn.cookie, Origin: accountOrigin('b') } }),
+      await requestAs('b', '/api/account', { headers: { Cookie: signedIn.cookie } }),
+      await requestAs('a', '/auth/logout', { method: 'POST', headers: { Cookie: signedIn.cookie, Origin: accountOrigin('a'), 'Content-Type': 'application/x-www-form-urlencoded' }, body: 'csrfToken=wrong' }),
+    ]) {
+      assert([401, 403].includes(response.status));
+      assert.equal(response.headers.getSetCookie().length, 0);
+    }
+    const crossSite = await requestAs('a', '/api/account', { headers: { Cookie: signedIn.cookie, 'Sec-Fetch-Site': 'same-site' } });
+    assert.equal(crossSite.status, 200);
+    assert.equal(sessionCookie(crossSite), '');
+    assert.equal((await crossSite.json()).expiresAt, originalDeadline);
+    assert.equal(fs.readFileSync(sessionsFile, 'utf8'), committed);
+
+    const response = await requestAs('a', '/api/settings', { headers: { Cookie: signedIn.cookie } });
+    assert.equal(response.status, 200);
+    assert.equal(sessionCookie(response), signedIn.cookie);
+    assert.equal(portalCookie(response), '');
+    assert.deepEqual(response.headers.getSetCookie(), [
+      `${signedIn.cookie}; Path=/; HttpOnly; SameSite=Lax; Max-Age=31536000; Secure`,
+      'lh-locale=en; Path=/',
+    ]);
+
+    time = originalDeadline - day;
+    const portalPage = await requestAs(null, '/auth/login', { headers: { Cookie: signedIn.portalCookie } });
+    assert.equal(portalCookie(portalPage), signedIn.portalCookie);
+    assert.equal(sessionCookie(portalPage), '');
+    assert(portalPage.headers.getSetCookie().some((value: string) => value.startsWith('__Host-lh-login=')));
+
+    time = originalDeadline;
+    const account = await requestAs('a', '/api/account', { headers: { Cookie: signedIn.cookie } });
+    assert.equal(account.status, 200);
+    assert.equal((await account.json()).expiresAt, time + year);
+  }, { now: () => time });
+});
+
+test('SSE authorization rechecks cannot keep an inactive session alive', async () => {
+  const day = 24 * 60 * 60 * 1000, year = 365 * day;
+  let time = Date.now();
+  await fixture(async ({ requestAs, login, sessionsFile }: any) => {
+    const signedIn = await login('a');
+    const response = await requestAs('a', '/api/events', { headers: { Cookie: signedIn.cookie } });
+    assert.equal(response.status, 200);
+    const reader = response.body!.getReader();
+    try {
+      assert.equal((await reader.read()).done, false);
+      const committed = fs.readFileSync(sessionsFile, 'utf8');
+      time += year - 1;
+      await new Promise(resolve => setTimeout(resolve, 65));
+      assert.equal(fs.readFileSync(sessionsFile, 'utf8'), committed);
+      time++;
+      await assertStreamClosed(reader);
+      const expired = await requestAs('a', '/api/account', { headers: { Cookie: signedIn.cookie } });
+      assert.equal(expired.status, 401);
+      assert.equal(sessionCookie(expired), '');
+    } finally {
+      await reader.cancel().catch(() => {});
+    }
+  }, { now: () => time });
+});
 
 test('gateway protects every private path and refuses host/origin and CSRF bypasses', async () => fixture(async ({ requestAs, requestHost, login, captured }: any) => {
   const a = await login('a');

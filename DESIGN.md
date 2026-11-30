@@ -116,6 +116,8 @@ Sur l’hébergement multiutilisateur, chaque compte possède une origine distin
 
 La navigation distingue « Fiches pratiques », « Révision rapide » et les « Fiches de révision » du plugin Flashcards. Le compagnon de session est une divulgation non modale via `Collapsible`, fermée au départ et montée uniquement à l’ouverture ; il ne déplace pas les questions dans le flux de conversation. Les réglages restent dans la fenêtre Général. La taille des contrôles s’adapte au toucher sans modifier la palette, les polices ou la piste des anciens switches.
 
+Dans Flashcards, la table des paquets sur mobile a une largeur minimale de 51 rem et la colonne du nom une largeur minimale de 192 px. Les trois colonnes se parcourent par défilement horizontal dans la table. La présentation sur ordinateur est conservée.
+
 Les rappels ouvrent leur formulaire dans un `HostDialog` imbriqué ; le brouillon garde ses valeurs lors d’un conflit ou d’un changement de langue. Les horaires utilisent des champs natifs `time` et la langue de notification un `select` natif : leurs popups restent sous l’autorité de l’OS. Désabonner un appareil possède sa confirmation distincte dans le même système de fenêtres.
 
 ## Do's and Don'ts

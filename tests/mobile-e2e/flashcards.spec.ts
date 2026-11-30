@@ -155,6 +155,7 @@ for (const locale of ["fr", "en"] as const) {
 				await expect(label).toBeVisible();
 				if (await page.evaluate(() => matchMedia("(pointer: coarse)").matches)) {
 					await expect(label).toHaveCSS("white-space", "normal");
+					await expect.poll(() => label.evaluate(element => element.getBoundingClientRect().width)).toBeGreaterThanOrEqual(192);
 					await expect.poll(() => label.evaluate(element => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(1);
 				}
 			}

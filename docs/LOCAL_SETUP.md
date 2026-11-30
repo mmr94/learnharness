@@ -12,6 +12,12 @@ Le paquet standalone compilé depuis `8acb3fb1a09e5f0745d25a1ff92e0f104307ac92` 
 
 La matrice Playwright finale compte 189 cas, dont 178 réussis et 11 ignorés selon la plateforme, sans échec. La version `20261129-mobile-audit-final` est déployée, avec transaction `COMMITTED` et contrôles indépendants réussis. La passerelle `17a050580426` est conservée. Les contrôles natifs ont exercé les PWA installées, le clavier iOS et Android et les glissements Appium. Les ressources temporaires créées pour cette campagne ont été retirées et les outils préexistants sont conservés. [Résultats de l’audit](MOBILE_VALIDATION.md) · [Préparation du banc de test](MOBILE_QA_SETUP.md)
 
+### Avenant du 30 novembre
+
+Le candidat élargit la table des paquets Flashcards sur mobile à 51 rem, avec un minimum de 192 px pour le nom et un défilement horizontal des trois colonnes. La présentation sur ordinateur est conservée.
+
+La politique de session approuvée prévoit 365 jours depuis la dernière activité, avec renouvellement à l’usage et une écriture de renouvellement au plus par jour. Les révocations restent disponibles et les cookies restent limités à leur hôte. Une visite sur l’origine personnelle ne renouvelle pas le cookie du portail. La validation du candidat est en cours. [Détails de l’avenant](MOBILE_VALIDATION.md#avenant-du-30-novembre--validation-en-cours)
+
 ## Dépôt et environnement
 
 - Fork : [mmr94/learnharness](https://github.com/mmr94/learnharness)

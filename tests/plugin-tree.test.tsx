@@ -332,6 +332,31 @@ test("Space selects only the host checkbox of a row or its selection prefix, nev
 	const plain = treeRow("plain"); await f.pointer(plain); assert.equal((await f.key(plain, " ")).defaultPrevented, false);
 });
 
+test("pointer down on a label associated with an input highlights its row without moving focus or scrolling", async () => {
+	const custom: PluginUiContent = container => {
+		container.innerHTML = '<label><span>Wrapped input</span><input type="checkbox"></label><label for="plugin-input"><span>Explicit input</span></label><input id="plugin-input" type="checkbox"><label><span>Unassociated text</span></label>';
+		const [wrapped, explicit] = container.querySelectorAll("label");
+		// Linkedom does not implement the browser's label.control association.
+		Object.defineProperty(wrapped!, "control", { value: wrapped!.querySelector("input") });
+		Object.defineProperty(explicit!, "control", { value: container.querySelector("#plugin-input") });
+	};
+	const f = await fixture(props([{ key: "other", content: "Previously focused row" }, { key: "labeled", content: custom }]));
+	const other = treeRow("other"), labeled = treeRow("labeled");
+	let scrolls = 0;
+	labeled.scrollIntoView = () => { scrolls++; };
+	await f.pointer(other);
+	const [wrapped, explicit, unassociated] = labeled.querySelectorAll("label span");
+	for (const target of [wrapped!, explicit!]) {
+		await f.pointer(target);
+		assert.equal(labeled.dataset.pluginTreeActive, "true");
+		assert.ok(document.activeElement === other, "the label's native activation keeps ownership of focus");
+		assert.equal(scrolls, 0);
+	}
+	await f.pointer(unassociated!);
+	assert.ok(document.activeElement === labeled, "an unassociated label still behaves as row content");
+	assert.equal(scrolls, 1);
+});
+
 test("typing retains caret keys and plugin key claims win, while unclaimed arrows from buttons follow native row navigation", async () => {
 	const custom: PluginUiContent = container => {
 		container.innerHTML = '<input aria-label="Text"><textarea aria-label="Area"></textarea><select aria-label="Options"><option>First</option><option>Second</option></select><div contenteditable="true" tabindex="0">Editable</div><div contenteditable="plaintext-only" tabindex="0">Plain editable</div><div contenteditable="" tabindex="0">Empty-attribute editable</div><button type="button">Plugin button</button><div tabindex="0" role="slider">Custom widget</div>';

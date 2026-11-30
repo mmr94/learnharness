@@ -143,6 +143,7 @@ test('sessions persist hashes only, reload after restart and remain attached to 
   assert.equal(restarted.getSession('x'.repeat(43), f.store), null);
   assert.equal(restarted.revokeSession(a.token), true);
   assert.equal(restarted.getSession(a.token, f.store), null);
+  assert.equal(restarted.renewSession(a.token, f.store), null);
   assert.equal(restarted.getSession(b.token, f.store)?.user.id, 'beta');
   if (process.platform !== 'win32') assert.equal(fs.statSync(f.sessionsFile).mode & 0o777, 0o600);
 });
@@ -156,14 +157,57 @@ test('expiration, security-version changes and disabled users immediately invali
   const b = sessions.createSession(f.store.getById('beta'));
   await f.store.setPassword('alpha', WRONG);
   assert.equal(sessions.getSession(a.token, f.store), null);
+  assert.equal(sessions.renewSession(a.token, f.store), null);
   assert.equal(sessions.getSession(b.token, f.store)?.user.id, 'beta');
   f.store.setEnabled('beta', false);
   assert.equal(sessions.getSession(b.token, f.store), null);
+  assert.equal(sessions.renewSession(b.token, f.store), null);
   f.store.setEnabled('beta', true);
   assert.equal(sessions.getSession(b.token, f.store), null);
   const fresh = sessions.createSession(f.store.getById('beta'));
   time += 1000;
   assert.equal(sessions.getSession(fresh.token, f.store), null);
+});
+
+test('only live legacy sessions migrate and their sliding deadlines survive a restart', t => {
+  const f = fixture(t);
+  writePrivateJson(f.file, { version: 1, users: [account()] });
+  const hour = 60 * 60 * 1000, day = 24 * hour, year = 365 * day;
+  let time = 100000;
+  const now = () => time;
+  const user = f.store.getById('alpha');
+  const legacy = createSessionStore(f.sessionsFile, { now, ttlMs: 12 * hour });
+  const idle = legacy.createSession(user);
+  const portal = legacy.createSession(user);
+  const portalId = legacy.getSession(portal.token, f.store)!.session.id;
+  const child = legacy.createSession(user, { parentHash: portalId });
+  const sibling = legacy.createSession(user, { parentHash: portalId });
+  const current = createSessionStore(f.sessionsFile, { now });
+
+  time += hour;
+  assert.equal(current.getSession(child.token, f.store)?.session.expiresAt, child.expiresAt);
+  const migratedExpiry = time + year;
+  assert.equal(current.renewSession(child.token, f.store)?.session.expiresAt, migratedExpiry);
+  assert.equal(current.getSession(portal.token, f.store)?.session.expiresAt, migratedExpiry);
+  assert.equal(current.getSession(sibling.token, f.store)?.session.expiresAt, sibling.expiresAt);
+  const inode = fs.statSync(f.sessionsFile).ino;
+  time = idle.expiresAt;
+  assert.equal(current.renewSession(idle.token, f.store), null);
+  assert.equal(current.renewSession(sibling.token, f.store), null);
+  assert.equal(current.renewSession(child.token, f.store)?.session.expiresAt, migratedExpiry);
+  assert.equal(fs.statSync(f.sessionsFile).ino, inode);
+
+  time = migratedExpiry - day;
+  const restarted = createSessionStore(f.sessionsFile, { now });
+  assert.equal(restarted.getSession(child.token, f.store)?.session.expiresAt, migratedExpiry);
+  const renewedExpiry = time + year;
+  assert.equal(restarted.renewSession(child.token, f.store)?.session.expiresAt, renewedExpiry);
+  time = migratedExpiry;
+  assert.equal(restarted.getSession(child.token, f.store)?.session.expiresAt, renewedExpiry);
+  assert.equal(restarted.getSession(portal.token, f.store)?.session.expiresAt, renewedExpiry);
+  time = renewedExpiry;
+  assert.equal(restarted.renewSession(child.token, f.store), null);
+  assert.equal(restarted.renewSession(portal.token, f.store), null);
 });
 
 test('revoking one user preserves other sessions; corrupt session storage is never reset silently', t => {
@@ -258,6 +302,7 @@ test('revoking a root invalidates its children while independent roots and anoth
   const beta = sessions.createSession(f.store.getById('beta'));
   assert.equal(sessions.revokeSession(portal.token), true);
   assert.equal(sessions.getSession(child.token, f.store), null);
+  assert.equal(sessions.renewSession(child.token, f.store), null);
   assert.equal(sessions.getSession(independent.token, f.store)?.user.id, 'alpha');
   assert.equal(sessions.getSession(beta.token, f.store)?.user.id, 'beta');
 });

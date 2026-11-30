@@ -3,7 +3,8 @@ import { accountAuthorityHash, readPrivateJson, validUserId, writePrivateJson } 
 
 const TOKEN_PATTERN = /^[A-Za-z0-9_-]{43}$/;
 const HASH_PATTERN = /^[a-f0-9]{64}$/;
-export const SESSION_TTL_MS = 12 * 60 * 60 * 1000;
+const DAY_MS = 24 * 60 * 60 * 1000;
+export const SESSION_TTL_MS = 365 * DAY_MS;
 const hashToken = token => createHash('sha256').update(token).digest('hex');
 function equalHashes(left, right) { return timingSafeEqual(Buffer.from(left, 'hex'), Buffer.from(right, 'hex')); }
 function validTime(value) { return Number.isSafeInteger(value) && value >= 0; }
@@ -26,9 +27,32 @@ function validateSessions(value) {
 
 /** One gateway process owns this file; it never stores raw bearer tokens. */
 export function createSessionStore(file, { now = Date.now, ttlMs = SESSION_TTL_MS, requirePrivateMode = true } = {}) {
-  if (!Number.isSafeInteger(ttlMs) || ttlMs <= 0 || ttlMs > 7 * 24 * 60 * 60 * 1000) throw new Error('Invalid session lifetime.');
+  if (!Number.isSafeInteger(ttlMs) || ttlMs <= 0 || ttlMs > SESSION_TTL_MS) throw new Error('Invalid session lifetime.');
+  const renewalIntervalMs = Math.min(DAY_MS, Math.ceil(ttlMs / 2));
   const read = () => validateSessions(readPrivateJson(file, { allowMissing: true, empty: { version: 1, sessions: [] }, requirePrivateMode }));
   const write = value => writePrivateJson(file, validateSessions(value));
+  function findSession(token, accounts, renew) {
+    if (typeof token !== 'string' || !TOKEN_PATTERN.test(token)) return null;
+    const hash = hashToken(token), registry = read(), currentTime = now();
+    const session = registry.sessions.find(entry => equalHashes(entry.tokenHash, hash));
+    if (!validTime(currentTime) || !session || session.createdAt > currentTime || session.expiresAt <= currentTime) return null;
+    const user = accounts.getById(session.userId);
+    if (!user?.enabled || user.sessionVersion !== session.sessionVersion || !equalHashes(accountAuthorityHash(user), session.authorityHash)) return null;
+    const parent = session.parentHash === null ? null : registry.sessions.find(entry => equalHashes(entry.tokenHash, session.parentHash));
+    if (session.parentHash !== null) {
+      if (!parent || parent.parentHash !== null || parent.userId !== session.userId || parent.sessionVersion !== session.sessionVersion || parent.createdAt > currentTime || parent.expiresAt <= currentTime || session.expiresAt > parent.expiresAt || !equalHashes(parent.authorityHash, session.authorityHash)) return null;
+    }
+    const renewedExpiry = currentTime + ttlMs;
+    const renewalDue = validTime(renewedExpiry) && renewedExpiry - session.expiresAt >= renewalIntervalMs;
+    if (renew && renewalDue) {
+      // A child can stay active on its own origin. Extend its parent in the
+      // same write, while preserving each sibling's independent expiry.
+      if (parent && parent.expiresAt < renewedExpiry) parent.expiresAt = renewedExpiry;
+      session.expiresAt = renewedExpiry;
+      write(registry);
+    }
+    return { user, renewalDue: !renew && renewalDue, session: { id: session.tokenHash, userId: session.userId, createdAt: session.createdAt, expiresAt: session.expiresAt, sessionVersion: session.sessionVersion, parentHash: session.parentHash } };
+  }
   return {
     file,
     /** @param {any} user @param {{parentHash?: string|null}} [options] */
@@ -49,19 +73,8 @@ export function createSessionStore(file, { now = Date.now, ttlMs = SESSION_TTL_M
       write(next);
       return { token, expiresAt, userId: user.id, parentHash };
     },
-    getSession(token, accounts) {
-      if (typeof token !== 'string' || !TOKEN_PATTERN.test(token)) return null;
-      const hash = hashToken(token), registry = read(), currentTime = now();
-      const session = registry.sessions.find(entry => equalHashes(entry.tokenHash, hash));
-      if (!validTime(currentTime) || !session || session.createdAt > currentTime || session.expiresAt <= currentTime) return null;
-      const user = accounts.getById(session.userId);
-      if (!user?.enabled || user.sessionVersion !== session.sessionVersion || !equalHashes(accountAuthorityHash(user), session.authorityHash)) return null;
-      if (session.parentHash !== null) {
-        const parent = registry.sessions.find(entry => equalHashes(entry.tokenHash, session.parentHash));
-        if (!parent || parent.parentHash !== null || parent.userId !== session.userId || parent.sessionVersion !== session.sessionVersion || parent.createdAt > currentTime || parent.expiresAt <= currentTime || session.expiresAt > parent.expiresAt || !equalHashes(parent.authorityHash, session.authorityHash)) return null;
-      }
-      return { user, session: { id: session.tokenHash, userId: session.userId, createdAt: session.createdAt, expiresAt: session.expiresAt, sessionVersion: session.sessionVersion, parentHash: session.parentHash } };
-    },
+    getSession: (token, accounts) => findSession(token, accounts, false),
+    renewSession: (token, accounts) => findSession(token, accounts, true),
     revokeSession(token) {
       if (typeof token !== 'string' || !TOKEN_PATTERN.test(token)) return false;
       const hash = hashToken(token), next = read();

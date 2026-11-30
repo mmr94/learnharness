@@ -158,7 +158,8 @@ export async function createGateway(options) {
     throw new Error('An HTTPS public origin is required.');
   }
   const accounts = options.accounts ?? createAccountStore(options.usersFile);
-  const sessions = options.sessions ?? createSessionStore(options.sessionsFile);
+  const now = options.now ?? Date.now;
+  const sessions = options.sessions ?? createSessionStore(options.sessionsFile, { now });
   const handoffs = options.handoffs ?? createHandoffStore(options.handoffsFile ?? path.join(path.dirname(options.sessionsFile), 'handoffs.json'));
   accounts.read(); // Refuse malformed/missing account configuration before listening.
   const limiter = options.limiter ?? createLoginLimiter();
@@ -209,6 +210,14 @@ export async function createGateway(options) {
       res.writeHead(status, { 'Content-Type': 'text/html; charset=utf-8' }); res.end(html);
     };
     const redirect = target => { res.writeHead(303, { Location: target }); res.end(); };
+    const sessionCookie = (name, token, expiresAt) => authCookie(name, token, (expiresAt - now()) / 1000, secure);
+    const renew = (token, authenticated) => {
+      if (!authenticated.renewalDue) return authenticated.session.expiresAt;
+      const identity = sessions.renewSession(token, accounts);
+      if (!identity) throw Object.assign(new Error('Session is unavailable.'), { status: 401 });
+      return identity.session.expiresAt;
+    };
+    const refreshCookie = (name, token, expiresAt) => res.appendHeader('Set-Cookie', sessionCookie(name, token, expiresAt));
     try {
       if (req.url === '/auth/health' && req.method === 'GET' && ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(req.socket.remoteAddress ?? '')) { sendJson(200, { ok: true }); return; }
       // A direct request cannot choose another authority through an absolute URL
@@ -229,9 +238,9 @@ export async function createGateway(options) {
       const cookies = parseCookies(req.headers.cookie);
       const locale = localeOf(url, cookies);
       const token = privateCookie(cookies, SESSION_COOKIE, secure);
-      const identity = typeof token === 'string' ? sessions.getSession(token, accounts) : null;
-      const authenticated = addressed.userId && identity?.user.id === addressed.userId ? identity : null;
       const sameOrigin = req.headers.origin === requestOrigin && (!req.headers['sec-fetch-site'] || req.headers['sec-fetch-site'] === 'same-origin');
+      const fetchSite = req.headers['sec-fetch-site'];
+      const mayRefresh = !fetchSite || fetchSite === 'same-origin' || fetchSite === 'none';
       const isHandoff = url.pathname === '/auth/handoff' && req.method === 'POST' && addressed.userId;
       const centralHandoff = isHandoff && req.headers.origin === origin.origin && (!req.headers['sec-fetch-site'] || req.headers['sec-fetch-site'] === 'same-site');
       if (MUTATIONS.has(req.method) && !(isHandoff ? centralHandoff : sameOrigin)) { sendJson(403, { error: 'Same-origin request required.' }); return; }
@@ -261,6 +270,11 @@ export async function createGateway(options) {
       if (url.pathname === '/auth/login' && req.method === 'GET') {
         const csrfToken = opaque(), nonce = opaque();
         res.setHeader('Set-Cookie', authCookie(LOGIN_COOKIE, csrfToken, 600, secure));
+        if (!addressed.userId && (!req.headers.origin || sameOrigin) && mayRefresh) {
+          const portal = privateCookie(cookies, PORTAL_COOKIE, secure);
+          const identity = sessions.getSession(portal, accounts);
+          if (identity?.session.parentHash === null) refreshCookie(PORTAL_COOKIE, portal, renew(portal, identity));
+        }
         sendHtml(200, renderLogin({ locale, next: safeInternalNext(url.searchParams.get('next')), csrfToken, nonce }), nonce); return;
       }
       if (url.pathname === '/auth/login' && req.method === 'POST') {
@@ -298,7 +312,7 @@ export async function createGateway(options) {
           const portal = sessions.createSession(user);
           const { ticket } = handoffs.create(user, next, { parentHash: digest(portal.token) });
           const action = `${origin.protocol}//${user.id}.${origin.host}/auth/handoff`;
-          res.setHeader('Set-Cookie', [authCookie(PORTAL_COOKIE, portal.token, Math.max(0, (portal.expiresAt - Date.now()) / 1000), secure), authCookie(LOGIN_COOKIE, '', 0, secure)]);
+          res.setHeader('Set-Cookie', [sessionCookie(PORTAL_COOKIE, portal.token, portal.expiresAt), authCookie(LOGIN_COOKIE, '', 0, secure)]);
           const nonce = opaque();
           sendHtml(200, renderHandoff({ locale: chosenLocale, action, ticket, nonce, baseOrigin: origin.origin }), nonce, new URL(action).origin); return;
         }
@@ -306,8 +320,7 @@ export async function createGateway(options) {
         // session, including its existing SSE connections, never other devices.
         if (typeof token === 'string') { sessions.revokeSession(token); closeSession(token); }
         const session = sessions.createSession(user);
-        const maxAge = Math.max(0, (session.expiresAt - Date.now()) / 1000);
-        res.setHeader('Set-Cookie', [authCookie(SESSION_COOKIE, session.token, maxAge, secure), authCookie(LOGIN_COOKIE, '', 0, secure), `lh-locale=${chosenLocale}; Path=/; Max-Age=31536000; SameSite=Lax${secure ? '; Secure' : ''}`]);
+        res.setHeader('Set-Cookie', [sessionCookie(SESSION_COOKIE, session.token, session.expiresAt), authCookie(LOGIN_COOKIE, '', 0, secure), `lh-locale=${chosenLocale}; Path=/; Max-Age=31536000; SameSite=Lax${secure ? '; Secure' : ''}`]);
         // The account owns this origin permanently. Reauthentication clears
         // cached code and app-owned drafts, while preserving the trusted push
         // worker and its browser subscription. Explicit logout still clears
@@ -322,16 +335,20 @@ export async function createGateway(options) {
         const chosenLocale = form.get('lang') === 'en' ? 'en' : form.get('lang') === 'fr' ? 'fr' : locale;
         if (typeof token === 'string') { sessions.revokeSession(token); closeSession(token); }
         const session = sessions.createSession(accepted.user, { parentHash: accepted.parentHash });
-        res.setHeader('Set-Cookie', [authCookie(SESSION_COOKIE, session.token, Math.max(0, (session.expiresAt - Date.now()) / 1000), secure), `lh-locale=${chosenLocale}; Path=/; Max-Age=31536000; SameSite=Lax${secure ? '; Secure' : ''}`]);
+        res.setHeader('Set-Cookie', [sessionCookie(SESSION_COOKIE, session.token, session.expiresAt), `lh-locale=${chosenLocale}; Path=/; Max-Age=31536000; SameSite=Lax${secure ? '; Secure' : ''}`]);
         res.setHeader('Clear-Site-Data', '"cache"');
         const nonce = opaque(); sendHtml(200, renderLogoutPage({ locale: chosenLocale, next: accepted.next, nonce, signedIn: true }), nonce); return;
       }
       // Same-site subdomains still have distinct browser authorities.
       if (req.headers.origin && req.headers.origin !== requestOrigin) { sendJson(403, { error: 'Same-origin request required.' }); return; }
+      const identity = addressed.userId ? sessions.getSession(token, accounts) : null;
+      const authenticated = identity?.user.id === addressed.userId ? identity : null;
       if (url.pathname === '/api/account') {
         if (req.method !== 'GET') { sendJson(405, { error: 'Unsupported method.' }); return; }
         if (!authenticated) { sendJson(401, { code: 'auth_required' }); return; }
-        sendJson(200, { id: authenticated.user.id, username: authenticated.user.username, expiresAt: authenticated.session.expiresAt }); return;
+        const expiresAt = mayRefresh ? renew(token, authenticated) : authenticated.session.expiresAt;
+        if (mayRefresh) refreshCookie(SESSION_COOKIE, token, expiresAt);
+        sendJson(200, { id: authenticated.user.id, username: authenticated.user.username, expiresAt }); return;
       }
       if (!authenticated) {
         if (url.pathname.startsWith('/api/') || req.headers.accept?.includes('application/json')) sendJson(401, { code: 'auth_required' });
@@ -339,6 +356,7 @@ export async function createGateway(options) {
         return;
       }
       if (url.pathname === '/auth/account' && req.method === 'GET') {
+        if (mayRefresh) refreshCookie(SESSION_COOKIE, token, renew(token, authenticated));
         const nonce = opaque(); sendHtml(200, renderAccount({ locale, username: authenticated.user.username, csrfToken: csrfForSession(token), nonce }), nonce); return;
       }
       if (url.pathname === '/auth/logout' && req.method === 'POST') {
@@ -364,6 +382,7 @@ export async function createGateway(options) {
       const target = backendTarget(user);
       const length = Number(req.headers['content-length']);
       if (Number.isFinite(length) && length > MAX_PROXY_BODY) { sendJson(413, { error: 'Request too large.' }); return; }
+      const expiresAt = mayRefresh ? renew(token, authenticated) : null;
       const headers = Object.fromEntries(Object.entries(req.headers).filter(([name]) => !HOP_HEADERS.has(name) && !name.startsWith('x-forwarded-') && !name.startsWith('x-lh-account-') && name !== 'forwarded' && name !== 'authorization'));
       const connectionTokens = String(req.headers.connection ?? '').split(',').map(value => value.trim().toLowerCase());
       for (const name of connectionTokens) delete headers[name];
@@ -386,7 +405,8 @@ export async function createGateway(options) {
         // Preserve only app-owned locale cookies; a runtime must never replace
         // a gateway session, even through a forged response header.
         const allowedCookies = (reply.headers['set-cookie'] ?? []).filter(value => /^lh-locale=/.test(value) && !/;\s*domain=/i.test(value));
-        if (allowedCookies.length) res.setHeader('Set-Cookie', allowedCookies);
+        if (expiresAt !== null && expiresAt - now() >= 1000) refreshCookie(SESSION_COOKIE, token, expiresAt);
+        if (allowedCookies.length) res.appendHeader('Set-Cookie', allowedCookies);
         sensitiveHeaders(res);
         res.writeHead(reply.statusCode ?? 502);
         reply.pipe(res);

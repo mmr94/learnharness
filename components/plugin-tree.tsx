@@ -115,7 +115,9 @@ export function PluginTree({ label, rows, header, columns = [], signal, onError,
 		pendingEnter.current = null;
 		if (event.defaultPrevented) return;
 		const control = target.closest("button,input,textarea,select,a[href],[contenteditable]:not([contenteditable='false']),[tabindex],[role='button'],[role='checkbox'],[role='switch'],[role='slider'],[role='textbox'],[role='combobox'],[role='listbox'],[role='menuitem']");
-		highlight(row.dataset.pluginTreeRow!, !control || control === row);
+		const label = target.closest<HTMLLabelElement>("label");
+		const labelsInput = label?.control?.matches("input");
+		highlight(row.dataset.pluginTreeRow!, !labelsInput && (!control || control === row));
 	};
 	let selectionColumn = false;
 	let disclosureColumn = false;
