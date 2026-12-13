@@ -5,7 +5,7 @@ import { renderWithInteractionLayers as renderToStaticMarkup } from "./interacti
 import { afterEach, beforeEach, describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { DraftShell, startDraftSession } from "../components/new-session.tsx";
-import { clearOpeningPrompt, readOpeningPrompt, OPENING_PROMPT_FAILURE } from "../components/opening-prompt.ts";
+import { clearOpeningPrompt, readOpeningPrompt, readOpeningPromptEntry, OPENING_PROMPT_FAILURE } from "../components/opening-prompt.ts";
 
 const originalStorage = Object.getOwnPropertyDescriptor(globalThis, "sessionStorage");
 beforeEach(() => {
@@ -40,6 +40,13 @@ function fakeFetch(id: string) {
 }
 
 describe("startDraftSession — the create-on-send contract", () => {
+	it("creates an image-only draft without including bytes in the title or route", async () => {
+		const { f, calls } = fakeFetch("photo");
+		const images = [{ type: "image" as const, mimeType: "image/jpeg", data: "aGVsbG8=" }];
+		assert.equal(await startDraftSession(" ", f, undefined, undefined, undefined, undefined, images), "/chat/photo");
+		assert.deepEqual(calls, [{ url: "/api/chats", method: "POST", body: { title: "" } }]);
+		assert.deepEqual(readOpeningPromptEntry("photo"), { text: "", attempted: false, images });
+	});
 	it("creates the session titled with the first message and returns a short path", async () => {
 		const { f, calls } = fakeFetch("c_new");
 		const target = await startDraftSession("teach me orbital mechanics", f);

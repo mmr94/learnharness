@@ -37,6 +37,9 @@ import { AnsweredCard } from "@/components/answered-card";
 import { MalformedQuestion } from "@/components/malformed-question";
 import { SubagentSteerCard } from "@/components/artifacts/steer-card";
 import { ChatSessionComposer } from "@/components/composer";
+import { useMobilePhotos } from "./mobile-photos";
+import type { ImageContent } from "@earendil-works/pi-ai";
+import { useSidebar } from "@/components/sidebar";
 import { useEnterSubmits } from "@/components/enter-submits";
 import { blurAfterPointerClick } from "@/components/focus-hygiene";
 import { dockStateKey } from "@/components/dock-state-key";
@@ -340,6 +343,7 @@ export function Chat({
 	initialConfigured?: boolean;
 }) {
 	const tr = useTranslate();
+	const { mobile } = useSidebar();
 	// Reattach plumbing (background-turn runner wave): the hook holds the
 	// settled terminal's callback — a stable ref assigned below, once
 	// syncFromServer exists (refs, not closures: no stale capture).
@@ -732,6 +736,8 @@ export function Chat({
 	const phases = useMemo(() => phaseTimeline(messages), [messages]);
 
 	const [composerDraftRevision, setComposerDraftRevision] = useState(0);
+	const photos = useMobilePhotos();
+	const { restore: restorePhotos, capture: capturePhotos, accepted: acceptPhotos } = photos;
 	/* The composer draft ref is synchronous, so sends and dictation flushes
 	 * read the latest text without a parent render per input event. Explicit
 	 * resets still bump a revision so the local field can sync. */
@@ -758,7 +764,7 @@ export function Chat({
 	 *  Auto-continuations (probe answers) never set it — their refusal
 	 *  opens recovery with no replay. */
 	const draftRef = useRef<string | null>(null);
-	const openingDraftRef = useRef<string | null>(null);
+	const openingDraftRef = useRef<{ text: string; images: readonly ImageContent[] } | null>(null);
 	const [openingError, setOpeningError] = useState(false);
 	const openingMountedRef = useRef(false);
 	useEffect(() => {
@@ -859,48 +865,69 @@ export function Chat({
 			}, attempt.accepted, undefined, attempt.refused);
 		});
 	};
-	const prepareText = (supplied?: string, openingAccepted?: () => void, beforePost?: (captured: string) => boolean) => {
+	const prepareText = (supplied?: string, opening?: {
+		images: readonly ImageContent[];
+		accepted(): void;
+		beforePost(captured: string): boolean;
+	}) => {
 		const target = textTarget();
 		if (!target || pendingRef.current || pluginOwnsDock || activeProblemRef.current || compacting) return Promise.resolve(false);
+		if (supplied === undefined && photos.isBusy()) return Promise.resolve(false);
 		if (!busyRef.current && zeroKeys) { setSetupOpen(true); return Promise.resolve(false); }
 		if (!busyRef.current && selectedModelUnavailable(catalog, selectedModel)) { openModelPicker(); return Promise.resolve(false); }
+		// Freeze the learner's selection before dictation and interceptors await.
+		// Supplied actions (for example a plugin prompt) never borrow the draft.
+		const images = opening?.images ?? (supplied === undefined ? capturePhotos() : []);
 		let captured = "", capturedRevision = 0;
-		return runSubmission(target, () => { capturedRevision = composerEditRevision.current; return { type: "text", content: { text: captured = supplied ?? textRef.current.trim(), images: [] } }; }, () => submissionLive.current.ready && !pendingQuestionOf(submissionLive.current.nativeMessages) && !pendingPluginQuestionOf(submissionLive.current.nativeMessages) && !activeProblemOf(submissionLive.current.nativeMessages), async (prepared, attempt) => {
+		return runSubmission(target, () => {
+			capturedRevision = composerEditRevision.current;
+			captured = supplied ?? textRef.current.trim();
+			return { type: "text", content: { text: captured, images } };
+		}, () => submissionLive.current.ready && !pendingQuestionOf(submissionLive.current.nativeMessages) && !pendingPluginQuestionOf(submissionLive.current.nativeMessages) && !activeProblemOf(submissionLive.current.nativeMessages), async (prepared, attempt) => {
 			if (prepared.type !== "text") return false;
 			if (!prepared.content.text.trim() && !prepared.content.images.length) throw new Error("Message text or images are required. Your input has been kept.");
-			if (beforePost && !beforePost(captured)) { attempt.cancel(); return false; }
+			if (opening && !opening.beforePost(captured)) { attempt.cancel(); return false; }
 			draftRef.current = captured;
-			const accepted = () => { if (composerEditRevision.current === capturedRevision && textRef.current.trim() === captured) applyText(""); openingAccepted?.(); attempt.accepted(); };
+			const accepted = () => {
+				if (composerEditRevision.current === capturedRevision && textRef.current.trim() === captured) applyText("");
+				if (images.length) acceptPhotos(images);
+				opening?.accepted();
+				attempt.accepted();
+			};
 			attempt.deliver();
 			if (busyRef.current) return steer(prepared.content.text, prepared.content.images, accepted, attempt.refused);
 			return send({ type: "text", text: prepared.content.text, ...(prepared.content.images.length ? { images: prepared.content.images.map(image => ({ ...image })) } : {}) }, accepted, undefined, attempt.refused);
 		});
 	};
 
-	const deliverOpeningPrompt = (prompt: string, captureNative = false) => {
-		let submitted = prompt;
-		openingDraftRef.current = prompt;
+	const deliverOpeningPrompt = (prompt: string, images: readonly ImageContent[], captureNative = false) => {
+		const opening = { text: prompt, images };
+		openingDraftRef.current = opening;
 		// Persist uncertainty BEFORE the POST: another mount must restore,
 		// not race the still-arriving request. No storage means no auto-send.
-		if (!stashOpeningPrompt(chatId, prompt, true)) {
+		if (!stashOpeningPrompt(chatId, prompt, true, images)) {
 			applyText(prompt);
 			setOpeningError(true);
 			return;
 		}
 		setOpeningError(false);
 		draftRef.current = prompt; // The existing 503 flow must restore it too.
-		void prepareText(captureNative ? undefined : prompt, () => {
-			clearOpeningPrompt(chatId);
-			openingDraftRef.current = null;
-			if (draftRef.current === submitted) draftRef.current = null;
-		}, captured => {
-			submitted = captured; openingDraftRef.current = captured;
-			const saved = stashOpeningPrompt(chatId, captured, true);
-			if (!saved) setOpeningError(true);
-			return saved;
+		void prepareText(captureNative ? undefined : prompt, {
+			images,
+			accepted() {
+				clearOpeningPrompt(chatId);
+				openingDraftRef.current = null;
+				if (draftRef.current === opening.text) draftRef.current = null;
+			},
+			beforePost(captured) {
+				opening.text = captured;
+				const saved = stashOpeningPrompt(chatId, captured, true, images);
+				if (!saved) setOpeningError(true);
+				return saved;
+			},
 		}).then(accepted => {
-			if (!accepted && openingMountedRef.current && openingDraftRef.current === prompt && !textRef.current) {
-				applyText(prompt);
+			if (!accepted && openingMountedRef.current && openingDraftRef.current === opening && !textRef.current) {
+				applyText(opening.text);
 			}
 		});
 	};
@@ -913,20 +940,25 @@ export function Chat({
 			() => {
 				sentInitial.current = true;
 				const entry = readOpeningPromptEntry(chatId);
-				const prompt = initialPrompt || entry?.text; // Legacy links still work.
-				if (!initialPromptOwed(initialMessages, prompt)) {
+				const prompt = initialPrompt || entry?.text || ""; // Legacy links still work.
+				// A URL-supplied prompt must not acquire photos from a stored draft.
+				const storedImages = !initialPrompt ? entry?.images : undefined;
+				if (!initialPromptOwed(initialMessages, prompt, storedImages)) {
 					if (initialMessages.some(m => m.role === "user" || m.role === "assistant")) clearOpeningPrompt(chatId);
 					return;
 				}
-				openingDraftRef.current = prompt!;
+				// Acknowledgment clears only the exact objects in the restored draft.
+				if (storedImages?.length) restorePhotos(storedImages);
+				const images = storedImages?.length ? capturePhotos() : [];
 				if (entry?.attempted || initiallyInFlight) {
-					applyText(prompt!); // Interrupted start: the learner explicitly resends.
+					openingDraftRef.current = { text: prompt, images };
+					applyText(prompt); // Interrupted start: the learner explicitly resends.
 					return;
 				}
-				deliverOpeningPrompt(prompt!);
+				deliverOpeningPrompt(prompt, images);
 			},
 		);
-	}, [chatId, initialPrompt, initialMessages, initiallyInFlight, surfaceTarget, deliverOpeningPrompt, applyText]);
+	}, [chatId, initialPrompt, initialMessages, initiallyInFlight, surfaceTarget, deliverOpeningPrompt, applyText, restorePhotos, capturePhotos]);
 
 	useEffect(() => {
 		if (!hasConfirmedConversation) return;
@@ -934,11 +966,14 @@ export function Chat({
 		// A later canonical read may confirm a lost acknowledgment. Clear
 		// only the unchanged recovered draft, never the learner's newer work.
 		const opening = openingDraftRef.current;
-		if (opening !== null && textRef.current === opening) applyText("");
-		if (draftRef.current === opening) draftRef.current = null;
+		if (opening) {
+			if (textRef.current === opening.text) applyText("");
+			if (opening.images.length) acceptPhotos(opening.images);
+			if (draftRef.current === opening.text) draftRef.current = null;
+		}
 		openingDraftRef.current = null;
 		setOpeningError(false);
-	}, [chatId, hasConfirmedConversation, applyText]);
+	}, [chatId, hasConfirmedConversation, applyText, acceptPhotos]);
 
 	// THE BYOK REFUSAL (owner, 2026-09-22): a send that lands the server's
 	// 503 models_not_configured envelope renders as the SETUP FLOW, never
@@ -1163,9 +1198,9 @@ export function Chat({
 	// recovers from it. Later compaction requires new input instead.
 	const retryable = !pluginOwnsDock && (status === "ready" || status === "error") && !busy && !compacting && endsInFailedTurn(nativeMessages);
 	const retryFailedTurn = () => retryFailedResponse(send, draftRef);
-	const sendAllowed = !pluginOwnsDock && reconciliation === "ready" && !pending && !activeProblem && !compacting && !submissionRunner.occupied;
+	const sendAllowed = !pluginOwnsDock && reconciliation === "ready" && !pending && !activeProblem && !compacting && !submissionRunner.occupied && !photos.busy;
 	const pendingTextTarget = textTarget();
-	const pendingTextInput = !!pendingTextTarget && !!pluginManager?.hasPendingSubmissionInput(pendingTextTarget);
+	const pendingTextInput = photos.images.length > 0 || (!!pendingTextTarget && !!pluginManager?.hasPendingSubmissionInput(pendingTextTarget));
 	const pendingThinkingTarget = thinkingTarget();
 	const pendingThinkingInput = !!pendingThinkingTarget && !!pluginManager?.hasPendingSubmissionInput(pendingThinkingTarget);
 
@@ -1175,6 +1210,7 @@ export function Chat({
 	 * the move-on). Enter-on-empty and the Next chip both key on it. */
 	const nextReady =
 		kind === "practice" &&
+		!photos.busy &&
 		!pending &&
 		!pluginOwnsDock &&
 		!activeProblem &&
@@ -1186,7 +1222,7 @@ export function Chat({
 				),
 		);
 	const sendNext = useCallback(() => {
-		if (!nextReady || submissionRunner.occupied) return;
+		if (!nextReady || submissionRunner.occupied || photos.isBusy()) return;
 		if (pendingTextInput) { void prepareText(); return; }
 		void send({ type: "next" });
 	}, [nextReady, send, submissionRunner, pendingTextInput]);
@@ -1612,8 +1648,8 @@ export function Chat({
 	});
 
 	const onSend = () => {
-		if (!isInteractionScopeEligible(sessionFindScopeRef.current, controller) || submissionRunner.occupied) return;
-		if (openingDraftRef.current !== null) { deliverOpeningPrompt(textRef.current.trim(), true); return; }
+		if (!isInteractionScopeEligible(sessionFindScopeRef.current, controller) || submissionRunner.occupied || photos.isBusy()) return;
+		if (openingDraftRef.current !== null) { deliverOpeningPrompt(textRef.current.trim(), capturePhotos(), true); return; }
 		void prepareText();
 	};
 
@@ -1655,6 +1691,20 @@ export function Chat({
 	};
 
 	usePluginShortcutPage(`/chat/${encodeURIComponent(chatId)}`, captureActionContext);
+
+	// Keep exactly one model binding, even when the mobile menu is closed.
+	const microphone = <DictationBar compact={mobile} dictation={dictation} disabled={pluginOwnsDock && !pluginMicAvailable} />;
+	const sessionControls = (
+		<StatsBar
+			turns={turns}
+			contextTokens={contextTokens}
+			cliContextWindow={cliContextWindowOf(nativeMessages)}
+			pricing={pricing}
+			dictationSlot={mobile ? undefined : microphone}
+			chatId={chatId}
+			onModelChange={recordSelectedModel}
+		/>
+	);
 
 	return (
 		<ChatActionsContext.Provider
@@ -1799,7 +1849,8 @@ export function Chat({
 					) : (
 						<PhaseChip phase={phases.at(-1) ?? "probe"} />
 					)}
-					<PluginSessionTopBarActions readContext={actionContext} captureContext={captureActionContext} refreshRef={refreshPluginActions} />
+					<PluginSessionTopBarActions readContext={actionContext} captureContext={captureActionContext} refreshRef={refreshPluginActions}
+						mobileControls={mobile ? sessionControls : undefined} />
 				</TopBar>
 
 				{kind !== "practice" && planTree && <StudySessionCheckpoints key={chatId}><CheckpointPanel chatId={chatId} /></StudySessionCheckpoints>}
@@ -2126,7 +2177,6 @@ export function Chat({
 					compactionRunning={compacting}
 					onSubmitThinking={submitThinking}
 					chatId={chatId}
-					onModelChange={recordSelectedModel}
 					plan={hasPlan ? <PlanMarginalia messages={messages} /> : undefined}
 					onOpenPlan={() => setPlanOpen(true)}
 					requiresReveal={requiresReveal}
@@ -2134,12 +2184,9 @@ export function Chat({
 					readingThinkingRevision={readingThinkingSeed.revision}
 					onReadingThinking={(value) => { applyReadingThinking(value); if (pendingPlugin) pluginQuestionDraft(pendingPlugin).readingThinking = value; }}
 					phase={phases.at(-1) ?? "probe"}
-					turns={turns}
-					contextTokens={contextTokens}
-					cliContextWindow={cliContextWindowOf(nativeMessages)}
-					pricing={pricing}
 					onReserve={setDockReserve}
-					dictationSlot={<DictationBar dictation={dictation} disabled={pluginOwnsDock && !pluginMicAvailable} />}
+					desktopControls={mobile ? undefined : sessionControls}
+					mobileDictation={mobile ? microphone : undefined}
 					dictationCancel={dictation.cancel}
 					queuedSteers={visibleQueuedSteers(steerQueue, nativeMessages)}
 					setupCta={
@@ -2160,6 +2207,8 @@ export function Chat({
 					}
 					composer={
 						<ChatSessionComposer
+							photos={photos}
+							mobileDictation={mobile ? microphone : undefined}
 							// Stop aborts ANY in-flight turn (stream-reattach wave): the
 							// square renders while a reattached/wake turn runs too — the
 							// abort channel kills it server-side; stop() alone would
@@ -2348,8 +2397,8 @@ export type EscAbortTarget = "side-thread" | "mermaid" | "plan" | "setup" | "que
  * (owner report, 2026-10-04: the turn went dead behind it — the old
  * `length === 0` check saw the marker and refused to fire).
  */
-export function initialPromptOwed(messages: readonly { role: string }[], prompt: string | undefined): boolean {
-	if (!prompt) return false;
+export function initialPromptOwed(messages: readonly { role: string }[], prompt: string | undefined, images?: readonly ImageContent[]): boolean {
+	if (!prompt && !images?.length) return false;
 	return !messages.some((m) => m.role === "user" || m.role === "assistant");
 }
 
@@ -2445,18 +2494,14 @@ export function DockOverlay({
 	readingThinkingRevision,
 	onReadingThinking,
 	phase,
-	turns,
-	contextTokens,
-	cliContextWindow,
-	pricing,
 	composer,
 	onSubmitAnswer,
 	chatId,
-	onModelChange,
 	onReserve,
 	plan,
 	onOpenPlan,
-	dictationSlot,
+	desktopControls,
+	mobileDictation,
 	dictationCancel,
 	setupCta,
 	queuedSteers,
@@ -2505,16 +2550,9 @@ export function DockOverlay({
 	onReadingThinking: (v: string) => void;
 	/** Session phase at the pending question — scales the thinking field. */
 	phase: Phase3;
-	/** The session's usage log — the stats bar beneath the composer folds it. */
-	turns: TurnUsage[];
-	contextTokens: number | null;
-	cliContextWindow: ReturnType<typeof cliContextWindowOf>;
-	pricing?: SessionPricing;
 	composer: React.ReactNode;
 	onSubmitAnswer: (output: QuestionAnswerData) => void;
-	/** The model control's pass-through (the stats bar hosts it). */
 	chatId: string;
-	onModelChange: (model: string | undefined) => void;
 	/** Reports the dock's settled height (block + gradient) — ChatView's
 	 *  dockReserve state feeds the transcript's spacer from it. */
 	onReserve: (h: number) => void;
@@ -2523,9 +2561,9 @@ export function DockOverlay({
 	plan?: React.ReactNode;
 	/** Opens the full-DAG popup (the marginalia + chip share it). */
 	onOpenPlan: () => void;
-	/** The dictation strip (STT wave): rendered in the stats bar's middle
-	 *  slot — the mic button + live meter (components/dictation.tsx). */
-	dictationSlot?: React.ReactNode;
+	desktopControls?: React.ReactNode;
+	/** Questions and practice replace the composer, including its mic. */
+	mobileDictation?: React.ReactNode;
 	/** Esc in a pending question's field stops dictation (the strip is the
 	 *  stats bar's; the stop belongs to the page-owned hook, threaded down). */
 	dictationCancel?: () => void;
@@ -3048,18 +3086,11 @@ export function DockOverlay({
 					</div>
 					</div>
 					</div>
-					{/* The stats row: beneath the composer/question shell, not
-					    flush to the screen bottom — static height, outside the
-					    morphing shell so it never joins a height animation. */}
-					<StatsBar
-						turns={turns}
-						contextTokens={contextTokens}
-						cliContextWindow={cliContextWindow}
-						pricing={pricing}
-						dictationSlot={dictationSlot}
-						chatId={chatId}
-						onModelChange={onModelChange}
-					/>
+					{/* Keep controls inside the measured block, outside the morphing shell. */}
+					{desktopControls}
+					{ownsDock && mobileDictation && (
+						<div className="pointer-events-auto flex justify-end">{mobileDictation}</div>
+					)}
 					{/* The scroll-down disc (moved here from the Conversation,
 					    owner refinement round 2026-09-24): anchored to the BLOCK's
 					    top edge — above the composer shell AND the stats row, in

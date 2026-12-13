@@ -199,7 +199,7 @@ for (const locale of ["fr", "en"] as const) {
 			await bottomSession.click();
 			await expect(page).toHaveURL(`${qa.origin}${qa.manifest.navigation.path}`);
 			await expect(drawer).toHaveCount(0);
-			await touchTarget(page.getByRole("button", { name: tr("More plugin actions"), exact: true }));
+			await touchTarget(page.getByTestId("mobile-chat-menu"));
 
 			await page.setViewportSize({ width: 844, height: 390 });
 			await opener.click();

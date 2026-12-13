@@ -11,7 +11,7 @@ type Locale = keyof typeof labels;
 async function openPad(page: Page, locale: Locale) {
 	const names = labels[locale];
 	const direct = page.getByRole("button", { name: names.draw });
-	const more = page.getByRole("button", { name: translateUi("More plugin actions", locale), exact: true });
+	const more = page.getByTestId("mobile-chat-menu");
 	await expect.poll(async () => await direct.isVisible() || await more.isVisible()).toBe(true);
 	if (await direct.isVisible()) await direct.click();
 	else {

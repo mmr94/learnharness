@@ -3,11 +3,12 @@ import { UiText, useLocale, useTranslate } from "@/components/i18n";
 import { localeTag } from "@/lib/i18n";
 
 
-import { useCallback, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useContext, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { CLAUDE_CODE_PROVIDER, sessionCacheHitRate, subscriptionLabels, subscriptionLabel, type cliContextWindowOf, type SessionPricing, type TurnUsage } from "@/src/core";
 import { formatTokens, formatUsd, planCostLabel, prettyModel } from "@/components/usage-format";
 import { ModelControl, catalogLimits, useModelCatalog } from "@/components/model-picker";
 import { usePopoverDismiss } from "@/components/popover-dismiss";
+import { MobileChatMenuContext } from "./mobile-chat-menu";
 import { INTERACTION_LAYER_Z_BASE } from "@/components/host-dialog";
 
 export function formatContextMeasurement(tokens: number | null, limit: number | null, locale?: string): string {
@@ -75,7 +76,12 @@ export function StatsBar({
 }) {
 	const tr = useTranslate();
 	const { locale } = useLocale();
-	const [open, setOpen] = useState(false);
+	const menu = useContext(MobileChatMenuContext);
+	const [expanded, setOpen] = useState(false);
+	const open = expanded && (menu?.open ?? true);
+	useLayoutEffect(() => {
+		if (menu?.open === false) setOpen(false);
+	}, [menu?.open]);
 	const [selectedModel, setSelectedModel] = useState<string | undefined>();
 	const modelChanged = useCallback((model: string | undefined) => {
 		setSelectedModel(model);
@@ -90,7 +96,7 @@ export function StatsBar({
 		const anchor = barRef.current;
 		const panel = panelRef.current;
 		const mobile = window.matchMedia?.("(width < 928px)");
-		if (!open || !anchor || !panel || !mobile) return;
+		if (menu || !open || !anchor || !panel || !mobile) return;
 		const clearBounds = () => {
 			panel.style.removeProperty("max-width");
 			panel.style.removeProperty("max-height");
@@ -124,7 +130,7 @@ export function StatsBar({
 			window.visualViewport?.removeEventListener("scroll", fit);
 			clearBounds();
 		};
-	}, [open]);
+	}, [open, menu]);
 	const popupLayer = usePopoverDismiss(barRef, open && !!(chatId || turns.length), () => setOpen(false), { layerRootRef: panelRef });
 	// The picker reports its effective selection. CLI windows are session-
 	// scoped; unknown metadata always means usage-only, never a guessed maximum.
@@ -149,7 +155,7 @@ export function StatsBar({
 			// (so its transparent gradient area never blocks scrolling) — this row
 			// must re-enable events or every control on it is dead (the model-
 			// control wave caught this live: buttons rendered, clicks never landed).
-			className="pointer-events-auto relative flex items-center justify-between gap-3 px-3 pt-2 text-xs text-muted-foreground"
+			className={menu ? "grid min-w-0 text-sm" : "pointer-events-auto relative flex items-center justify-between gap-3 px-3 pt-2 text-xs text-muted-foreground"}
 		>
 			{/* The summary button + its popover: the popover anchors to this
 			    wrapper, CENTERED over the button itself (owner, stats round 2)
@@ -160,10 +166,13 @@ export function StatsBar({
 			{/* The leading slot (2026-10-04): the leftmost control surface —
 			    the home composer's mode switch. */}
 			{leadingSlot}
+			{menu && <div hidden={open} className="min-w-0">
+				<ModelControl chatId={chatId} onModelChange={modelChanged} />
+			</div>}
 			{/* The left side: the session-data summary — only once a session
 			    exists (turns). Pre-chat renders nothing (see the header). */}
 			{(chatId || turns.length > 0) && (
-			<div ref={barRef} className="relative">
+			<div ref={barRef} className={menu ? "min-w-0" : "relative"}>
 				{/* No tooltip — the numbers describe themselves and the popover
 			    speaks on click (owner, subtlety round 2026-09-25). */}
 			<button
@@ -171,20 +180,24 @@ export function StatsBar({
 				onClick={() => setOpen((o) => !o)}
 				aria-expanded={open}
 				data-testid="stats-summary"
-				className="flex items-center gap-1.5 tabular-nums transition-colors hover:text-foreground max-[928px]:min-h-11 max-[928px]:min-w-11"
+				className={menu ? "flex min-h-11 w-full items-center gap-1.5 rounded-xl px-3 text-left tabular-nums hover:bg-accent" :
+					"flex items-center gap-1.5 tabular-nums transition-colors hover:text-foreground max-[928px]:min-h-11 max-[928px]:min-w-11"}
 			>
-				<span data-testid="stats-context">
+				{menu && <span className="mr-auto text-muted-foreground">{tr("Usage")}</span>}
+				<span data-testid="stats-context" className={menu ? "min-w-0 truncate" : undefined}>
 					{contextLabel}
 				</span>
 				<span aria-hidden>·</span>
-				<span data-testid="stats-cost">{costLabel}</span>
+				<span data-testid="stats-cost" className={menu ? "min-w-0 truncate" : undefined}>{costLabel}</span>
+				{menu && <span aria-hidden="true" className="text-xs text-muted-foreground">{open ? "▴" : "▾"}</span>}
 			</button>
 				{open && (
 					<div
 						ref={panelRef}
 						data-testid="stats-detail"
 						style={{ zIndex: INTERACTION_LAYER_Z_BASE + popupLayer.order }}
-						className="absolute bottom-full left-1/2 mb-1.5 w-72 -translate-x-1/2 rounded-xl border bg-card p-3 text-xs shadow-xl max-[928px]:left-0 max-[928px]:translate-x-0"
+						className={menu ? "max-h-[calc(var(--lh-mobile-height,100dvh)-10rem-env(safe-area-inset-top)-var(--lh-safe-bottom))] overflow-y-auto rounded-xl border bg-card p-3 text-xs [overflow-wrap:anywhere]" :
+							"absolute bottom-full left-1/2 mb-1.5 w-72 -translate-x-1/2 rounded-xl border bg-card p-3 text-xs shadow-xl max-[928px]:left-0 max-[928px]:translate-x-0"}
 					>
 						<div className="mb-2 text-xs font-medium uppercase tracking-wide text-muted-foreground"><UiText text={"Session stats"} /></div>
 						<div className="flex flex-col gap-1 text-muted-foreground">
@@ -207,7 +220,7 @@ export function StatsBar({
 									<span className="tabular-nums text-card-foreground">{new Intl.NumberFormat(localeTag(locale), { style: "percent", minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(cacheHitRate)}</span>
 								</div>
 							)}
-							{providers.includes("ChatGPT") && <a href="https://chatgpt.com/settings/usage" target="_blank" rel="noreferrer" className="underline underline-offset-2"><UiText text={"Manage ChatGPT usage"} /></a>}
+							{providers.includes("ChatGPT") && <a href="https://chatgpt.com/settings/usage" target="_blank" rel="noreferrer" className={menu ? "flex min-h-11 items-center underline underline-offset-2" : "underline underline-offset-2"}><UiText text={"Manage ChatGPT usage"} /></a>}
 							{unpriced > 0 && (
 								<div className="flex justify-between gap-2">
 									<span><UiText text={"Unpriced turns"} /></span>
@@ -249,7 +262,7 @@ export function StatsBar({
 			{/* The model + thinking control — one controller for the conversation
 			    agents (prober/teacher); the record's `turns` above still folds
 			    the ACTUAL models billed, regardless of what the picker says. */}
-			<ModelControl chatId={chatId} onModelChange={modelChanged} />
+			{!menu && <ModelControl chatId={chatId} onModelChange={modelChanged} />}
 		</div>
 	);
 }

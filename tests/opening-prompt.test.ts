@@ -23,8 +23,26 @@ afterEach(() => {
 	else Reflect.deleteProperty(globalThis, "sessionStorage");
 });
 const fail = () => { throw new Error("synthetic storage failure"); };
+const photo = { type: "image", mimeType: "image/png", data: "aGVsbG8=" } as const;
 
 describe("opening message storage", () => {
+	it("keeps image-only drafts and marks uncertain delivery without losing the photos", () => {
+		assert.equal(stashOpeningPrompt("picture", "", false, [photo]), true);
+		assert.deepEqual(readOpeningPromptEntry("picture"), { text: "", images: [photo], attempted: false });
+		assert.equal(stashOpeningPrompt("picture", "", true, [photo]), true);
+		assert.deepEqual(readOpeningPromptEntry("picture"), { text: "", images: [photo], attempted: true });
+		assert.equal(clearOpeningPrompt("picture"), true);
+		assert.equal(readOpeningPromptEntry("picture"), undefined);
+	});
+
+	it("never silently sends partial drafts or restores encoded photo envelopes as text", () => {
+		for (const images of [[{ ...photo, mimeType: "image/svg+xml" }], [{ ...photo, data: "not/base64." }], Array(5).fill(photo)]) {
+			assert.equal(stashOpeningPrompt("bad", "Read this", false, images), false);
+			data.set("lh.openingPrompt.bad", JSON.stringify({ text: "Read this", images, attempted: false }));
+			assert.equal(readOpeningPromptEntry("bad"), undefined);
+		}
+	});
+
 	it("keeps full text off the URL and records attempted delivery before send", () => {
 		const text = "a syllabus with Unicode 世界 & ? # ".repeat(1500);
 		assert.equal(stashOpeningPrompt("c1", text), true);
@@ -78,6 +96,18 @@ describe("new-session create and handover", () => {
 		}) as typeof fetch;
 		return { bodies, fetchLike };
 	}
+	it("preserves the photo draft on quota failure and retries without a second create", async () => {
+		const starter = new SessionStarter();
+		const { bodies, fetchLike } = createFetch();
+		const draft = { title: "Read this" };
+		const setItem = storage.setItem;
+		storage.setItem = fail;
+		await assert.rejects(starter.start(draft, fetchLike, undefined, [photo]));
+		storage.setItem = setItem;
+		assert.equal(await starter.start(draft, fetchLike, undefined, [photo]), "/chat/chat_1");
+		assert.deepEqual(bodies, [draft]);
+		assert.deepEqual(readOpeningPromptEntry("chat_1"), { text: draft.title, images: [photo], attempted: false });
+	});
 	it("refuses navigation on quota failure, then reuses the created session for unchanged retry", async () => {
 		const starter = new SessionStarter();
 		const { bodies, fetchLike } = createFetch();

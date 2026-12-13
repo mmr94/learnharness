@@ -86,6 +86,12 @@ describe("newGraphContextMessage", () => {
 // ── the first-send gate (the dead first turn, owner report 2026-10-04) ──────
 
 describe("initialPromptOwed", () => {
+	it("owes an image-only opening exactly until a conversation exists", () => {
+		const images = [{ type: "image" as const, mimeType: "image/png", data: "aGVsbG8=" }];
+		assert.equal(initialPromptOwed([], "", images), true);
+		assert.equal(initialPromptOwed([{ role: "user" }], "", images), false);
+		assert.equal(initialPromptOwed([], "", []), false);
+	});
 	it("a marker-only record still owes the prompt — scaffolding is not conversation", () => {
 		const marker = newGraphContextMessage(PICKS, []);
 		assert.equal(initialPromptOwed([marker as never], "drill me on logic"), true);

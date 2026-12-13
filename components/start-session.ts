@@ -1,4 +1,5 @@
 import { clearOpeningPrompt, OPENING_PROMPT_FAILURE, stashOpeningPrompt } from "./opening-prompt";
+import type { ImageContent } from "@earendil-works/pi-ai";
 
 interface SessionCreation {
 	title: string;
@@ -13,7 +14,9 @@ interface SessionCreation {
 export class SessionStarter {
 	private created?: { identity: string; id: string };
 
-	async start(body: SessionCreation, fetchLike: typeof fetch, settingsIdentity?: string): Promise<string> {
+	async start(body: SessionCreation, fetchLike: typeof fetch, settingsIdentity?: string, images?: readonly ImageContent[]): Promise<string> {
+		// Photos belong to the first message only. Keep the create request
+		// and retry identity free of image data, even for an image-only start.
 		const identity = JSON.stringify([body, settingsIdentity]);
 		if (this.created?.identity !== identity) {
 			if (this.created) clearOpeningPrompt(this.created.id);
@@ -28,7 +31,7 @@ export class SessionStarter {
 			if (typeof result.id !== "string" || !/^[A-Za-z0-9_-]+$/.test(result.id)) throw new Error(OPENING_PROMPT_FAILURE);
 			this.created = { identity, id: result.id };
 		}
-		if (!stashOpeningPrompt(this.created.id, body.title)) throw new Error(OPENING_PROMPT_FAILURE);
+		if (!stashOpeningPrompt(this.created.id, body.title, false, images)) throw new Error(OPENING_PROMPT_FAILURE);
 		return `/chat/${this.created.id}`;
 	}
 }

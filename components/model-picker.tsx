@@ -2,7 +2,7 @@
 import { UiText, useTranslate } from "@/components/i18n";
 
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { ChatSettings, ModelCatalogEntry, ModelCatalogResponse, ModelsSettings, UserSettings } from "@/src/core";
 import type { ThinkingLevel } from "@earendil-works/pi-agent-core";
 import { prettyModel } from "@/components/usage-format";
@@ -11,6 +11,7 @@ import { composeSlotModel } from "@/components/settings/agent-section";
 import { MenuShell } from "@/components/menu-shell";
 import { useInteractionLayers } from "@/components/interaction-layers";
 import { isInputShortcutScopeEligible } from "@/components/plugin-input-focus";
+import { MobileChatMenuContext } from "./mobile-chat-menu";
 import { ModelPickerPill } from "@/components/model-picker-pill";
 import { Hint } from "@/components/ui/hint";
 import { notifySettingsSaved, useSettingsSaved } from "@/components/settings-signal";
@@ -53,6 +54,10 @@ export function ModelControl({ chatId, onModelChange }: { chatId?: string; onMod
 	const [error, setError] = useState<string | null>(null);
 	const containerRef = useRef<HTMLDivElement>(null);
 	const interactions = useInteractionLayers();
+	const menu = useContext(MobileChatMenuContext);
+	useLayoutEffect(() => {
+		if (menu?.open === false) setOpen(null);
+	}, [menu?.open]);
 
 	// The record read — BOTH mount and the cross-surface signal land
 	// here (fix wave: another surface's models write re-reads into the
@@ -226,18 +231,19 @@ export function ModelControl({ chatId, onModelChange }: { chatId?: string; onMod
 	// tab-focus. Both work from any focus, including mid-typing.
 	useEffect(() => {
 		const onOpenPicker = () => {
-			if (!isInputShortcutScopeEligible(containerRef.current, interactions)) return;
+			if (!isInputShortcutScopeEligible(menu && !menu.open ? menu.trigger.current : containerRef.current, interactions)) return;
+			menu?.show();
 			setOpen("model");
 			setError(null);
 			refresh(); // mid-session key changes widen the menu (cache fix)
 		};
 		window.addEventListener("lh:kbd-open-model-picker", onOpenPicker);
 		return () => window.removeEventListener("lh:kbd-open-model-picker", onOpenPicker);
-	}, [refresh, interactions]);
+	}, [refresh, interactions, menu]);
 
 	useEffect(() => {
 		const onCycleThinking = () => {
-			if (!isInputShortcutScopeEligible(containerRef.current, interactions)) return;
+			if (!isInputShortcutScopeEligible(menu && !menu.open ? menu.trigger.current : containerRef.current, interactions)) return;
 			if (levels.length === 0) return;
 			const idx = effectiveLevel === undefined ? -1 : levels.indexOf(effectiveLevel);
 			const next = levels[(idx + 1) % levels.length];
@@ -246,7 +252,7 @@ export function ModelControl({ chatId, onModelChange }: { chatId?: string; onMod
 		};
 		window.addEventListener("lh:kbd-cycle-thinking", onCycleThinking);
 		return () => window.removeEventListener("lh:kbd-cycle-thinking", onCycleThinking);
-	}, [levels, effectiveLevel, effectiveProvider, effectiveId, apply, interactions]);
+	}, [levels, effectiveLevel, effectiveProvider, effectiveId, apply, interactions, menu]);
 
 	// Selecting a model (click and Enter share one path): keep the
 	// thinking level only when the new model supports it — otherwise
@@ -273,18 +279,28 @@ export function ModelControl({ chatId, onModelChange }: { chatId?: string; onMod
 		if (kind === "model") refresh();
 	};
 
+	const PickerButton = menu ? "button" : ModelPickerPill;
+	const value = (label: string, text: string) => menu ? <>
+		<span className="mr-auto text-muted-foreground">{label}</span>
+		<span className="min-w-0 truncate">{text}</span>
+		<span aria-hidden="true" className="text-xs text-muted-foreground">▾</span>
+	</> : text;
+	const row = menu ? "flex min-h-11 w-full min-w-0 items-center gap-2 rounded-xl px-3 text-left hover:bg-accent" : undefined;
+	// Both lists open below the header. Search can shrink the visible
+	// viewport without resizing the layout viewport on iOS.
+	const mobileList = menu ? " top-[calc(var(--lh-mobile-top,0px)+env(safe-area-inset-top)+3.75rem)]! max-h-[calc(var(--lh-mobile-height,100dvh)-5rem-env(safe-area-inset-top)-var(--lh-safe-bottom))]! [&_button]:min-h-11" : "";
 	return (
-		<div ref={containerRef} className="relative flex items-center gap-1.5" data-testid="model-control">
+		<div ref={containerRef} className={menu ? "order-first grid min-w-0" : "relative flex items-center gap-1.5"} data-testid="model-control">
 			<Hint
 				label={tr(effectiveId ? `${effectiveProvider ? `${effectiveProvider}:` : ""}${effectiveId}` : "Model selector")}
 				action="open-model-picker"
 				side="bottom"
 			>
-				<ModelPickerPill
-					data-testid="stats-model"
+				<PickerButton type="button"
+					data-testid="stats-model" className={row}
 					onClick={() => openMenu("model")}
 					aria-expanded={open === "model"}
-				>{effectiveId ? prettyModel(effectiveId) : "—"}</ModelPickerPill>
+				>{value(tr("Model"), effectiveId ? prettyModel(effectiveId) : "—")}</PickerButton>
 			</Hint>
 			<Hint
 				// "Thinking" + its real shortcut via the registry (owner interlude
@@ -294,14 +310,14 @@ export function ModelControl({ chatId, onModelChange }: { chatId?: string; onMod
 				action="cycle-thinking"
 				side="bottom"
 			>
-				<ModelPickerPill
-					data-testid="stats-thinking"
+				<PickerButton type="button"
+					data-testid="stats-thinking" className={row}
 					onClick={() => {
 						if (entry === undefined) return;
 						openMenu("thinking");
 					}}
 					aria-expanded={open === "thinking"}
-				>{effectiveLevel === undefined ? "—" : tr(THINKING_LABEL[effectiveLevel] ?? effectiveLevel)}</ModelPickerPill>
+				>{value(tr("Thinking"), effectiveLevel === undefined ? "—" : tr(THINKING_LABEL[effectiveLevel] ?? effectiveLevel))}</PickerButton>
 			</Hint>
 
 			{/* The shared dropdown body (extracted 2026-09-20): the agent
@@ -311,8 +327,8 @@ export function ModelControl({ chatId, onModelChange }: { chatId?: string; onMod
 				<MenuShell
 					anchorRef={containerRef}
 					testid="model-menu" onClose={() => { setOpen(null); return "closed"; }}
-					preferredSide="up"
-					menuClass="flex w-[22rem] flex-col rounded-xl border bg-card p-2 text-xs shadow-xl"
+					preferredSide={menu ? "down" : "up"}
+					menuClass={"flex w-[22rem] flex-col rounded-xl border bg-card p-2 text-xs shadow-xl" + mobileList}
 				>
 					{error && <div className="mb-1.5 text-destructive"><UiText text={error} /></div>}
 					<ModelMenuList
@@ -335,8 +351,8 @@ export function ModelControl({ chatId, onModelChange }: { chatId?: string; onMod
 				<MenuShell
 					anchorRef={containerRef}
 					testid="thinking-menu" onClose={() => { setOpen(null); return "closed"; }}
-					preferredSide="up"
-					menuClass="flex w-44 flex-col gap-0.5 rounded-xl border bg-card p-2 text-xs shadow-xl"
+					preferredSide={menu ? "down" : "up"}
+					menuClass={"flex w-44 flex-col gap-0.5 rounded-xl border bg-card p-2 text-xs shadow-xl" + mobileList}
 				>
 					<ThinkingMenuList
 						levels={catalog ? levels : []}

@@ -52,11 +52,16 @@ for (const locale of ["fr", "en"] as const) {
 		if (await reveal.isVisible()) await reveal.click();
 		await expect(page.getByTestId("question-dock")).toBeVisible();
 		await audit(page, testInfo, "lesson-and-pending-question", findings);
+		await page.getByTestId("mobile-chat-menu").tap();
+		await expect(page.getByTestId("stats-model")).toBeVisible();
+		await audit(page, testInfo, "mobile-chat-controls", findings);
 		await page.getByTestId("stats-summary").click();
 		await expect(page.getByTestId("stats-detail")).toBeVisible();
 		await expect(page.getByTestId("stats-detail").locator("li")).toHaveCount(16);
 		await audit(page, testInfo, "stats-open-16-turns", findings);
 		await page.keyboard.press("Escape");
+		await page.keyboard.press("Escape");
+		await expect(page.getByTestId("stats-bar")).toBeHidden();
 		const side = page.getByTestId("side-conversation-button").first();
 		await side.scrollIntoViewIfNeeded();
 		await side.click();
@@ -67,7 +72,7 @@ for (const locale of ["fr", "en"] as const) {
 		const draw = page.getByRole("button", { name: locale === "fr" ? /^Dessiner(?:\s|$)/ : /^Draw(?:\s|$)/ });
 		if (await draw.isVisible()) await draw.click();
 		else {
-			await page.getByRole("button", { name: tr("More plugin actions"), exact: true }).click();
+			await page.getByTestId("mobile-chat-menu").tap();
 			await page.getByRole("menuitem", { name: locale === "fr" ? /^Dessiner(?:\s|$)/ : /^Draw(?:\s|$)/ }).click();
 		}
 		await expect(page.locator(".drawing-pad-paper")).toBeVisible();

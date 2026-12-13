@@ -7,11 +7,14 @@ import { usePathname, useRouter } from "next/navigation";
 import { SurfaceRegion, usePageSurfaceBoundary, useSurfaceChromeStyle } from "./plugin-surfaces";
 import { Conversation, ConversationContent, ConversationEmptyState } from "@/components/ai-elements/conversation";
 import { Composer } from "@/components/composer";
+import { useMobilePhotos, type MobilePhotos } from "./mobile-photos";
+import type { ImageContent } from "@earendil-works/pi-ai";
 import { DictationBar, joinDictation, useDictation } from "@/components/dictation";
 import { useFieldCycle } from "@/components/field-cycle";
 import { useOptionalInteractionLayers } from "./interaction-layers";
 import { isInteractionScopeEligible } from "./plugin-input-focus";
-import { SidebarToggle } from "@/components/sidebar";
+import { SidebarToggle, useSidebar } from "@/components/sidebar";
+import { MobileChatMenu } from "./mobile-chat-menu";
 import { SetupDialog } from "@/components/setup-dialog";
 import { useModelSetup, selectedModelUnavailable, openModelPicker, ZeroKeysPill } from "@/components/setup-cta";
 import { StatsBar } from "@/components/stats-bar";
@@ -52,9 +55,10 @@ export async function startDraftSession(
 	picks?: readonly DraftPick[],
 	starter = new SessionStarter(),
 	settingsIdentity?: string,
+	images?: readonly ImageContent[],
 ): Promise<string | null> {
 	const t = text.trim();
-	if (!t) return null;
+	if (!t && !images?.length) return null;
 	// THE PICKS RIDE THE CREATE (owner round 10): a practice draft seeded
 	// from the pick bar creates its session WITH the graph context — the
 	// same contract as the home screen's practice send (the marker with
@@ -65,6 +69,7 @@ export async function startDraftSession(
 			: { title: t },
 		fetchLike,
 		settingsIdentity,
+		images,
 	);
 }
 
@@ -76,6 +81,7 @@ export async function startDraftSession(
 export function DraftShell({
 	busy,
 	text,
+	photos,
 	onChange,
 	onSend,
 	startError = false,
@@ -88,6 +94,7 @@ export function DraftShell({
 }: {
 	busy: boolean;
 	text: string;
+	photos?: MobilePhotos;
 	onChange: (v: string) => void;
 	onSend: () => void;
 	startError?: boolean;
@@ -114,14 +121,12 @@ export function DraftShell({
 	overlay?: ReactNode;
 }) {
 	const tr = useTranslate();
+	const { mobile } = useSidebar();
 	const controller = useOptionalInteractionLayers();
 	const pathname = usePathname();
 	const bodyRef = useRef<HTMLDivElement>(null);
 	const surfaceTarget = usePageSurfaceBoundary({ active: pathname === "/chat/new", viewKey: "/chat/new", bodyRef });
 	const chromeStyle = useSurfaceChromeStyle(surfaceTarget);
-	// Voice dictation (STT wave, 2026-09-17): finals append at the end of the
-	// draft text (via the parent's onChange — the truth lives there); the
-	// strip lives in the stats bar's middle slot.
 	// Tab navigates INTO the composer (owner, keyboard round 2026-10-06):
 	// the only text field on this surface — the cycle's whole chain.
 	const cycleComposer = useCallback((): readonly HTMLElement[] =>
@@ -131,11 +136,13 @@ export function DraftShell({
 	const dictation = useDictation({
 		append: (t) => onChange(joinDictation(text, t)),
 	});
+	const microphone = <DictationBar compact={mobile} dictation={dictation} />;
+	const draftControls = <StatsBar turns={[]} dictationSlot={mobile ? undefined : microphone} />;
 	// A LIVE dictation keeps the composer sendable ("nothing gets lost"
 	// round, owner 2026-10-01): the spoken text is deferred in the run's
 	// buffer — Enter must reach the finish-first send, not be gated out by
 	// an empty textarea. Nothing said → the send no-ops.
-	const canSend = text.trim().length > 0 || dictation.active;
+	const canSend = !photos?.busy && (text.trim().length > 0 || dictation.active || !!photos?.images.length);
 	/* FINISH DICTATION FIRST (owner, 2026-10-01): stop the run, let the
 	 * last finals land through onChange, THEN call the parent's send —
 	 * which reads its REF mirror, so the post-await timing of React's
@@ -199,9 +206,12 @@ export function DraftShell({
 									)}
 									setup={setupCta}
 								/>
-								{startError && <p role="alert" className="pointer-events-auto mb-2 text-sm text-destructive">{OPENING_PROMPT_FAILURE}</p>}
+								{startError && <p role="alert" className="pointer-events-auto mb-2 text-sm text-destructive">{tr(OPENING_PROMPT_FAILURE)}</p>}
 								<div data-attachment-composer="" className="pointer-events-auto overflow-hidden rounded-2xl border bg-card shadow-lg">
 									<Composer
+										mobileDictation={mobile ? microphone : undefined}
+										photos={mobile || photos?.images.length || photos?.busy ? photos : undefined}
+										photosLocked={busy}
 										busy={busy}
 										value={text}
 										onChange={onChange}
@@ -218,10 +228,7 @@ export function DraftShell({
 										placeholder={tr(mode === "practice" ? "What do you want to practice?" : "What do you want to learn?")}
 									/>
 								</div>
-								<StatsBar
-									dictationSlot={<DictationBar dictation={dictation} />}
-									turns={[]}
-								/>
+								{!mobile && draftControls}
 							</div>
 						</div>
 					</div>
@@ -237,6 +244,11 @@ export function DraftShell({
 				<div className="pointer-events-auto">
 					<SidebarToggle />
 				</div>
+				{mobile && (
+					<div className="pointer-events-auto ml-auto">
+						<MobileChatMenu mobileControls={draftControls} />
+					</div>
+				)}
 			</header>
 		</div>
 	);
@@ -244,6 +256,7 @@ export function DraftShell({
 
 export function NewSession({ initialConfigured, mode = "teach" }: { initialConfigured: boolean; mode?: "teach" | "practice" }) {
 	const router = useRouter();
+	const photos = useMobilePhotos();
 	const [text, setText] = useState("");
 	/* The draft MIRROR ("nothing gets lost" round, 2026-10-01): the shell's
 	 * finish-first send calls THIS send after the dictation flush — which
@@ -294,8 +307,10 @@ export function NewSession({ initialConfigured, mode = "teach" }: { initialConfi
 	const [setupOpen, setSetupOpen] = useState(false);
 
 	const send = useCallback(() => {
+		if (startingRef.current || photos.isBusy()) return;
 		const draft = textRef.current.trim();
-		if (!draft || startingRef.current) return;
+		const images = photos.capture();
+		if (!draft && !images.length) return;
 		if (!configured) {
 			setSetupOpen(true);
 			return;
@@ -319,7 +334,7 @@ export function NewSession({ initialConfigured, mode = "teach" }: { initialConfi
 		setBusy(true);
 		setStartError(false);
 		void startDraftSession(draft, fetch, mode === "practice" ? "practice" : undefined, mode === "practice" ? picksRef.current : undefined,
-			starterRef.current, JSON.stringify(catalog?.slots.strong))
+			starterRef.current, JSON.stringify(catalog?.slots.strong), images)
 			.then((target) => {
 				if (target) router.push(target);
 				else { startingRef.current = false; setBusy(false); }
@@ -329,12 +344,13 @@ export function NewSession({ initialConfigured, mode = "teach" }: { initialConfi
 				setBusy(false);
 				setStartError(true);
 			});
-	}, [router, configured, zeroKeys, catalog, mode]);
+	}, [router, configured, zeroKeys, catalog, mode, photos]);
 
 	return (
 		<>
 			<DraftShell
 				busy={busy}
+				photos={photos}
 				startError={startError}
 				text={text}
 				onChange={applyText}

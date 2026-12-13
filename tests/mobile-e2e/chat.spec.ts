@@ -49,6 +49,64 @@ async function noPageOverflow(page: Page) {
 	await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
 }
 
+async function openChatControls(page: Page) {
+	const trigger = page.getByTestId("mobile-chat-menu");
+	await touchTarget(trigger);
+	await expect(page.getByTestId("stats-bar")).toBeHidden();
+	await trigger.tap();
+	for (const id of ["stats-model", "stats-thinking"]) await touchTarget(page.getByTestId(id));
+}
+
+async function closeChatControls(page: Page) {
+	await page.keyboard.press("Escape");
+	await expect(page.getByTestId("stats-bar")).toBeHidden();
+}
+
+async function checkComposer(page: Page, sendLabel: string) {
+	const composer = page.getByTestId("composer");
+	const editor = composer.locator("[contenteditable=true]");
+	const attach = composer.getByTestId("attach-files");
+	const mic = composer.getByTestId("dictation-toggle");
+	const send = composer.getByRole("button", { name: sendLabel, exact: true });
+	await expect.poll(() => editor.innerText()).toBe(longDraft);
+	for (const button of [attach, mic, send]) await touchTarget(button);
+	await contained(editor);
+	await expect.poll(() => editor.evaluate(field => {
+		const css = getComputedStyle(field);
+		const height = field.clientHeight - parseFloat(css.paddingTop) - parseFloat(css.paddingBottom);
+		return field.scrollHeight > field.clientHeight && height <= 4 * parseFloat(css.lineHeight) + 1;
+	})).toBe(true);
+	const bounds = (target: Locator) => target.evaluate(element => element.getBoundingClientRect().toJSON() as DOMRect);
+	const [left, field, microphone, right] = await Promise.all([bounds(attach), bounds(editor), bounds(mic), bounds(send)]);
+	expect(left.right).toBeLessThanOrEqual(field.left + 0.5);
+	expect(field.right).toBeLessThanOrEqual(microphone.left + 0.5);
+	expect(microphone.right).toBeLessThanOrEqual(right.left + 0.5);
+	for (const button of [left, microphone]) expect(Math.abs(button.bottom - right.bottom)).toBeLessThanOrEqual(2);
+	await noPageOverflow(page);
+}
+
+async function choosePhoto(page: Page) {
+	const add = page.getByTestId("composer").getByTestId("attach-files");
+	await touchTarget(add);
+	const [picker] = await Promise.all([page.waitForEvent("filechooser"), add.tap()]);
+	expect(await picker.element().getAttribute("data-testid")).toBe("mobile-photo-input");
+	// All bytes come from a synthetic canvas. The app can re-encode on intake.
+	const png = await page.evaluate(() => {
+		const canvas = document.createElement("canvas");
+		canvas.width = 64;
+		canvas.height = 40;
+		const context = canvas.getContext("2d")!;
+		context.fillStyle = "#2468ef";
+		context.fillRect(0, 0, canvas.width, canvas.height);
+		return canvas.toDataURL("image/png").split(",")[1]!;
+	});
+	await picker.setFiles({ name: "test.png", mimeType: "image/png", buffer: Buffer.from(png, "base64") });
+	const preview = page.getByTestId("mobile-photo-preview");
+	await contained(preview);
+	await expect.poll(() => preview.evaluate(img => (img as HTMLImageElement).naturalWidth)).toBe(64);
+	await touchTarget(page.getByTestId("mobile-photo-remove"));
+}
+
 async function readingLane(page: Page) {
 	return page.getByRole("log").locator(":scope > div").first().evaluate(element => {
 		const dock = document.querySelector("[data-dock-viewport]");
@@ -178,8 +236,90 @@ for (const locale of ["fr", "en"] as const) {
 			await evidence(page, testInfo, "home-keyboard-long-draft");
 		});
 
+		test("new chat keeps a single row and four tabs until the keyboard opens", async ({ page, qa }, testInfo) => {
+			await page.setViewportSize({ width: 320, height: 568 });
+			await page.goto(qa.origin + "/chat/new");
+			const tabs = page.getByTestId("mobile-tabs");
+			await expect(tabs.getByRole("link")).toHaveCount(4);
+			for (const link of await tabs.getByRole("link").all()) await touchTarget(link);
+			const editor = page.getByTestId("composer").locator("[contenteditable=true]");
+			await editor.fill(longDraft);
+			await checkComposer(page, tr("Send"));
+			await evidence(page, testInfo, "new-chat-320px");
+			await keyboardViewport(page, 360);
+			await expect(tabs).toBeHidden();
+			await checkComposer(page, tr("Send"));
+			await openChatControls(page);
+			for (const kind of ["model", "thinking"]) {
+				const button = page.getByTestId("stats-" + kind);
+				await expect(button).not.toHaveText("—");
+				await button.tap();
+				const menu = page.getByTestId(kind + "-menu");
+				await contained(menu);
+				await page.keyboard.press("Escape");
+				await expect(menu).toBeHidden();
+				await expect(button).toBeVisible();
+			}
+			await closeChatControls(page);
+			await keyboardViewport(page, 568);
+			await expect(tabs).toBeVisible();
+			await checkComposer(page, tr("Send"));
+		});
+
+		for (const opening of [true, false]) {
+			test(opening ? "a photo alone opens a new chat" : "a photo with text reaches an existing chat", async ({ page, qa }, testInfo) => {
+				const id = opening ? "new" : (await (await qa.request("/api/chats", {
+					method: "POST", body: { title: "Photo QA" },
+				})).json()).id as string;
+				await page.goto(qa.origin + "/chat/" + id);
+				const composer = page.getByTestId("composer");
+				const editor = composer.locator("[contenteditable=true]");
+				const send = composer.getByRole("button", { name: tr("Send"), exact: true });
+				const caption = opening ? "" : "Explique cette image.";
+				if (caption) await editor.fill(caption);
+				await choosePhoto(page);
+				await page.getByTestId("mobile-photo-remove").tap();
+				await expect(page.getByTestId("mobile-photo-preview")).toHaveCount(0);
+				await expect.poll(() => editor.innerText()).toBe(caption);
+				if (opening) await expect(send).toBeDisabled();
+				// Reselecting the same file should work even after removal.
+				await choosePhoto(page);
+				await expect(send).toBeEnabled();
+				await touchTarget(send);
+				await noPageOverflow(page);
+				await evidence(page, testInfo, "photo-preview");
+
+				const [response] = await Promise.all([
+					page.waitForResponse(r => r.url() === qa.origin + "/api/chat" && r.request().method() === "POST"),
+					send.tap(),
+				]);
+				expect(response.ok(), "The real local chat handler accepted the photo").toBe(true);
+				const chatId = response.request().postDataJSON().chatId;
+				if (!opening) expect(chatId).toBe(id);
+				await expect(page).toHaveURL(qa.origin + "/chat/" + chatId);
+				// Read back the stored user turn independently of the optimistic UI.
+				await expect.poll(async () => {
+					const record = await (await qa.request("/api/chats/" + chatId)).json();
+					const messages = record.messages.filter((m: { role: string }) => m.role === "user");
+					if (messages.length !== 1 || !Array.isArray(messages[0].content)) return null;
+					return page.evaluate(async (parts: { type: string; mimeType: string; data: string; text: string }[]) => {
+						const images = parts.filter(p => p.type === "image");
+						if (images.length !== 1) return null;
+						const image = new Image();
+						image.src = "data:" + images[0]!.mimeType + ";base64," + images[0]!.data;
+						await image.decode();
+						return { width: image.naturalWidth, height: image.naturalHeight,
+							text: parts.filter(p => p.type === "text").map(p => p.text).join("") };
+					}, messages[0].content);
+				}).toEqual({ width: 64, height: 40, text: caption });
+				await expect(page.getByTestId("mobile-photo-preview")).toHaveCount(0);
+				if (opening) await expect.poll(() => page.evaluate(id => sessionStorage.getItem("lh.openingPrompt." + id), chatId)).toBeNull();
+			});
+		}
+
 		test("long lesson, question draft and real local submit preserve the main composer", async ({ page, qa }, testInfo) => {
 			await page.goto(`${qa.origin}${qa.manifest.paths.source}`);
+			await expect(page.getByTestId("mobile-tabs").getByRole("link")).toHaveCount(4);
 			const transcript = page.getByRole("log").locator(":scope > div").first();
 			await expect(page.locator("pre").first()).toBeAttached();
 			await expect(page.locator("table").first()).toBeAttached();
@@ -208,13 +348,17 @@ for (const locale of ["fr", "en"] as const) {
 			await expect(composer).toBeVisible();
 			const editor = composer.locator("[contenteditable=true]");
 			await editor.fill(longDraft);
-			await touchTarget(composer.getByRole("button", { name: tr("Send"), exact: true }));
+			await expect(page.getByTestId("mobile-tabs")).toBeHidden();
+			await checkComposer(page, tr("Send"));
 			await readFromMiddle(page, testInfo);
 			await expect.poll(() => transcript.evaluate(element => element.scrollTop)).toBeGreaterThan(200);
 			const position = await transcript.evaluate(element => element.scrollTop);
-			await page.getByTestId("stats-summary").click();
+			await openChatControls(page);
+			await touchTarget(page.getByTestId("stats-summary"));
+			await page.getByTestId("stats-summary").tap();
 			await contained(page.getByTestId("stats-detail"));
 			await page.keyboard.press("Escape");
+			await closeChatControls(page);
 			await expect.poll(() => editor.innerText()).toBe(longDraft);
 			await expect.poll(() => transcript.evaluate((element, savedPosition) => Math.abs(element.scrollTop - savedPosition), position)).toBeLessThan(2);
 			await noPageOverflow(page);
@@ -277,6 +421,7 @@ for (const locale of ["fr", "en"] as const) {
 		test("session stats remain on screen at 320px and retain desktop centering", async ({ page, qa }, testInfo) => {
 			await page.setViewportSize({ width: 320, height: 568 });
 			await page.goto(`${qa.origin}${qa.manifest.paths.source}`);
+			await openChatControls(page);
 			await touchTarget(page.getByTestId("stats-summary"));
 			await page.getByTestId("stats-summary").click();
 			await contained(page.getByTestId("stats-detail"));
@@ -289,7 +434,9 @@ for (const locale of ["fr", "en"] as const) {
 			await contained(lastTurn);
 			await evidence(page, testInfo, "stats-keyboard-360px");
 			await page.keyboard.press("Escape");
+			await closeChatControls(page);
 			await page.setViewportSize({ width: 1280, height: 720 });
+			await expect(page.getByTestId("mobile-chat-menu")).toBeHidden();
 			await page.getByTestId("stats-summary").click();
 			await expect.poll(async () => {
 				const anchor = await page.getByTestId("stats-summary").boundingBox();

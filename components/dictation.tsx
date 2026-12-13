@@ -3,7 +3,8 @@ import { UiText, useTranslate } from "@/components/i18n";
 
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Loader2Icon, MicIcon } from "lucide-react";
+import { Loader2Icon, MicIcon, SquareIcon } from "lucide-react";
+import { cn } from "@/lib/utils";
 import { useSettingsDialog } from "@/components/settings/settings-context";
 import { Hint } from "@/components/ui/hint";
 import { deepgramListenUrl, type DictationLanguage } from "@/src/core";
@@ -758,7 +759,7 @@ export function useDictation({ append, destination = "primary", disabled = false
  *   error     the wide button again, label swapped for the failure reason
  *             (full text in the tooltip), cleared on the next click.
  */
-export function DictationBar({ dictation, disabled = false }: { dictation: Dictation; disabled?: boolean }) {
+export function DictationBar({ dictation, disabled = false, compact = false }: { dictation: Dictation; disabled?: boolean; compact?: boolean }) {
 	const tr = useTranslate();
 	const { phase, error, levelRef, toggle, active, clearError, blocked } = dictation;
 	const { open: openSettings } = useSettingsDialog();
@@ -829,17 +830,19 @@ export function DictationBar({ dictation, disabled = false }: { dictation: Dicta
 					disabled={disabled || blocked}
 					aria-label={error ? tr("Dictation failed: {error}", { error: tr(error) }) : tr("Start dictation")}
 					data-testid="dictation-toggle"
-					className="flex h-7 w-full items-center justify-center gap-1.5 rounded-md border border-border/50 bg-card/50 text-xs text-muted-foreground/70 shadow-lg backdrop-blur transition-colors hover:border-border hover:text-muted-foreground max-[928px]:min-h-11 max-[928px]:min-w-11"
+					className={compact
+						? cn("flex size-11 shrink-0 items-center justify-center rounded-[10px] transition-colors hover:bg-accent disabled:opacity-40", error ? "text-destructive" : "text-muted-foreground")
+						: "flex h-7 w-full items-center justify-center gap-1.5 rounded-md border border-border/50 bg-card/50 text-xs text-muted-foreground/70 shadow-lg backdrop-blur transition-colors hover:border-border hover:text-muted-foreground max-[928px]:min-h-11 max-[928px]:min-w-11"}
 				>
-					<MicIcon className="size-3.5" />
-					<span className="max-w-full truncate">{error ? tr(error) : tr("Dictate")}</span>
+					<MicIcon className={compact ? "size-5" : "size-3.5"} />
+					{!compact && <span className="max-w-full truncate">{error ? tr(error) : tr("Dictate")}</span>}
 				</button>
 			</Hint>
 		);
 	}
 
 	return (
-		<div className="flex w-full min-w-0 items-center gap-2" data-testid="dictation-bar">
+		<div className={compact ? "relative size-11 shrink-0" : "flex w-full min-w-0 items-center gap-2"} data-testid="dictation-bar">
 			<Hint label={tr("Stop dictation (Esc)")} side="top">
 				<button
 					type="button"
@@ -847,12 +850,17 @@ export function DictationBar({ dictation, disabled = false }: { dictation: Dicta
 					disabled={phase === "stopping"}
 					aria-label={tr("Stop dictation")}
 					data-testid="dictation-toggle"
-					className="flex h-7 shrink-0 items-center gap-1.5 rounded-md bg-destructive/10 px-2 text-xs font-medium text-destructive transition-colors hover:bg-destructive/20 max-[928px]:min-h-11 max-[928px]:min-w-11"
+					className={cn(
+						"flex shrink-0 items-center gap-1.5 bg-destructive/10 text-xs font-medium text-destructive transition-colors hover:bg-destructive/20",
+						compact ? "size-11 justify-center rounded-[10px] pb-2" : "h-7 rounded-md px-2 max-[928px]:min-h-11 max-[928px]:min-w-11",
+					)}
 				>
-					{phase === "stopping" ? <Loader2Icon className="size-3.5 animate-spin" /> : <MicIcon className="size-3.5" />}<UiText text={"Stop"} /></button>
+					{phase === "stopping" ? <Loader2Icon className="size-3.5 animate-spin" /> : compact ? <SquareIcon className="size-3.5 fill-current" /> : <MicIcon className="size-3.5" />}
+					{!compact && <UiText text={"Stop"} />}
+				</button>
 			</Hint>
-			<span className="size-1.5 shrink-0 animate-pulse rounded-full bg-destructive" aria-hidden />
-			<div ref={meterRef} className="flex h-4 min-w-0 flex-1 items-center gap-[2px]" data-testid="dictation-meter">
+			{!compact && <span className="size-1.5 shrink-0 animate-pulse rounded-full bg-destructive" aria-hidden />}
+			<div ref={meterRef} className={cn("flex items-center gap-[2px]", compact ? "pointer-events-none absolute inset-x-1.5 bottom-0 h-4 scale-y-50" : "h-4 min-w-0 flex-1")} data-testid="dictation-meter">
 				{levels.slice(-cellCount).map((v, i) => (
 					<span
 						key={i}

@@ -9,6 +9,7 @@ import type { FrontendPlugin } from "@/components/plugin-manager";
 import { usePlugins } from "@/components/plugins";
 import { useSidebar } from "@/components/sidebar";
 import { useInteractionLayers } from "@/components/interaction-layers";
+import { MobileChatMenu } from "./mobile-chat-menu";
 import { MenuShell } from "@/components/menu-shell";
 import { Hint } from "@/components/ui/hint";
 
@@ -115,7 +116,8 @@ export function fitPluginTopBarActions(widths: readonly number[], available: num
 }
 
 /** Draft notifications refresh action predicates, not the owning session transcript. */
-export function PluginSessionTopBarActions({ readContext, captureContext, refreshRef }: {
+export function PluginSessionTopBarActions({ readContext, captureContext, refreshRef, mobileControls }: {
+	mobileControls?: ReactNode;
 	readContext: () => Extract<PluginActionContext, { placement: "top-bar"; surface: "session" }> | undefined;
 	captureContext: () => PluginActionContext | undefined;
 	refreshRef: RefObject<(() => void) | null>;
@@ -128,13 +130,33 @@ export function PluginSessionTopBarActions({ readContext, captureContext, refres
 	}, [refreshRef]);
 	// Each render needs a new context: its lazy view getter caches a snapshot.
 	const context = readContext();
-	return context ? <PluginTopBarActions context={context} captureContext={captureContext} /> : null;
+	return context || mobileControls ? <PluginTopBarActions context={context} captureContext={captureContext} mobileControls={mobileControls} /> : null;
 }
 
-export function PluginTopBarActions({ context, captureContext }: { context: Extract<PluginActionContext, { placement: "top-bar" }>; captureContext?: () => PluginActionContext | undefined }) {
-	const tr = useTranslate();
+type TopBarContext = Extract<PluginActionContext, { placement: "top-bar" }>;
+type CaptureContext = () => PluginActionContext | undefined;
+export function PluginTopBarActions({ context, captureContext, mobileControls }: {
+	context: TopBarContext | undefined;
+	captureContext?: CaptureContext;
+	mobileControls?: ReactNode;
+}) {
 	const { snapshot } = usePlugins();
-	const actions = placedPluginActions(snapshot.plugins, context);
+	const actions = context ? placedPluginActions(snapshot.plugins, context) : [];
+	if (mobileControls) return <MobileChatMenu mobileControls={mobileControls}>
+		{context && actions.length ? close => actions.map(item =>
+			<ActionButton key={item.key} item={item} context={context} captureContext={captureContext} menuItem onRun={close}
+				className="flex min-h-11 w-full min-w-0 items-center gap-3 rounded-xl px-3 py-2 text-left text-sm hover:bg-accent" />
+		) : undefined}
+	</MobileChatMenu>;
+	return context ? <MeasuredTopBarActions context={context} captureContext={captureContext} actions={actions} /> : null;
+}
+
+function MeasuredTopBarActions({ context, captureContext, actions }: {
+	context: TopBarContext;
+	captureContext?: CaptureContext;
+	actions: PlacedPluginAction[];
+}) {
+	const tr = useTranslate();
 	const root = useRef<HTMLDivElement>(null);
 	const probes = useRef<HTMLDivElement>(null);
 	const triggerProbe = useRef<HTMLSpanElement>(null);

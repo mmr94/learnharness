@@ -4,10 +4,11 @@ import { composingQuestionKey } from "@/components/plugin-question-keys";
 
 
 import { useCallback, useLayoutEffect, useRef, useState } from "react";
-import { ArrowRightIcon, CornerDownLeftIcon, SquareIcon } from "lucide-react";
+import { ArrowRightIcon, ArrowUpIcon, CornerDownLeftIcon, SquareIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { PathInput } from "@/components/path-input";
 import { AttachFilesButton } from "@/components/attach-files-button";
+import { MobilePhotoPicker, MobilePhotoPreview, type MobilePhotos } from "@/components/mobile-photos";
 import { useOptionalInteractionLayers } from "./interaction-layers";
 import { isInteractionScopeEligible } from "./plugin-input-focus";
 
@@ -57,6 +58,8 @@ export function ChatSessionComposer({
 	onStop,
 	sendAllowed,
 	dictationActive,
+	mobileDictation,
+	photos,
 	autoFocus,
 	inputRef,
 	onEscape,
@@ -73,6 +76,8 @@ export function ChatSessionComposer({
 	onStop: () => void;
 	sendAllowed: boolean;
 	dictationActive: boolean;
+	mobileDictation?: React.ReactNode;
+	photos?: MobilePhotos;
 	autoFocus?: boolean;
 	inputRef?: React.RefObject<HTMLDivElement | null>;
 	onEscape?: () => void;
@@ -84,7 +89,7 @@ export function ChatSessionComposer({
 	const tr = useTranslate();
 	const [draft, setDraft] = useState(value);
 	useLayoutEffect(() => { setDraft(value); }, [revision, value]);
-	const canSend = sendAllowed && (draft.trim().length > 0 || dictationActive || pendingInput);
+	const canSend = sendAllowed && (draft.trim().length > 0 || dictationActive || pendingInput || Boolean(photos?.images.length));
 	const applyDraft = useCallback((next: string) => {
 		setDraft(next);
 		onChange(next);
@@ -98,6 +103,8 @@ export function ChatSessionComposer({
 			onSend={onSend}
 			onStop={onStop}
 			canSend={canSend}
+			mobileDictation={mobileDictation}
+			photos={photos}
 			autoFocus={autoFocus}
 			inputRef={inputRef}
 			onEscape={onEscape}
@@ -123,6 +130,9 @@ export function Composer({
 	onNext,
 	defaultDropTarget = true,
 	fileInsertion = true,
+	mobileDictation,
+	photos,
+	photosLocked = false,
 }: {
 	busy: boolean;
 	value: string;
@@ -151,26 +161,35 @@ export function Composer({
 	/** Neutral plugin composers opt out without changing core defaults. */
 	defaultDropTarget?: boolean;
 	fileInsertion?: boolean;
+	/** Mobile chat owns its mic inside the row instead of the stats strip. */
+	mobileDictation?: React.ReactNode;
+	photos?: MobilePhotos;
+	photosLocked?: boolean;
 }) {
 	const tr = useTranslate();
 	const controller = useOptionalInteractionLayers();
 	const act = () => {
 		const action = enterAction({ busy, canSend, nextProblem });
+		if (photos?.isBusy() && action !== "stop") return;
 		if (action === "stop") onStop();
 		else if (action === "send") onSend();
 		else if (action === "next") onNext?.();
 	};
 	const ownInputRef = useRef<HTMLDivElement>(null);
 	const editorRef = inputRef ?? ownInputRef;
+	const compact = Boolean(mobileDictation);
 	return (
 		<form noValidate
 			data-testid="composer"
-			className="flex items-end gap-1.5 p-1.5"
+			data-mobile-composer={compact ? "" : undefined}
+			className={cn("flex items-end p-1.5", compact ? "gap-0.5" : "gap-1.5", photos && "flex-wrap")}
 			onSubmit={(e) => {
 				e.preventDefault();
 				act();
 			}}
 		>
+			{photos && <MobilePhotoPreview photos={photos} locked={photosLocked} />}
+			{compact && photos && <MobilePhotoPicker photos={photos} locked={photosLocked} />}
 			<PathInput
 				ref={editorRef}
 				value={value}
@@ -198,11 +217,15 @@ export function Composer({
 						act();
 					}
 				}}
-				placeholder={tr(placeholder)}
+				aria-label={tr(placeholder)}
+				placeholder={compact ? tr("Message…") : tr(placeholder)}
 				autoFocus={autoFocus}
-				className="field-sizing-content lh-input max-h-48 min-h-10 flex-1 resize-none bg-transparent px-2.5 py-2 outline-none placeholder:text-muted-foreground"
+				className={cn(
+					"field-sizing-content lh-input flex-1 resize-none bg-transparent outline-none placeholder:text-muted-foreground",
+					compact ? "max-h-[calc(4lh+1.5rem)] min-h-11 px-1 py-3" : "max-h-48 min-h-10 px-2.5 py-2",
+				)}
 			/>
-			<AttachFilesButton editorRef={editorRef} />
+			{compact ? mobileDictation : <AttachFilesButton editorRef={editorRef} />}
 			{/* The button follows the text (owner report 2026-10-03): while
 				 a turn runs WITH text typed it stays the SEND affordance
 				 (click = steer — steering must be clickable, not Enter-only);
@@ -221,15 +244,20 @@ export function Composer({
 					<button
 						type="submit"
 						data-testid="next-problem-button"
+						disabled={photos?.busy}
 						aria-label={tr("Next problem")}
-						className="flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-[10px] bg-success px-4 font-ui text-xs font-medium uppercase tracking-wide text-background transition-colors hover:bg-success/85 max-[928px]:min-h-11"
-					><UiText text={"Next problem"} /><ArrowRightIcon className="size-4" />
+						className={cn(
+							"flex shrink-0 items-center justify-center gap-1.5 rounded-[10px] bg-success font-ui text-xs font-medium uppercase tracking-wide text-background transition-colors hover:bg-success/85",
+							compact ? "size-11" : "h-10 px-4 max-[928px]:min-h-11",
+						)}
+					>
+						{!compact && <UiText text={"Next problem"} />}<ArrowRightIcon className={compact ? "size-5" : "size-4"} />
 					</button>
 				) : (
 					<button
 						type="submit"
 						aria-label={tr(busy && !canSend ? "Stop" : "Send")}
-						disabled={!busy && !canSend}
+						disabled={(!busy && !canSend) || Boolean(photos?.busy && (!busy || canSend))}
 						className={cn(
 							"flex size-10 shrink-0 items-center justify-center rounded-[10px] transition-colors max-[928px]:size-11",
 							busy && !canSend
@@ -237,7 +265,7 @@ export function Composer({
 								: "bg-primary text-primary-foreground hover:opacity-90 disabled:opacity-40",
 						)}
 					>
-						{busy && !canSend ? <SquareIcon className="size-4" /> : <CornerDownLeftIcon className="size-5" />}
+						{busy && !canSend ? <SquareIcon className="size-4" /> : compact ? <ArrowUpIcon className="size-5" /> : <CornerDownLeftIcon className="size-5" />}
 					</button>
 				)}
 		</form>

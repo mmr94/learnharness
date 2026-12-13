@@ -1,5 +1,8 @@
+import type { ImageContent } from "@earendil-works/pi-ai";
+import { validateMobilePhotos } from "./mobile-photo-validation";
+
 /**
- * Same-tab handover of a new session's full opening text. Never put the
+ * Same-tab handover of a new session's full opening text and photos. Never put the
  * message in the navigation URL: long query payloads can be rejected before
  * the chat page loads. Storage is required for automatic delivery, not an
  * optional best-effort side effect of navigating away from the source draft.
@@ -8,15 +11,18 @@ export const OPENING_PROMPT_FAILURE = "Couldn’t open the session. Your message
 
 export interface OpeningPrompt {
 	text: string;
+	images?: ImageContent[];
 	/** Written BEFORE sending. A later mount restores a draft, never reposts. */
 	attempted: boolean;
 }
 
 const keyFor = (id: string) => `lh.openingPrompt.${id}`;
 
-export function stashOpeningPrompt(id: string, text: string, attempted = false): boolean {
+export function stashOpeningPrompt(id: string, text: string, attempted = false, images?: readonly ImageContent[]): boolean {
 	try {
-		const value = JSON.stringify({ text, attempted } satisfies OpeningPrompt);
+		const photos = images === undefined ? [] : validateMobilePhotos(images);
+		if (!text && !photos.length) return false;
+		const value = JSON.stringify({ text, attempted, ...(photos.length ? { images: photos } : {}) } satisfies OpeningPrompt);
 		// Catch both the storage getter and its methods (quota/security errors).
 		const storage = globalThis.sessionStorage;
 		storage.setItem(keyFor(id), value);
@@ -30,13 +36,18 @@ export function readOpeningPromptEntry(id: string): OpeningPrompt | undefined {
 	try {
 		const value = globalThis.sessionStorage.getItem(keyFor(id));
 		if (!value) return undefined;
-		try {
-			const entry: unknown = JSON.parse(value);
-			if (entry && typeof entry === "object" && "text" in entry && typeof entry.text === "string" &&
-				entry.text.length > 0 && "attempted" in entry && typeof entry.attempted === "boolean") {
-				return { text: entry.text, attempted: entry.attempted };
-			}
-		} catch { /* Old raw-text stashes have no proof that sending never began. */ }
+		let entry: unknown;
+		try { entry = JSON.parse(value); }
+		catch { /* Old raw-text stashes have no proof that sending never began. */ }
+		if (entry && typeof entry === "object" && "text" in entry && typeof entry.text === "string" &&
+			"attempted" in entry && typeof entry.attempted === "boolean") {
+			// A damaged photo must never turn into an automatic text-only send
+			// or expose the encoded attachment as a legacy raw-text draft.
+			const images = "images" in entry ? validateMobilePhotos(entry.images) : [];
+			if (!entry.text && !images.length) return undefined;
+			return { text: entry.text, attempted: entry.attempted, ...(images.length ? { images } : {}) };
+		}
+		if (entry && typeof entry === "object" && "images" in entry) return undefined;
 		return { text: value, attempted: true };
 	} catch {
 		return undefined;
