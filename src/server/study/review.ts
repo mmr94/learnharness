@@ -1,24 +1,27 @@
 import { createHash, randomUUID } from "node:crypto";
-import { isShortReviewNativeId } from "../../core/study-review.ts";
+import { isShortReviewChoice, isShortReviewNativeId } from "../../core/study-review.ts";
 import type {
 	ShortReviewCommand, ShortReviewCompletionReason, ShortReviewErrorCode, ShortReviewList,
 	ShortReviewListInput, ShortReviewService, ShortReviewSession, ShortReviewScope,
-	ShortReviewSummary, StartShortReviewInput,
+	ShortReviewSummary, StartShortReviewInput, StoredReviewQuiz,
 } from "../../core/study-review.ts";
 import {
 	createShortReviewStore, isShortReviewId, isShortReviewRequestId,
 	MAX_SHORT_REVIEW_RECEIPTS, type StoredShortReview,
 } from "../../store/study-review.ts";
 import { classifyFlashcardsReviewError, type FlashcardsAdapter } from "./flashcards.ts";
+import { loadReviewQuiz, shuffleReviewQuiz } from "./review-quiz.ts";
 
 /** Heartbeat every five seconds while visible. A closed/unreachable browser can
  * consume at most this remaining lease, never the whole time spent away. */
 export const SHORT_REVIEW_ACTIVITY_LEASE_MS = 15_000;
 
-interface ProcessState { runtimeId: string; queues: Map<string, Promise<unknown>> }
+const PREPARATION_TIMEOUT_MS = 150_000;
+interface ProcessState { runtimeId: string; queues: Map<string, Promise<unknown>>; preparations?: Map<string, AbortController> }
 const key = Symbol.for("learnharness.short-review-runtime.v1");
 const globals = globalThis as unknown as Record<symbol, ProcessState | undefined>;
-const processState = globals[key] ??= { runtimeId: randomUUID(), queues: new Map() };
+const processState: ProcessState = globals[key] ??= { runtimeId: randomUUID(), queues: new Map() };
+const preparations = processState.preparations ??= new Map<string, AbortController>();
 
 export class ShortReviewError extends Error {
 	constructor(readonly code: ShortReviewErrorCode, message: string, readonly status = 400) { super(message); this.name = "ShortReviewError"; }
@@ -27,6 +30,7 @@ export class ShortReviewError extends Error {
 interface ShortReviewDependencies {
 	directory: string;
 	flashcards: Pick<FlashcardsAdapter, "next" | "reveal" | "rate">;
+	prepareQuizzes?: (scope: ShortReviewScope, signal: AbortSignal) => Promise<Record<string, StoredReviewQuiz | null> | undefined>;
 	now?: () => number;
 	id?: () => string;
 	/** Test seam simulating a fresh server process without resetting modules. */
@@ -63,8 +67,12 @@ function startOf(input: StartShortReviewInput) {
 function commandOf(input: ShortReviewCommand): ShortReviewCommand {
 	if (!object(input) || !isShortReviewRequestId(input.requestId) || !Number.isSafeInteger(input.expectedRevision) || input.expectedRevision < 0
 		|| !["heartbeat", "pause", "resume", "next", "reveal", "rate", "reconcile", "finish"].includes(input.action)) throw inputError();
-	const allowed = ["action", "expectedRevision", "requestId", ...(input.action === "pause" ? ["reason"] : []), ...(input.action === "rate" ? ["rating"] : [])];
+	const allowed = ["action", "expectedRevision", "requestId"];
+	if (input.action === "pause") allowed.push("reason");
+	if (input.action === "rate") allowed.push("rating");
+	if (input.action === "reveal") allowed.push("choice");
 	if (Object.keys(input).some(key => !allowed.includes(key))) throw inputError();
+	if (input.action === "reveal" && input.choice !== undefined && !isShortReviewChoice(input.choice)) throw inputError();
 	if (input.action === "rate" && ![1, 2, 3, 4].includes(input.rating)) throw inputError();
 	if (input.action === "pause" && input.reason !== undefined && !["user", "hidden"].includes(input.reason)) throw inputError();
 	return structuredClone(input);
@@ -72,6 +80,7 @@ function commandOf(input: ShortReviewCommand): ShortReviewCommand {
 
 function commandFingerprint(command: ShortReviewCommand) {
 	return digest({ action: command.action, expectedRevision: command.expectedRevision,
+		...(command.action === "reveal" && command.choice !== undefined ? { choice: command.choice } : {}),
 		...(command.action === "rate" ? { rating: command.rating } : {}),
 		...(command.action === "pause" ? { reason: command.reason ?? "user" } : {}) });
 }
@@ -79,7 +88,7 @@ function commandFingerprint(command: ShortReviewCommand) {
 function charge(record: StoredShortReview, now: number, renew: boolean) {
 	if (record.status !== "active" || record.lastTickAt === null || record.leaseExpiresAt === null) return;
 	const until = Math.max(record.lastTickAt, Math.min(now, record.leaseExpiresAt));
-	record.elapsedActiveMs += until - record.lastTickAt;
+	if (!record.preparingQuizzes) record.elapsedActiveMs += until - record.lastTickAt;
 	record.lastTickAt = until;
 	if (now >= record.leaseExpiresAt) {
 		record.status = "paused"; record.pauseReason = "idle";
@@ -96,6 +105,8 @@ function pause(record: StoredShortReview, reason: NonNullable<StoredShortReview[
 function complete(record: StoredShortReview, reason: ShortReviewCompletionReason, now: number) {
 	record.status = "completed"; record.completionReason = reason; record.completedAt = new Date(now).toISOString();
 	delete record.pauseReason;
+	delete record.preparingQuizzes;
+	delete record.preparedQuizzes;
 	record.current = null; record.lastTickAt = null; record.leaseExpiresAt = null; record.issue = null;
 }
 
@@ -114,11 +125,19 @@ function view(record: StoredShortReview, now: number): ShortReviewSession {
 	const effective = structuredClone(record);
 	charge(effective, now, false);
 	const current = effective.current;
+	const quiz = current?.quiz;
 	return {
 		...summary(effective), scope: effective.scope,
+		...(effective.preparingQuizzes ? { preparingQuizzes: true } : {}),
 		current: current ? {
 			presentationId: current.presentationId, propositionId: current.propositionId, cueId: current.cueId,
-			question: current.question, revealed: current.revealed, needsRefresh: current.needsRefresh,
+			question: quiz && !current.revealed ? quiz.prompt : current.question, revealed: current.revealed, needsRefresh: current.needsRefresh,
+			...(current.quizUnavailable ? { quizUnavailable: true } : {}),
+			...(quiz ? { quiz: {
+				prompt: quiz.prompt, choices: quiz.choices, hint: quiz.hint,
+				...(quiz.diagram ? { diagram: quiz.diagram } : {}),
+				...(current.revealed ? { selectedIndex: quiz.selectedIndex!, correctIndex: quiz.correctIndex, explanation: quiz.explanation } : {}),
+			} } : {}),
 			...(current.revealed ? { propositionName: current.propositionName, answer: current.answer!, intervals: current.intervals! } : {}),
 		} : null,
 		pendingRating: effective.pendingRating ? { requestId: effective.pendingRating.requestId, rating: effective.pendingRating.rating,
@@ -131,7 +150,7 @@ function view(record: StoredShortReview, now: number): ShortReviewSession {
 /** The host creates one port per profile. State mutations serialize by resolved
  * directory even when route chunks create separate service handles. The only
  * scheduler/grade writer remains the native Flashcards adapter. */
-export function createShortReviewService({ directory, flashcards, now = Date.now, id = randomUUID, runtimeId = processState.runtimeId, operationTimeoutMs = 10_000 }: ShortReviewDependencies): ShortReviewService {
+export function createShortReviewService({ directory, flashcards, prepareQuizzes, now = Date.now, id = randomUUID, runtimeId = processState.runtimeId, operationTimeoutMs = 10_000 }: ShortReviewDependencies): ShortReviewService {
 	if (!isShortReviewId(runtimeId) || !Number.isSafeInteger(operationTimeoutMs) || operationTimeoutMs < 1 || operationTimeoutMs > 30_000) throw inputError();
 	const store = createShortReviewStore(directory);
 	const time = () => { const value = now(); if (!Number.isSafeInteger(value) || value < 0 || value > 8_640_000_000_000_000) throw inputError(); return value; };
@@ -160,10 +179,58 @@ export function createShortReviewService({ directory, flashcards, now = Date.now
 	const save = (record: StoredShortReview) => {
 		try { store.save(record); } catch { throw new ShortReviewError("storage-invalid", "The review could not be saved safely.", 503); }
 	};
+	const preparationKey = (sessionId: string) => `${store.root}\0${sessionId}`;
+	// Only the initial durable start admits a model call. Run it outside the
+	// profile queue, then atomically save the private result without changing
+	// the public revision. A queued next is the only way to present a card.
+	const prepare = async (sessionId: string, scope: ShortReviewScope) => {
+		if (!prepareQuizzes) return;
+		const key = preparationKey(sessionId);
+		const controller = new AbortController();
+		preparations.set(key, controller);
+		const timer = setTimeout(() => controller.abort(), PREPARATION_TIMEOUT_MS);
+		timer.unref();
+		const cleanup = () => {
+			clearTimeout(timer);
+			if (preparations.get(key) === controller) preparations.delete(key);
+		};
+		controller.signal.addEventListener("abort", cleanup, { once: true });
+		try {
+			const batch = await prepareQuizzes(structuredClone(scope), controller.signal);
+			if (controller.signal.aborted) return;
+			await serial(() => {
+				if (controller.signal.aborted) return;
+				const record = store.get(sessionId);
+				if (!record?.preparingQuizzes || record.runtimeId !== runtimeId) return;
+				record.preparedQuizzes = batch;
+				save(record);
+				cleanup();
+			});
+		} catch {
+			// A rejected, malformed or interrupted batch leaves the initial
+			// empty map intact. Never retry a model call on the learner's behalf.
+		} finally { cleanup(); }
+	};
+	const variant = (record: StoredShortReview, hash: string | undefined) => {
+		const batch = record.preparedQuizzes;
+		if (batch) {
+			if (!Object.keys(batch).length) return { quizUnavailable: true as const };
+			if (hash && Object.hasOwn(batch, hash)) {
+				const quiz = batch[hash];
+				if (quiz === "used") return {};
+				if (!quiz) return { quizUnavailable: true as const };
+				batch[hash] = "used";
+				return { quiz: shuffleReviewQuiz(quiz) };
+			}
+		}
+		const quiz = loadReviewQuiz(directory, hash);
+		return quiz ? { quiz } : {};
+	};
 	const recover = (record: StoredShortReview) => {
 		if (record.status !== "completed" && record.runtimeId !== runtimeId) {
 			// Do not charge time after a crash, replay a grade, or create a ticket.
 			pause(record, "restart");
+			if (record.preparingQuizzes) preparations.get(preparationKey(record.id))?.abort();
 			if (record.current) record.current.needsRefresh = true;
 			if (record.pendingRating) { record.pendingRating.uncertain = true; record.issue = { code: "rating-uncertain" }; }
 			record.runtimeId = runtimeId; record.updatedAt = new Date(time()).toISOString(); record.revision++;
@@ -248,10 +315,12 @@ export function createShortReviewService({ directory, flashcards, now = Date.now
 					elapsedActiveMs: 0, lastTickAt: at, leaseExpiresAt: at + SHORT_REVIEW_ACTIVITY_LEASE_MS,
 					counts: { reviewed: 0, again: 0, hard: 0, good: 0, easy: 0 },
 					createdAt: new Date(at).toISOString(), updatedAt: new Date(at).toISOString(), scope: checked.scope,
+					...(prepareQuizzes ? { preparingQuizzes: true, preparedQuizzes: {} } : {}),
 					...(checked.sheetId ? { sheetId: checked.sheetId } : {}), current: null, pendingRating: null,
 					issue: null, nextDue: null, receipts: [],
 				};
 				save(record);
+				if (prepareQuizzes) void prepare(record.id, record.scope);
 				return view(record, at);
 			});
 		},
@@ -262,12 +331,9 @@ export function createShortReviewService({ directory, flashcards, now = Date.now
 				if (!object(input) || Object.keys(input).some(key => !["offset", "limit", "status"].includes(key)) || !Number.isSafeInteger(offset) || offset < 0
 					|| !Number.isSafeInteger(limit) || limit < 1 || limit > 100 || status !== undefined && !["active", "paused", "completed"].includes(status)) throw inputError();
 				const at = time();
-				const items = all().map(record => view(record, at)).filter(record => !status || record.status === status)
+				const items = all().map(record => { charge(record, at, false); return summary(record); }).filter(record => !status || record.status === status)
 					.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt) || a.id.localeCompare(b.id));
-				return { items: items.slice(offset, offset + limit).map(record => {
-					const { current: _current, pendingRating: _pending, issue: _issue, leaseExpiresAt: _lease, nextDue: _next, scope: _scope, ...item } = record;
-					return item;
-				}), total: items.length, offset, limit };
+				return { items: items.slice(offset, offset + limit), total: items.length, offset, limit };
 			});
 		},
 		act(sessionId, input) {
@@ -299,22 +365,27 @@ export function createShortReviewService({ directory, flashcards, now = Date.now
 						record.lastTickAt = time(); record.leaseExpiresAt = time() + SHORT_REVIEW_ACTIVITY_LEASE_MS;
 						break;
 					case "finish":
-						requireNoRating(record); complete(record, "user", time()); break;
+						requireNoRating(record);
+						if (record.preparingQuizzes) preparations.get(preparationKey(record.id))?.abort();
+						complete(record, "user", time()); break;
 					case "reconcile": await settleRating(record); break;
 					case "next": {
 						requireActive(record); requireNoRating(record);
+						if (record.preparingQuizzes && preparations.has(preparationKey(record.id))) break;
 						if (record.current && !record.current.needsRefresh) throw new ShortReviewError("current-card-unfinished", "Reveal and rate this card, or finish the session.", 409);
 						if (record.elapsedActiveMs >= record.budgetMinutes * 60_000) { complete(record, "budget", time()); break; }
 						try {
 							const result = await bounded(() => flashcards.next(record.scope));
 							charge(record, time(), false);
+							delete record.preparingQuizzes;
 							record.nextDue = result.nextDue === undefined ? null : new Date(result.nextDue).toISOString();
 							if (!result.ticket) complete(record, "selection-empty", time());
 							else {
 								const presentationId = id(); if (!isShortReviewId(presentationId)) throw inputError();
+								// Pin the shuffled choices and answer key to this presentation only.
 								record.current = { presentationId, ticketId: result.ticket.id, propositionId: result.ticket.propositionId,
 									cueId: result.ticket.cueId, question: result.ticket.question, propositionName: result.ticket.propositionName,
-									revealed: false, needsRefresh: false };
+									...variant(record, result.ticket.contentHash), revealed: false, needsRefresh: false };
 								record.issue = null;
 							}
 						} catch { record.issue = { code: "flashcards-unavailable" }; pause(record, "unavailable"); }
@@ -323,9 +394,15 @@ export function createShortReviewService({ directory, flashcards, now = Date.now
 					case "reveal": {
 						requireActive(record); requireNoRating(record);
 						if (!record.current || record.current.needsRefresh) throw new ShortReviewError("card-refresh-required", "Load the current card again before continuing.", 409);
+						const quiz = record.current.quiz;
+						if (quiz) {
+							if (command.choice === undefined || command.choice >= quiz.choices.length) throw inputError();
+							if (record.current.revealed && command.choice !== quiz.selectedIndex) throw new ShortReviewError("request-conflict", "This question already has an answer.", 409);
+						} else if (command.choice !== undefined) throw inputError();
 						if (!record.current.revealed) try {
 							const ticketId = record.current.ticketId;
 							const revealed = await bounded(() => flashcards.reveal(ticketId));
+							if (quiz) quiz.selectedIndex = command.choice;
 							record.current.revealed = true; record.current.answer = revealed.answer; record.current.intervals = revealed.intervals; record.issue = null;
 						} catch (error) {
 							if (classifyFlashcardsReviewError(error)) { record.current.needsRefresh = true; record.issue = { code: "card-refresh-required" }; }

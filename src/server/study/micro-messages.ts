@@ -23,6 +23,10 @@ function lines(...values: unknown[]): string {
 // leave a usable credential, and truncated examples make poor evidence.
 const sensitive = /-----BEGIN [A-Z ]*PRIVATE KEY-----|\bBearer\s+\S+|\b(?:sk-|gh[pousr]_|github_pat_)[a-zA-Z0-9_-]{16,}|(?:password|passwd|secret|api[_-]?key|access[_-]?token|refresh[_-]?token|authorization|cookie|mot de passe)["']?\s*[:=]\s*\S|[?&](?:code|token|key)=\S+|data:[^\s,]*;base64,/i;
 
+export function isSensitiveReviewText(text: string): boolean {
+	return sensitive.test(text);
+}
+
 function answerText(result: Result, owner: LhMessage): string {
 	if (result.isError || owner.role !== "assistant") return "";
 	const native = questionCallsOf([owner]).find(c => c.status === "answerable" &&
@@ -64,7 +68,7 @@ export function microMessages(chatId: string, fromIndex = 0): Excerpt[] | null {
 	const seen = new Set<string>();
 	const failed = failedOutputCallIds(messages);
 	const push = (id: string, role: Excerpt["role"], text: string) => {
-		if (!text || sensitive.test(text)) return;
+		if (!text || isSensitiveReviewText(text)) return;
 		const excerpt = { id, role, text };
 		if (Buffer.byteLength(JSON.stringify(excerpt)) <= 100 * 1024) excerpts.push(excerpt);
 	};

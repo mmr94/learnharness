@@ -25,12 +25,81 @@ export interface ShortReviewCounts {
 	easy: number;
 }
 
+/** A 320 × height viewport with centered, plain-text labels. */
+export interface ReviewDiagram {
+	alt: string;
+	height: number;
+	lines: [number, number, number, number][];
+	labels: [number, number, string][];
+}
+
+interface ReviewQuiz {
+	prompt: string;
+	choices: string[];
+	hint: string;
+	diagram?: ReviewDiagram;
+	/** Zero-based. These fields are absent until the learner answers. */
+	selectedIndex?: number;
+	correctIndex?: number;
+	explanation?: string;
+}
+
+/** Private snapshot of the shuffled choices, including the answer key. */
+export interface StoredReviewQuiz extends ReviewQuiz {
+	correctIndex: number;
+	explanation: string;
+}
+
+export const isShortReviewChoice = (value: unknown): value is number =>
+	typeof value === "number" && Number.isInteger(value) && value >= 0 && value < 4;
+
+const onlyKeys = (value: unknown, keys: string[]): value is Record<string, unknown> =>
+	typeof value === "object" && value !== null && !Array.isArray(value) && Object.keys(value).every(key => keys.includes(key));
+const text = (value: unknown, max: number): value is string =>
+	typeof value === "string" && value.length <= max && value.trim().length > 0;
+const coordinate = (value: unknown, max: number) => typeof value === "number" && value >= 0 && value <= max;
+
+function isDiagram(value: unknown): value is ReviewDiagram {
+	if (!onlyKeys(value, ["alt", "height", "lines", "labels"]) || !text(value.alt, 500)) return false;
+	const { height, lines, labels } = value;
+	if (typeof height !== "number" || !(height >= 80 && height <= 260)
+		|| !Array.isArray(lines) || lines.length > 96 || !Array.isArray(labels) || labels.length > 24) return false;
+	for (const line of lines) {
+		if (!Array.isArray(line) || line.length !== 4 || !coordinate(line[0], 320) || !coordinate(line[1], height)
+			|| !coordinate(line[2], 320) || !coordinate(line[3], height)) return false;
+	}
+	for (const label of labels) {
+		if (!Array.isArray(label) || label.length !== 3 || !coordinate(label[0], 320)
+			|| !coordinate(label[1], height) || !text(label[2], 48)) return false;
+	}
+	return true;
+}
+
+export function isStoredReviewQuiz(value: unknown): value is StoredReviewQuiz {
+	if (!onlyKeys(value, ["prompt", "choices", "hint", "diagram", "correctIndex", "explanation", "selectedIndex"])
+		|| !text(value.prompt, 500) || !text(value.hint, 500) || !text(value.explanation, 1200)
+		|| (value.diagram !== undefined && !isDiagram(value.diagram))) return false;
+	const { choices, correctIndex, selectedIndex } = value;
+	if (!Array.isArray(choices) || choices.length < 2 || choices.length > 4
+		|| !isShortReviewChoice(correctIndex) || correctIndex >= choices.length
+		|| (selectedIndex !== undefined && (!isShortReviewChoice(selectedIndex) || selectedIndex >= choices.length))) return false;
+	const distinct = new Set<string>();
+	for (const choice of choices) {
+		if (!text(choice, 300)) return false;
+		distinct.add(choice.trim().normalize("NFC"));
+	}
+	return distinct.size === choices.length;
+}
+
 export interface ShortReviewCurrent {
 	/** Changes when a native review ticket is replaced. Never an authorization. */
 	presentationId: string;
 	propositionId: string;
 	cueId: string;
 	question: string;
+	quiz?: ReviewQuiz;
+	/** A targeted quiz could not be prepared or verified. The native card remains usable. */
+	quizUnavailable?: true;
 	revealed: boolean;
 	needsRefresh: boolean;
 	/** These fields are absent until the learner explicitly reveals the answer. */
@@ -69,6 +138,8 @@ export interface ShortReviewSummary {
 
 export interface ShortReviewSession extends ShortReviewSummary {
 	scope: ShortReviewScope;
+	/** While active, poll next. Preparation does not count towards the review budget. */
+	preparingQuizzes?: boolean;
 	current: ShortReviewCurrent | null;
 	pendingRating: ShortReviewPendingRating | null;
 	issue: ShortReviewIssue | null;
@@ -91,7 +162,7 @@ export type ShortReviewCommand = ShortReviewCommandBase & (
 	| { action: "pause"; reason?: "user" | "hidden" }
 	| { action: "resume" }
 	| { action: "next" }
-	| { action: "reveal" }
+	| { action: "reveal"; choice?: number }
 	| { action: "rate"; rating: ShortReviewRating }
 	| { action: "reconcile" }
 	| { action: "finish" }

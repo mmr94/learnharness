@@ -2,7 +2,7 @@
  * this layer cannot select another profile, upstream, directory or provider. */
 import { z } from "zod";
 import { StudyDomainError, type StudyListQuery } from "../../core/study.ts";
-import type { ShortReviewCommand, ShortReviewListInput, StartShortReviewInput } from "../../core/study-review.ts";
+import { isShortReviewChoice, type ShortReviewCommand, type ShortReviewListInput, type StartShortReviewInput } from "../../core/study-review.ts";
 import type { StudyChangeArea } from "../../core/events.ts";
 import { apiRequestRefusal, subscriptionRequestOrigin } from "../desktop-access.ts";
 import type { StudyRuntime } from "./runtime.ts";
@@ -247,8 +247,9 @@ export function createStudyHttpResponse(deps: StudyHttpDependencies) {
 					result = await runtime.startReview({ budgetMinutes: value.budgetMinutes, requestId: id(value.requestId, "requestId"), ...(value.sheetId === undefined ? { scope: scope(value.scope) } : { sheetId: id(value.sheetId, "sheetId") }) });
 				} else if (parts.length === 2 && reads) { queryKeys(url.searchParams, []); result = await runtime.reviews.get(id(item, "reviewId")); }
 				else if (parts.length === 3 && operation === "actions" && request.method === "POST") {
-					const value = await body(request); exact(value, ["action", "expectedRevision", "requestId", "rating", "reason"]);
-					if (!["heartbeat", "pause", "resume", "next", "reveal", "rate", "reconcile", "finish"].includes(String(value.action))) return reject("action");
+					const value = await body(request); exact(value, ["action", "expectedRevision", "requestId", "rating", "reason", "choice"]);
+					if (typeof value.action !== "string" || !["heartbeat", "pause", "resume", "next", "reveal", "rate", "reconcile", "finish"].includes(value.action)) return reject("action");
+					if (value.choice !== undefined && (value.action !== "reveal" || !isShortReviewChoice(value.choice))) return reject("choice");
 					if (value.action === "rate" ? ![1, 2, 3, 4].includes(value.rating as number) : value.rating !== undefined) return reject("rating");
 					if (value.action !== "pause" && value.reason !== undefined || value.reason !== undefined && value.reason !== "user" && value.reason !== "hidden") return reject("reason");
 					notify = value.action !== "heartbeat";

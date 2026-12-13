@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+
 /** Typed access to the native Flashcards backend. This adapter never owns a
  * second schedule or opens plugin files; the enabled plugin remains the writer. */
 export interface FlashcardsReviewScope {
@@ -7,6 +9,14 @@ export interface FlashcardsReviewScope {
 }
 
 export type FlashcardsRating = 1 | 2 | 3 | 4;
+
+/** Private input for generating a quiz. Never a client-facing review ticket. */
+export interface FlashcardsQuizSource {
+	notion: string;
+	question: string;
+	answer: string;
+	contentHash: string;
+}
 
 export interface FlashcardsReadiness {
 	concept?: string;
@@ -85,6 +95,8 @@ export interface FlashcardsReviewTicket {
 	cueId: string;
 	question: string;
 	propositionName: string;
+	/** Server-side variant lookup only. Older Flashcards packages omit it. */
+	contentHash?: string;
 }
 
 export interface FlashcardsNextReview {
@@ -155,6 +167,17 @@ export function createFlashcardsAdapter({ getHost = async () => (await import(".
 	};
 	return {
 		async getState(): Promise<FlashcardsState> { return state(await call("get-state")); },
+		async previewQuizSources(scope: FlashcardsReviewScope = {}): Promise<FlashcardsQuizSource[]> {
+			const value = await call("preview-quiz-sources", scope);
+			if (!Array.isArray(value) || value.length > 3) throw new Error("Flashcards returned invalid quiz sources.");
+			return Array.from(value, source => {
+				if (!record(source) || !text(source.notion) || !text(source.question) || !text(source.answer)
+					|| source.contentHash !== createHash("sha256").update(JSON.stringify([source.question, source.answer])).digest("hex")) {
+					throw new Error("Flashcards returned invalid quiz sources.");
+				}
+				return { notion: source.notion, question: source.question, answer: source.answer, contentHash: source.contentHash };
+			});
+		},
 		async readiness(scope: FlashcardsReviewScope = {}, includeConcept = false): Promise<FlashcardsReadiness> {
 			const value = await call("review-readiness", includeConcept ? { ...scope, includeConcept } : scope);
 			if (!record(value) || !count(value.duePropositions) || !count(value.newAvailable)
@@ -176,15 +199,20 @@ export function createFlashcardsAdapter({ getHost = async () => (await import(".
 			return createdCard(await call("create-cue", input));
 		},
 		async next(scope: FlashcardsReviewScope = {}): Promise<FlashcardsNextReview> {
-			const value = await call("next-review", scope);
+			const value = await call("next-review", { ...scope, includeContentHash: true });
 			if (!record(value) || !count(value.remaining) || !(value.nextDue === undefined || finite(value.nextDue))) {
 				throw new Error("Flashcards returned an invalid review ticket.");
 			}
-			const ticket = value.ticket;
-			if (!(ticket === null || record(ticket) && ["id", "propositionId", "cueId", "question", "propositionName"].every(key => text(ticket[key])))) {
+			const queue = { remaining: value.remaining, ...(value.nextDue === undefined ? {} : { nextDue: value.nextDue }) };
+			if (value.ticket === null) return { ...queue, ticket: null };
+			if (!record(value.ticket)) throw new Error("Flashcards returned an invalid review ticket.");
+			const { id, propositionId, cueId, question, propositionName, contentHash } = value.ticket;
+			if (!text(id) || !text(propositionId) || !text(cueId) || !text(question) || !text(propositionName)
+				|| (contentHash !== undefined && (typeof contentHash !== "string" || !/^[a-f0-9]{64}$/.test(contentHash)))) {
 				throw new Error("Flashcards returned an invalid review ticket.");
 			}
-			return value as unknown as FlashcardsNextReview;
+			return { ...queue, ticket: { id, propositionId, cueId, question, propositionName,
+				...(contentHash === undefined ? {} : { contentHash }) } };
 		},
 		async reveal(ticketId: string): Promise<FlashcardsRevealedReview> {
 			const value = await call("reveal-review", { ticketId });

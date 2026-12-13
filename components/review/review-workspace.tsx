@@ -14,6 +14,7 @@ import { localeTag } from "@/lib/i18n";
 import type { ShortReviewMinutes, ShortReviewRating, ShortReviewSession, ShortReviewSummary } from "@/src/core";
 import { shortReviewApi, type ShortReviewApi } from "./api";
 import { createShortReviewController, remainingReviewMs, reviewClock, reviewErrorMessage, type ReviewUiState } from "./controller";
+import { ReviewQuiz } from "./review-quiz";
 
 const touchButton = "min-h-11 cursor-pointer whitespace-normal px-4 py-2 text-sm";
 const textLink = "inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-md text-sm underline underline-offset-4 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
@@ -43,6 +44,10 @@ function resumableReview(sessions: readonly ShortReviewSummary[]) {
 		(sessions[0]?.status === "paused" ? sessions[0] : null);
 }
 
+function canSelectCard(session: ShortReviewSession | null) {
+	return session?.status === "active" && !session.current && !session.pendingRating && !session.issue && !session.budgetReached;
+}
+
 function sessionHref(session: ShortReviewSummary) {
 	return `/review?session=${encodeURIComponent(session.id)}${session.sheetId ? `&sheetId=${encodeURIComponent(session.sheetId)}` : ""}`;
 }
@@ -61,8 +66,8 @@ function issueMessage(code: string): string {
 	return "Flashcards is temporarily unavailable. Your session is saved.";
 }
 
-/** Session controls remain mounted across locale changes. All learning content
- * is rendered literally through the existing host Markdown pipeline. */
+/** Session controls remain mounted across locale changes. Only interface copy
+ * follows the active locale, never the learner's material. */
 export function ReviewWorkspace({ initialSessionId, sheetId, quickStart = false, api = shortReviewApi, onSessionChange = updateReviewLocation, renderMarkdown }: {
 	initialSessionId?: string;
 	quickStart?: boolean;
@@ -86,6 +91,10 @@ export function ReviewWorkspace({ initialSessionId, sheetId, quickStart = false,
 	const consumed = useRef<typeof controller | null>(null);
 	const state = useSyncExternalStore(controller.subscribe, controller.getSnapshot, controller.getSnapshot);
 	const current = state.session;
+	const card = current?.current;
+	const isQuiz = Boolean(card?.quiz);
+	const preparing = Boolean(current?.preparingQuizzes && canSelectCard(current));
+	const pendingChoice = state.pending?.kind === "act" && state.pending.command.action === "reveal" ? state.pending.command.choice : undefined;
 	const loadingRef = useRef(false);
 	const markdown = (text: string) => renderMarkdown ? renderMarkdown(text) : <HostMarkdown text={text} />;
 	const number = useMemo(() => new Intl.NumberFormat(localeTag(locale)), [locale]);
@@ -99,11 +108,20 @@ export function ReviewWorkspace({ initialSessionId, sheetId, quickStart = false,
 		return () => { controller.requestHiddenPause(); controller.deactivate(); };
 	}, [controller, initialSessionId]);
 	useEffect(() => {
-		const tick = setInterval(() => setClock(Date.now()), 1000);
-		const heartbeat = setInterval(() => {
+		// During preparation, polling replaces the heartbeat. Use the latest
+		// snapshot so a pause, pending retry or newly dealt card takes priority.
+		const timer = setInterval(() => {
 			const value = controller.getSnapshot();
-			if (document.visibilityState !== "hidden" && value.session?.status === "active" && !value.busy && !value.pending) void controller.act("heartbeat");
-		}, 5000);
+			const session = value.session;
+			if (document.visibilityState === "hidden" || session?.status !== "active" || value.busy || value.pending) return;
+			if (preparing) {
+				if (session.preparingQuizzes && canSelectCard(session) && !value.loading && !value.refreshing && !value.error) void controller.act("next");
+			} else if (!session.preparingQuizzes) void controller.act("heartbeat");
+		}, preparing ? 2000 : 5000);
+		return () => clearInterval(timer);
+	}, [controller, preparing]);
+	useEffect(() => {
+		const tick = setInterval(() => setClock(Date.now()), 1000);
 		const hidden = () => {
 			if (document.visibilityState === "hidden") controller.requestHiddenPause();
 			else void controller.refresh();
@@ -114,7 +132,7 @@ export function ReviewWorkspace({ initialSessionId, sheetId, quickStart = false,
 		window.addEventListener("pagehide", pagehide);
 		window.addEventListener("focus", focus);
 		return () => {
-			clearInterval(tick); clearInterval(heartbeat);
+			clearInterval(tick);
 			document.removeEventListener("visibilitychange", hidden);
 			window.removeEventListener("pagehide", pagehide);
 			window.removeEventListener("focus", focus);
@@ -136,26 +154,37 @@ export function ReviewWorkspace({ initialSessionId, sheetId, quickStart = false,
 	const remaining = current ? remainingReviewMs(current, state.observedAt, clock || state.observedAt) : budget * 60_000;
 	const expired = Boolean(current && (current.budgetReached || remaining === 0));
 	const locked = Boolean(state.busy || state.pending);
-	const foregroundBusy = state.busy && state.busy !== "heartbeat";
+	const foregroundBusy = state.busy && state.busy !== "heartbeat" && !(preparing && state.busy === "next");
 	const canWork = current?.status === "active" && !locked && !current.pendingRating;
-	const restoreFocus = useCallback((owned: boolean) => {
+	const restoreFocus = useCallback((owned: boolean, session?: ShortReviewSession | null) => {
 		if (!owned || !workspace.current) return;
 		const active = document.activeElement;
-		if (active === document.body || active && workspace.current.contains(active)) focusTarget.current?.focus({ preventScroll: true });
+		const feedback = session?.current?.quiz && session.current.revealed ? answer.current : null;
+		if (active === document.body || active && workspace.current.contains(active)) (feedback ?? focusTarget.current)?.focus({ preventScroll: true });
 	}, []);
-	const run = useCallback(async (action: Parameters<typeof controller.act>[0], fields: { rating?: ShortReviewRating; reason?: "user" | "hidden" } = {}) => {
+	const run = useCallback(async (action: Parameters<typeof controller.act>[0], fields: Parameters<typeof controller.act>[1] = {}) => {
 		const owned = Boolean(workspace.current?.contains(document.activeElement));
 		let response = await controller.act(action, fields);
-		if ((action === "rate" || action === "resume") && response?.status === "active" && !response.current && !response.pendingRating && !response.issue && !response.budgetReached && document.visibilityState !== "hidden") {
+		if ((action === "rate" || action === "resume") && canSelectCard(response) && document.visibilityState !== "hidden") {
 			response = await controller.act("next");
 		}
-		setClock(Date.now()); restoreFocus(owned);
+		setClock(Date.now()); restoreFocus(owned, response);
 		return response;
 	}, [controller, restoreFocus]);
+	const retry = async () => {
+		const owned = Boolean(workspace.current?.contains(document.activeElement));
+		const pending = state.pending;
+		let response = await controller.retry();
+		if ((pending?.kind === "start" || pending?.command.action === "resume") && response?.preparingQuizzes &&
+			canSelectCard(response) && document.visibilityState !== "hidden") {
+			response = await controller.act("next");
+		}
+		restoreFocus(owned, response);
+	};
 	const start = useCallback(async (minutes: ShortReviewMinutes) => {
 		const owned = Boolean(content.current?.contains(document.activeElement));
 		const response = await controller.start(minutes);
-		if (response?.status === "active" && !response.current && !response.pendingRating && !response.budgetReached && document.visibilityState !== "hidden") await controller.act("next");
+		if (canSelectCard(response) && document.visibilityState !== "hidden") await controller.act("next");
 		setClock(Date.now()); restoreFocus(owned);
 	}, [controller, restoreFocus]);
 
@@ -179,26 +208,30 @@ export function ReviewWorkspace({ initialSessionId, sheetId, quickStart = false,
 
 	useEffect(() => {
 		const pane = content.current;
-		if (!mobile || !pane) return;
-		const target = current?.current?.revealed ? answer.current : question.current;
+		if ((!mobile && !isQuiz) || !pane) return;
+		const target = card?.revealed && !card.needsRefresh ? answer.current : question.current;
 		if (!target || state.error) { pane.scrollTop = 0; return; }
 		// Move only the inner pane. Scrolling the document also shifts the
 		// keyboard-aware shell in standalone Safari.
 		const bounds = pane.getBoundingClientRect();
-		const card = target.getBoundingClientRect();
-		if (card.top < bounds.top || card.bottom > bounds.bottom) pane.scrollTop += card.top - bounds.top - 8;
-	}, [mobile, current?.current?.presentationId, current?.current?.revealed, current?.status, state.error]);
+		const rect = target.getBoundingClientRect();
+		if (rect.top < bounds.top || rect.bottom > bounds.bottom) {
+			// Keep the choices in view when the correction fits below them.
+			const top = rect.top - bounds.top - 8;
+			pane.scrollTop += isQuiz && card?.revealed && top > 0 ? Math.min(top, rect.bottom - bounds.bottom + 8) : top;
+		}
+	}, [mobile, isQuiz, card?.presentationId, card?.revealed, card?.needsRefresh, current?.status, state.error]);
 
 	useEffect(() => {
 		const onKey = (event: KeyboardEvent) => {
 			if (event.defaultPrevented || event.repeat || event.isComposing || event.keyCode === 229 || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
 			const target = event.target;
-			if (target instanceof Element && target.closest("button,a,input,select,textarea,[contenteditable='true'],[role='dialog']")) return;
+			if (target instanceof Element && target.closest("button,a,input,select,textarea,summary,[contenteditable='true'],[role='dialog']")) return;
 			const value = controller.getSnapshot();
 			const session = value.session;
 			if (!session || session.status !== "active" || value.busy || value.pending || session.pendingRating) return;
 			if (content.current && document.activeElement !== document.body && !content.current.contains(document.activeElement)) return;
-			if (event.key === " " && session.current && !session.current.revealed && !session.current.needsRefresh) {
+			if (event.key === " " && session.current && !session.current.quiz && !session.current.revealed && !session.current.needsRefresh) {
 				event.preventDefault(); void run("reveal");
 			} else if (/^[1-4]$/.test(event.key) && session.current?.revealed && !session.current.needsRefresh) {
 				event.preventDefault(); void run("rate", { rating: Number(event.key) as ShortReviewRating });
@@ -219,6 +252,10 @@ export function ReviewWorkspace({ initialSessionId, sheetId, quickStart = false,
 			<kbd className="font-mono text-xs text-muted-foreground max-[928px]:hidden" aria-hidden="true">{item.rating}</kbd>
 		</Button>)}
 	</div>;
+	const quizRatings = <fieldset className="min-w-0">
+		<legend className="mb-1 text-sm font-medium">{tr("How difficult was this question?")}</legend>
+		{ratingButtons}
+	</fieldset>;
 	const reloadButton = <Button type="button" variant="outline" className={`${touchButton} max-[928px]:w-full`} disabled={!canWork || expired} onClick={() => { void run("next"); }}>
 		<RefreshCw aria-hidden="true" />{tr("Reload card")}
 	</Button>;
@@ -239,11 +276,13 @@ export function ReviewWorkspace({ initialSessionId, sheetId, quickStart = false,
 			{!paused && <Square className="size-4" aria-hidden="true" />}{tr("End session")}
 		</Button>
 	</div>;
+	const mobileCardAction = !card ? !expired && !preparing && nextButton
+		: card.needsRefresh ? reloadButton
+			: card.revealed ? (isQuiz ? quizRatings : ratingButtons)
+				: !isQuiz && revealButton;
 	const mobileControls = current?.status === "paused" ? sessionButtons
 		: current?.status === "active" ? <>
-			{!current.pendingRating && (current.current
-				? current.current.needsRefresh ? reloadButton : current.current.revealed ? ratingButtons : revealButton
-				: !expired && nextButton)}
+			{!current.pendingRating && mobileCardAction}
 			{sessionButtons}
 		</> : null;
 
@@ -265,7 +304,7 @@ export function ReviewWorkspace({ initialSessionId, sheetId, quickStart = false,
 					{state.error && <section role="alert" className="space-y-3 rounded-lg border border-border bg-card p-4">
 						<p>{tr(reviewErrorMessage(state.error))}</p>
 						<div className="flex flex-wrap gap-3">
-							{state.pending ? <Button type="button" className={touchButton} disabled={Boolean(state.busy)} onClick={() => { void controller.retry(); }}>{tr("Retry the same request")}</Button>
+							{state.pending ? <Button type="button" className={touchButton} disabled={Boolean(state.busy)} onClick={() => { void retry(); }}>{tr("Retry the same request")}</Button>
 								: state.error.status === 401 ? <Link href="/auth/login?next=%2Freview" className={textLink}>{tr("Sign in again")}</Link>
 									: <Button type="button" variant="outline" className={touchButton} disabled={Boolean(state.busy)} onClick={() => { void controller.refresh(); }}>{tr("Reload review")}</Button>}
 						</div>
@@ -297,7 +336,9 @@ export function ReviewWorkspace({ initialSessionId, sheetId, quickStart = false,
 							<Readiness state={state} formatNumber={value => number.format(value)} formatDate={displayDate} />
 							{state.readinessError ? <div role="alert" className="space-y-2 text-sm"><p>{tr(reviewErrorMessage(state.readinessError))}</p><Button type="button" variant="outline" className={touchButton} disabled={locked} onClick={() => { void controller.refresh(); }}>{tr("Retry")}</Button></div> : null}
 							<Button type="button" variant={resume ? "outline" : "default"} className={mobile ? `${touchButton} h-auto w-full rounded-xl text-base font-semibold` : touchButton} disabled={locked || !state.readiness || state.readiness.duePropositions + state.readiness.newAvailable === 0} onClick={() => { void start(budget); }}><Play className="size-4" aria-hidden="true" /><span className="grid"><span className="invisible col-start-1 row-start-1" aria-hidden="true">{tr("Start review")}</span><span className="invisible col-start-1 row-start-1" aria-hidden="true">{tr("Starting…")}</span><span className="col-start-1 row-start-1">{tr(state.busy === "start" ? "Starting…" : "Start review")}</span></span></Button>
-							<p className="text-sm text-muted-foreground">{tr("Reviewing saved cards does not call an AI model.")}</p>
+							<p className="text-sm text-muted-foreground">{tr(sheetId
+								? "Reviewing this sheet’s cards does not call an AI model."
+								: "If enabled, AI prepares and checks quiz questions at the start of your review. This may use your plan quota or incur provider charges.")}</p>
 							{mobile && <details className="border-t border-border">
 								<summary className="min-h-11 cursor-pointer py-3 font-medium">{tr("A few minutes to remember")}</summary>
 								<p className="text-sm text-muted-foreground">{tr("Try to recall each answer before revealing it. Choose a short session and stop whenever you need to.")}</p>
@@ -323,7 +364,25 @@ export function ReviewWorkspace({ initialSessionId, sheetId, quickStart = false,
 						{current.pendingRating ? <section className="space-y-4 rounded-lg border border-border bg-card p-5"><h3 className="text-lg font-medium">{tr("Check the previous rating")}</h3><p>{tr("The saved result must be checked before another card can be rated. It will not be counted twice.")}</p><Button type="button" className={touchButton} disabled={locked} onClick={() => { void run("reconcile"); }}><RefreshCw aria-hidden="true" />{tr("Check saved result")}</Button></section> : null}
 						{current.status === "completed" ? <section className="space-y-4"><p>{tr("Your accepted ratings are saved. A paused or finished session never adds a recall rating by itself.")}</p><p className="text-sm text-muted-foreground">{tr("Active review time: {duration}", { duration: reviewClock(current.elapsedActiveMs) })}</p><dl className="grid grid-cols-2 gap-3 sm:grid-cols-4">{ratings.map(item => <div key={item.rating} className="rounded-lg border border-border p-3"><dt className="text-sm text-muted-foreground">{tr(item.label)}</dt><dd className="text-xl tabular-nums">{number.format(current.counts[(["again", "hard", "good", "easy"] as const)[item.rating - 1]!])}</dd></div>)}</dl><p className="text-sm text-muted-foreground">{tr("These ratings describe your own recall, not a measured mastery score.")}</p><div className="flex flex-wrap gap-3"><Button type="button" variant="outline" className={touchButton} onClick={() => { controller.clear(); void controller.refresh(); }}>{tr("Choose another session")}</Button><Link href={sheetHref} className={textLink}>{tr("Back to learning")}</Link></div></section>
 							: current.status === "paused" ? <section className="space-y-4 rounded-lg border border-border bg-card p-5"><p>{tr(pauseMessage(current))}</p>{!mobile && sessionButtons}</section>
+								: preparing ? !state.error && <section data-testid="review-preparing" role="status" className="flex items-start gap-3 rounded-xl border border-border bg-card p-4">
+									<span aria-hidden="true" className="mt-1.5"><BrailleSpinner label="Loading review" /></span>
+									<div className="space-y-1">
+										<h3 className="font-semibold">{tr("Preparing your review…")}</h3>
+										{!current.sheetId && <p className="text-sm">{tr("If enabled, AI generates and checks questions for eligible cards.")}</p>}
+										<p className="text-sm text-muted-foreground">{tr("The timer starts when the first card appears.")}</p>
+									</div>
+								</section>
+								: card?.quiz && !card.needsRefresh ? <article ref={question} className="space-y-3" aria-label={tr("Review card")}>
+									<ReviewQuiz key={card.presentationId} card={card} quiz={card.quiz} disabled={!canWork}
+										pendingChoice={pendingChoice} onChoose={choice => { void run("reveal", { choice }); }}
+										markdown={markdown} feedbackRef={answer} />
+									{card.revealed && <>
+										{!mobile && quizRatings}
+										<p className="text-sm text-muted-foreground">{tr("Your assessment updates the existing Flashcards schedule.")}</p>
+									</>}
+								</article>
 								: current.current ? <article ref={question} className="space-y-5" aria-label={tr("Review card")}>
+									{current.current.quizUnavailable && <p role="status" className="text-sm text-muted-foreground" data-testid="review-quiz-unavailable">{tr("The quiz is unavailable for this card. You can review it as usual.")}</p>}
 									{current.current.propositionName && <h3 className="break-words font-title text-2xl">{current.current.propositionName}</h3>}
 									<div className="min-w-0 rounded-lg border border-border bg-card px-4 py-5 text-[1.0625rem] leading-relaxed sm:px-6">{markdown(current.current.question)}</div>
 									{current.current.needsRefresh ? <div className="space-y-3"><p>{tr("Load this card again to continue. No new rating will be added.")}</p>{!mobile && reloadButton}</div>

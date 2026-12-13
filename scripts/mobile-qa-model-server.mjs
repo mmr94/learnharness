@@ -8,6 +8,16 @@ export const MOBILE_QA_MODELS = [
 	{ id: "qa-alternative", input_modalities: ["text", "image"], context_length: 32768, max_output_tokens: 2048 },
 ];
 
+// Playwright and its loopback model server share a worker. Register a response
+// only for the current disposable runtime, without exposing a control endpoint.
+const submissions = new Map();
+/** @param {string} origin
+ * @param {(model: string, input: unknown) => Promise<unknown>} respond */
+export function mockMobileSubmission(origin, respond) {
+	if (!submissions.has(origin)) throw new Error("Missing synthetic model server");
+	submissions.set(origin, respond);
+}
+
 export async function createMobileModelServer() {
 	const requests = [];
 	const server = http.createServer(async (request, response) => {
@@ -33,9 +43,14 @@ export async function createMobileModelServer() {
 			const tools = body.tools ?? [];
 			const maySend = tools.some(tool => tool?.function?.name === "send_to_user");
 			const previous = body.messages?.at(-1);
-			const toolCall = maySend && previous?.role !== "tool";
 			const content = "Réponse synthétique locale pour vérifier l’interface mobile. Aucune réponse de fournisseur réel n’est utilisée.";
-			const message = toolCall ? { role: "assistant", content: null, tool_calls: [{ id: "qa_mobile_" + requests.length, type: "function", function: { name: "send_to_user", arguments: JSON.stringify({ message: content }) } }] } : { role: "assistant", content };
+			const respond = submissions.get(origin);
+			let toolCall = maySend && previous?.role !== "tool" ? { name: "send_to_user", arguments: JSON.stringify({ message: content }) } : null;
+			if (respond && previous?.role === "user" && tools.some(tool => tool?.function?.name === "submit_result")) {
+				const text = typeof previous.content === "string" ? previous.content : previous.content.find(part => part.type === "text").text;
+				toolCall = { name: "submit_result", arguments: JSON.stringify(await respond(body.model, JSON.parse(text))) };
+			}
+			const message = toolCall ? { role: "assistant", content: null, tool_calls: [{ id: "qa_mobile_" + requests.length, type: "function", function: toolCall }] } : { role: "assistant", content };
 			if (body.stream !== true) {
 				response.writeHead(200, { "content-type": "application/json" });
 				response.end(JSON.stringify({ id: "qa_completion_" + requests.length, object: "chat.completion", created: Math.floor(Date.now() / 1000), model: body.model, choices: [{ index: 0, message, finish_reason: toolCall ? "tool_calls" : "stop" }], usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 } })); return;
@@ -50,6 +65,8 @@ export async function createMobileModelServer() {
 	});
 	await new Promise((resolve, reject) => { server.once("error", reject); server.listen(0, "127.0.0.1", resolve); });
 	const address = server.address();
-	return { origin: "http://127.0.0.1:" + address.port, requests,
-		async close() { server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); } };
+	const origin = "http://127.0.0.1:" + address.port;
+	submissions.set(origin, null);
+	return { origin, requests,
+		async close() { submissions.delete(origin); server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); } };
 }

@@ -11,10 +11,54 @@ Guide de la version locale. Le cours peut continuer pendant que le serveur prép
 
 Sur l’accueil mobile **Aujourd’hui**, le **Programme du jour** affiche les cartes arrivées à échéance, les nouvelles cartes disponibles et les notions à consolider. Sa durée est une estimation globale. Les deux activités se lancent séparément.
 
-- **Réviser 3 min** (`/review?minutes=3`) ouvre les cartes disponibles, tous paquets confondus, ou retrouve la séance en cours. Cherche la réponse, révèle-la puis évalue ton rappel. FSRS recalcule la prochaine échéance de la carte. Cette activité reste utilisable sans nouvel appel IA.
+- **Réviser 3 min** (`/review?minutes=3`) ouvre les cartes disponibles, tous paquets confondus, ou retrouve la séance en cours. Au démarrage, le serveur peut préparer des QCM à la demande. Sur une carte classique, cherche la réponse puis révèle-la. Dans les deux cas, évalue ensuite ton rappel pour que FSRS recalcule la prochaine échéance.
 - **Commencer ma séance** (`/coach`) apparaît quand des exercices sont prêts. Jusqu’à trois notions sont proposées, en priorité celles à retravailler dont l’échéance est atteinte. Utilise **Voir un indice** si nécessaire. **Vérifier ma réponse** affiche le résultat, la solution et l’explication. Le bilan distingue les réponses aidées. Une prochaine leçon peut être suggérée.
 
-Le calcul prévoit trois minutes pour les cartes s’il y en a, puis une minute par QCM ou texte à trous et deux minutes par autre exercice. Les exercices peuvent aussi demander d’expliquer une notion, de répondre librement, de résoudre un problème pratique, d’analyser une situation, de trouver une erreur de code ou de compléter un schéma. Code et schémas sont du texte, sans exécution.
+Le calcul prévoit trois minutes pour les cartes s’il y en a, QCM de révision compris. Pour le Coach, il ajoute une minute par QCM ou texte à trous et deux minutes par autre exercice. Le Coach peut aussi demander d’expliquer une notion, de répondre librement, de résoudre un problème pratique, d’analyser une situation, de trouver une erreur de code ou de compléter un schéma. Dans le Coach, code et schémas sont du texte, sans exécution.
+
+## QCM à la demande dans Réviser
+
+Au début de chaque nouvelle séance courte (`/review`), le serveur peut préparer des QCM pour **jusqu’à trois cartes automatiques** de ton profil. Il faut avoir activé **Préparer mes révisions automatiquement** et autorisé le modèle **Économique**. Seules les cartes admissibles dans Flashcards sont concernées. Flashcards choisit les cartes à présenter, donc le nombre de QCM peut varier. **Le chronomètre démarre après la préparation.** Reprendre une séance ne déclenche aucun nouvel appel au modèle.
+
+La [préparation](../src/agent/review-variants.ts) utilise jusqu’à deux appels au modèle Économique par lot. Ils peuvent consommer du quota chez ton fournisseur ou entraîner des frais. Les plafonds du Coach sont séparés.
+
+1. Le modèle reçoit la notion, la question et la réponse de chaque carte. Pour éviter les répétitions, il reçoit aussi les [énoncés récents](../src/store/review-variants.ts) conservés pour la même empreinte (les six derniers au maximum) et la question de la banque privée si elle existe. Il propose un nouvel énoncé, trois choix, un indice et une explication. Quand un visuel aide à répondre, l’application dessine une [chronologie, un flux ou une comparaison](../src/agent/review-diagram.ts) à partir des libellés proposés.
+2. Le même modèle résout chaque QCM retenu à l’aveugle. Il reçoit la carte source, l’énoncé, les choix mélangés, l’indice et le schéma éventuel, sans la clé de correction ni l’explication proposées. Si la question est rejetée ou que les réponses divergent, la carte revient au rappel classique. Ce contrôle ne garantit pas l’exactitude du contenu.
+
+Tu peux consulter l’indice ou toucher le schéma pour l’agrandir et zoomer. Les choix gardent leur ordre quand tu reprends la carte en cours. Sélectionne une réponse pour voir la correction locale et l’explication. **Seule ton auto-évaluation suivante met à jour l’échéance FSRS.** Le Coach (`/coach`) garde ses propres exercices et son suivi des notions.
+
+### Banque privée facultative
+
+Chaque profil peut aussi disposer d’une [banque de QCM préparés à la main](../src/server/study/review-quiz.ts). Elle n’est pas nécessaire à la génération. Une carte sans QCM disponible reste utilisable en rappel classique.
+
+Le fichier `$LH_DATA_DIR/study/quiz-bank.json` doit être un fichier ordinaire privé (mode `0600`, sans lien, 2 Mio maximum). Garde-le hors de Git. Chaque clé de `cards` est le SHA-256 en hexadécimal minuscule de `JSON.stringify([question, réponse])` encodé en UTF-8. Utilise les deux textes exacts de la carte d’origine, espaces et casse compris. Pour reproduire la clé de cet exemple fictif avec Node.js, exécute la commande suivante.
+
+```sh
+node -e 'console.log(require("node:crypto").createHash("sha256").update(JSON.stringify(["Combien de côtés possède un triangle ?", "Trois."])).digest("hex"))'
+```
+
+```json
+{
+  "version": 1,
+  "cards": {
+    "0e9535385c3840f6894190caf776c7f9962b9c9d2c9969ffb75aa9570d446b8c": {
+      "prompt": "Combien de segments forment le contour de cette figure ?",
+      "choices": ["Deux", "Trois", "Quatre"],
+      "correctIndex": 1,
+      "hint": "Suis le contour jusqu’au point de départ.",
+      "explanation": "Les segments AB, BC et CA forment les trois côtés du triangle.",
+      "diagram": {
+        "alt": "Triangle ABC",
+        "height": 140,
+        "lines": [[160,25,60,110],[60,110,260,110],[260,110,160,25]],
+        "labels": [[160,15,"A"],[50,125,"B"],[270,125,"C"]]
+      }
+    }
+  }
+}
+```
+
+Prévois 2 à 4 choix distincts. `correctIndex` commence à zéro, avant mélange. Le schéma `diagram` est facultatif. Ses segments `[x1,y1,x2,y2]` et ses libellés centrés `[x,y,texte]` tiennent dans un cadre de largeur 320 et de hauteur comprise entre 80 et 260. Les [limites détaillées](../src/core/study-review.ts) s’appliquent à chaque variante.
 
 ## Comprendre les progrès
 

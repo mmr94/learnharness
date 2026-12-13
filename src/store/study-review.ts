@@ -1,9 +1,9 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { isShortReviewNativeId } from "../core/study-review.ts";
+import { isShortReviewNativeId, isStoredReviewQuiz } from "../core/study-review.ts";
 import type {
 	ShortReviewCompletionReason, ShortReviewCounts, ShortReviewIssue, ShortReviewMinutes,
-	ShortReviewPauseReason, ShortReviewRating, ShortReviewScope, ShortReviewStatus,
+	ShortReviewPauseReason, ShortReviewRating, ShortReviewScope, ShortReviewStatus, StoredReviewQuiz,
 } from "../core/study-review.ts";
 import { writeFileAtomicSync } from "./atomic-write.ts";
 
@@ -14,6 +14,8 @@ export interface StoredShortReviewCurrent {
 	cueId: string;
 	question: string;
 	propositionName: string;
+	quiz?: StoredReviewQuiz;
+	quizUnavailable?: true;
 	revealed: boolean;
 	needsRefresh: boolean;
 	answer?: string;
@@ -51,6 +53,10 @@ export interface StoredShortReview {
 	completionReason?: ShortReviewCompletionReason;
 	sheetId?: string;
 	scope: ShortReviewScope;
+	preparingQuizzes?: true;
+	/** Omitted allows the private bank. Empty means preparation failed.
+	 * Rejected (null) and already presented variants never fall through to the bank. */
+	preparedQuizzes?: Record<string, StoredReviewQuiz | null | "used">;
 	current: StoredShortReviewCurrent | null;
 	pendingRating: StoredShortReviewPending | null;
 	issue: ShortReviewIssue | null;
@@ -88,6 +94,10 @@ function validate(value: unknown, id: string): StoredShortReview {
 	if (value.pauseReason !== undefined && !oneOf(value.pauseReason, ["user", "hidden", "idle", "restart", "unavailable", "uncertain-rating"])) return bad();
 	if (value.completionReason !== undefined && !oneOf(value.completionReason, ["user", "budget", "selection-empty"])) return bad();
 	if (value.sheetId !== undefined && !isShortReviewId(value.sheetId)) return bad();
+	if (value.preparingQuizzes !== undefined && (value.preparingQuizzes !== true || value.status === "completed" || value.current !== null)) return bad();
+	if (value.preparedQuizzes !== undefined && (!object(value.preparedQuizzes) || value.status === "completed"
+		|| !Object.entries(value.preparedQuizzes).every(([hash, quiz]) => fingerprint(hash)
+			&& (quiz === null || quiz === "used" || isStoredReviewQuiz(quiz) && quiz.selectedIndex === undefined)))) return bad();
 	if (!object(value.scope) || Object.keys(value.scope).some(key => !["deckIds", "propositionIds", "cueIds"].includes(key))) return bad();
 	for (const entries of Object.values(value.scope)) if (!Array.isArray(entries) || entries.length > 1000 || !entries.every(isShortReviewNativeId) || new Set(entries).size !== entries.length) return bad();
 	if (value.current !== null) {
@@ -95,6 +105,9 @@ function validate(value: unknown, id: string): StoredShortReview {
 		if (!object(current) || !isShortReviewId(current.presentationId) || !["ticketId", "propositionId", "cueId"].every(key => isShortReviewNativeId(current[key]))
 			|| !text(current.question, 128 * 1024) || !text(current.propositionName, 128 * 1024)
 			|| typeof current.revealed !== "boolean" || typeof current.needsRefresh !== "boolean") return bad();
+		if (current.quiz !== undefined && (!isStoredReviewQuiz(current.quiz)
+			|| (current.quiz.selectedIndex !== undefined) !== current.revealed)) return bad();
+		if (current.quizUnavailable !== undefined && (current.quizUnavailable !== true || current.quiz !== undefined)) return bad();
 		if (current.revealed) {
 			if (!text(current.answer, 256 * 1024) || !object(current.intervals) || ![1, 2, 3, 4].every(key => finite((current.intervals as Record<number, unknown>)[key]))) return bad();
 		} else if (current.answer !== undefined || current.intervals !== undefined) return bad();

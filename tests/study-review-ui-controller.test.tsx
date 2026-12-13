@@ -71,6 +71,33 @@ test("a lost rating response reuses the exact request and receipt rather than gr
 	assert.equal(controller.getSnapshot().pending, null);
 });
 
+test("quiz reveal reserves one valid choice and retries it unchanged, including index zero", async () => {
+	const commands: ShortReviewCommand[] = [];
+	const quiz = { prompt: "2 + 2", choices: ["4", "5"], hint: "Double two" };
+	const start = session({ current: { ...session().current!, revealed: false, answer: undefined, quiz } });
+	const corrected = session({ revision: 2, current: { ...start.current!, revealed: true, quiz: { ...quiz, selectedIndex: 0, correctIndex: 0, explanation: "Two pairs" } } });
+	const controller = fixture({
+		get: async () => start,
+		act: async (_id, command) => {
+			commands.push(command);
+			if (commands.length === 1) throw new Error("offline");
+			return corrected;
+		},
+	});
+	await controller.load(start.id);
+	for (const choice of [undefined, -1, 0.5, 2]) assert.equal(await controller.act("reveal", { choice }), null);
+	assert.equal(commands.length, 0);
+	const first = controller.act("reveal", { choice: 0 });
+	assert.equal(await controller.act("reveal", { choice: 1 }), null);
+	assert.equal(await first, null);
+	assert.equal(await controller.act("reveal", { choice: 1 }), null);
+	assert.equal(await controller.retry(), corrected);
+	assert.equal(await controller.act("reveal", { choice: 1 }), null);
+	assert.deepEqual(commands[0], { action: "reveal", expectedRevision: 1, requestId: "request-1", choice: 0 });
+	assert.deepEqual(commands, [commands[0], commands[0]]);
+	assert.equal(controller.getSnapshot().session?.counts.reviewed, 0);
+});
+
 test("late reads cannot replace a session changed by a newer command", async () => {
 	const old = deferred<ShortReviewSession>();
 	const controller = fixture({ get: () => old.promise, start: async () => session({ id: "new-session", revision: 3, current: null }) });

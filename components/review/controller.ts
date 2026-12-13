@@ -116,7 +116,7 @@ export function createShortReviewController({ api, selection = {}, now = Date.no
 		else { patch.readiness = null; patch.readinessError = reviewError(readiness.reason, "read"); }
 		if (sessions.status === "fulfilled") { patch.sessions = sessions.value.items; patch.sessionsTotal = sessions.value.total; patch.historyError = null; }
 		else patch.historyError = reviewError(sessions.reason, "read");
-		if (session.status === "fulfilled") { if (session.value) { patch.session = session.value; patch.observedAt = now(); } else if (!background) patch.session = null; }
+		if (session.status === "fulfilled") { if (session.value) { patch.session = session.value; patch.observedAt = now(); patch.error = null; } else if (!background) patch.session = null; }
 		else { patch.error = reviewError(session.reason, "read"); if (!background) patch.session = null; }
 		const authError = [patch.error, patch.historyError, patch.readinessError].find(error => error?.status === 401);
 		if (authError) { patch.error = authError; patch.session = null; patch.sessions = []; patch.readiness = null; }
@@ -141,12 +141,21 @@ export function createShortReviewController({ api, selection = {}, now = Date.no
 		}
 	}
 
-	async function act(action: ReviewAction, fields: { rating?: 1 | 2 | 3 | 4; reason?: "user" | "hidden" } = {}, keepalive = false) {
+	async function act(action: ReviewAction, fields: { rating?: 1 | 2 | 3 | 4; reason?: "user" | "hidden"; choice?: number } = {}, keepalive = false) {
 		if (state.busy || state.pending || !state.session) return null;
-		const base = { action, expectedRevision: state.session.revision, requestId: requestId() };
-		const command = action === "rate" ? { ...base, action, rating: fields.rating! } as ShortReviewCommand
-			: action === "pause" ? { ...base, action, reason: fields.reason } as ShortReviewCommand
-				: base as ShortReviewCommand;
+		if (action === "reveal") {
+			const card = state.session.current;
+			if (!card || card.revealed || card.needsRefresh || state.session.status !== "active" || state.session.pendingRating) return null;
+			const { choice } = fields;
+			if (card.quiz) {
+				if (choice === undefined || !Number.isInteger(choice) || choice < 0 || choice >= card.quiz.choices.length) return null;
+			} else if (choice !== undefined) return null;
+		}
+		const base = { expectedRevision: state.session.revision, requestId: requestId() };
+		const command: ShortReviewCommand = action === "rate" ? { ...base, action, rating: fields.rating! }
+			: action === "pause" ? { ...base, action, reason: fields.reason }
+				: action === "reveal" && fields.choice !== undefined ? { ...base, action, choice: fields.choice }
+					: { ...base, action };
 		return submit({ kind: "act", id: state.session.id, command }, keepalive);
 	}
 
@@ -184,7 +193,7 @@ export type ShortReviewController = ReturnType<typeof createShortReviewControlle
 /** The server bounds active time with a lease. The display interpolates only
  * within that same lease; it never derives or submits a recall rating. */
 export function remainingReviewMs(session: ShortReviewSession, observedAt: number, now: number): number {
-	if (session.status !== "active" || !session.leaseExpiresAt) return Math.max(0, session.remainingMs);
+	if (session.status !== "active" || session.preparingQuizzes || !session.leaseExpiresAt) return Math.max(0, session.remainingMs);
 	const lease = Date.parse(session.leaseExpiresAt);
 	const elapsed = Math.max(0, Math.min(now - observedAt, Number.isFinite(lease) ? lease - observedAt : 0));
 	return Math.max(0, session.remainingMs - elapsed);

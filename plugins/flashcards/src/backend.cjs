@@ -16,6 +16,8 @@ const resultSchema = {
 };
 const estimate = (input) => Math.ceil(Buffer.byteLength(instructions + JSON.stringify(resultSchema) + promptFor(input), 'utf8') / 3) + 256;
 const fingerprint = (input) => createHash('sha256').update(JSON.stringify(input)).digest('hex');
+// Study variants must match the exact saved cue, preserving case and whitespace.
+const cueContentHash = cue => fingerprint([cue.question, cue.answer]);
 const activeBatch = (s) => s.batches.findLast(b => ['running', 'cancelling'].includes(b.status));
 const memberships = (s, id) => s.decks.filter(d => d.propositionIds.includes(id)).map(d => d.id);
 const isLocal = p => p.origin === 'file' || p.origin === 'manual';
@@ -561,10 +563,13 @@ function activate(ctx) {
     if (scope.propositionIds) ids = ids.filter(id => scope.propositionIds.includes(id));
     return { decks: ds, ids };
   }
+  function pinnedCue(p, active) {
+    return [1, 3].includes(p.schedule.state) ? active.find(c => c.id === p.learningCueId) : undefined;
+  }
   function reviewCues(p, scope) {
     const active = p.cues.filter(c => !c.deleted);
     if (scope.cueIds === undefined) return active;
-    const pinned = [1, 3].includes(p.schedule.state) && active.find(c => c.id === p.learningCueId);
+    const pinned = pinnedCue(p, active);
     // Do not switch away from an active learning cue just because it is unselected.
     if (pinned && !scope.cueIds.includes(pinned.id)) return [];
     return active.filter(c => scope.cueIds.includes(c.id));
@@ -584,8 +589,22 @@ function activate(ctx) {
       introduced.add(p.id);
       for (const id of memberships(s, p.id)) simulated[id]++;
     }
-    return { ...selection, used, candidates, ready, newAvailable: introduced.size, firstNewId: introduced.values().next().value };
+    return { ...selection, used, candidates, ready, introduced, newAvailable: introduced.size, firstNewId: introduced.values().next().value };
   }
+  register('preview-quiz-sources', scope => {
+    const s = store.get(), { ready, introduced } = reviewSelection(s, scope, Date.now());
+    const sources = [];
+    // Filter only after native admission so other cards still count against deck limits.
+    for (const p of [...ready, ...Array.from(introduced, id => s.propositions[id])]) {
+      const active = reviewCues(p, scope);
+      // Leave the actual weighted choice to next-review. Only its exact hash may use the quiz.
+      const cue = pinnedCue(p, active) ?? active.find(c => c.automaticSource);
+      if (!cue?.automaticSource) continue;
+      sources.push({ notion: p.name, question: cue.question, answer: cue.answer, contentHash: cueContentHash(cue) });
+      if (sources.length === 3) break;
+    }
+    return sources;
+  });
   register('review-readiness', scope => {
     const s = store.get(), now = Date.now(), selection = reviewSelection(s, scope, now);
     let nextDue = null;
@@ -632,10 +651,16 @@ function activate(ctx) {
     }
     const remaining = ready.length + selection.newAvailable;
     const active = reviewCues(p, scope);
-    const chosen = ([1, 3].includes(p.schedule.state) && active.find(c => c.id === p.learningCueId)) || scheduler.chooseCue(active);
+    const chosen = pinnedCue(p, active) ?? scheduler.chooseCue(active);
     const id = randomUUID();
     tickets.set(id, { id, propositionId: p.id, cueId: chosen.id, version: p.version, settingsHash: reviewConfiguration(s.settings), day: scheduler.studyDay(now, s.settings.dayStart), scope: structuredClone(scope), admittingDeckId, revealed: false });
-    return { ticket: { id, propositionId: p.id, cueId: chosen.id, question: chosen.question, propositionName: p.name }, remaining };
+    return {
+      ticket: {
+        id, propositionId: p.id, cueId: chosen.id, question: chosen.question, propositionName: p.name,
+        ...(scope.includeContentHash === true ? { contentHash: cueContentHash(chosen) } : {}),
+      },
+      remaining,
+    };
   });
   register('reveal-review', ({ ticketId }) => {
     const now = Date.now();

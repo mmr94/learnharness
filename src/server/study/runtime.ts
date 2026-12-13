@@ -18,6 +18,7 @@ import type { submitCoachAnswer } from "./coach-runtime.ts";
 import { createStudyGenerationService } from "./generation.ts";
 import { createShortReviewService } from "./review.ts";
 import { buildStudySourceSnapshot, captureStudySource, inspectStudySource, listStudySourceNodes } from "./sources.ts";
+import { createVariantPreparation } from "./variant-models.ts";
 
 export function createStudyRuntime() {
 	const directory = path.join(/* turbopackIgnore: true */ PATHS.data, "study");
@@ -31,7 +32,12 @@ export function createStudyRuntime() {
 		onChange(generation) { changed(store.getCheckpoint(generation.checkpointId)?.source.chatId, generation.appliedSheetId ? "sheets" : "generations"); },
 	});
 	const cards = createStudyCardImportService({ directory: path.join(/* turbopackIgnore: true */ directory, "card-links"), study: store, flashcards });
-	const reviews = createShortReviewService({ directory: path.join(/* turbopackIgnore: true */ directory, "reviews"), flashcards });
+	const reviews = createShortReviewService({
+		directory: path.join(/* turbopackIgnore: true */ directory, "reviews"), flashcards,
+		prepareQuizzes: createVariantPreparation({
+			directory, flashcards, enabled: microPreferences.enabled, onDisabled: microPreferences.onDisabled,
+		}),
+	});
 	const reminders = createStudyReminderService({
 		directory: path.dirname(/* turbopackIgnore: true */ AUTH_FILE),
 		getAccountAuthority: createStudyReminderAuthorityReader(),

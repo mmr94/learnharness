@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { randomUUID } = require('node:crypto');
+const { createHash, randomUUID } = require('node:crypto');
 const { activate, pack, estimate } = require('../src/backend.cjs');
 const { defaults } = require('../src/store.cjs');
 const flush = () => new Promise(resolve => setImmediate(resolve));
@@ -948,6 +948,81 @@ test('shared schedules charge every containing deck but admission uses only the 
   await h.call('save-deck', { id: shared.id, name: shared.name, newLimit: 0 });
   now += 20 * 86400000;
   assert.ok((await h.call('next-review', { deckIds: [shared.id] })).ticket);
+});
+
+test('quiz preview follows native due and new ordering and applies daily limits before filtering automatic cues', async t => {
+  let now = +new Date(2026, 0, 2, 12);
+  t.mock.method(Date, 'now', () => now);
+  const h = harness(t);
+  const add = id => h.call('import-automatic-card', { id, chatId: 'private', messageId: id, notion: id, question: id + '?', answer: id + '!' });
+  const preview = async scope => (await h.call('preview-quiz-sources', scope)).map(source => source.notion);
+  assert.deepEqual(await preview(), []);
+  await add('review');
+  await h.grade({}, 4);
+  now += 30 * 86400000;
+  const deckId = h.state().decks[0].id;
+  await h.call('create-card', { deckId, name: 'Manual', question: 'Manual?', answer: 'Manual!', requestId: 'manual' });
+  for (const id of ['first', 'second', 'learning', 'future']) await add(id);
+  const byName = name => h.state().propositions.find(p => p.name === name);
+  await h.grade({ propositionIds: [byName('learning').id] }, 1);
+  now += 60000;
+  await h.grade({ propositionIds: [byName('future').id] }, 1);
+  const before = h.disk();
+  const random = t.mock.method(Math, 'random', () => assert.fail('preview must not choose a review cue'));
+  assert.deepEqual(await preview(), ['learning', 'review', 'first']);
+  assert.deepEqual(await preview({ deckIds: [deckId], propositionIds: [byName('second').id, byName('first').id] }), ['first', 'second']);
+  assert.deepEqual(await preview({ cueIds: [] }), []);
+  await assert.rejects(h.call('preview-quiz-sources', { deckIds: ['missing'] }), /Selected deck/);
+  assert.deepEqual(h.disk(), before);
+  assert.equal(h.catalogReads, 0);
+  assert.equal(h.workers.starts, 0);
+  random.mock.restore();
+  await h.call('save-deck', { id: deckId, newLimit: 3 });
+  assert.deepEqual(await preview(), ['learning', 'review'], 'the manual card uses the last available admission');
+  assert.deepEqual(await preview({ cueIds: [byName('first').cues[0].id] }), ['first']);
+  for (const name of ['learning', 'review', 'Manual']) assert.equal((await h.grade({}, 4)).propositionName, name);
+  assert.deepEqual(await preview(), []);
+});
+
+test('quiz preview respects learning pins, exports only automatic content and leaves a live ticket usable', async t => {
+  let now = +new Date(2026, 0, 2, 12);
+  t.mock.method(Date, 'now', () => now);
+  const h = harness(t);
+  const card = { notion: 'Ohm', question: 'Unité de  résistance ?', answer: 'Ohm (Ω)' };
+  await h.call('import-automatic-card', { ...card, id: 'one', chatId: 'private', messageId: 'private' });
+  const p = h.state().propositions[0];
+  const manual = await h.call('create-cue', { propositionId: p.id, question: 'Manual?', answer: 'Manual!', requestId: 'manual' });
+  const { ticket } = await h.call('next-review', { cueIds: [manual.cueId] });
+  await h.call('reveal-review', { ticketId: ticket.id });
+  const contentHash = createHash('sha256').update(JSON.stringify([card.question, card.answer])).digest('hex');
+  assert.deepEqual(await h.call('preview-quiz-sources'), [{ ...card, contentHash }]);
+  assert.deepEqual(await h.call('preview-quiz-sources', { cueIds: [manual.cueId] }), []);
+  await h.call('rate-review', { ticketId: ticket.id, rating: 1, requestId: 'pinned' });
+  now = h.state().propositions[0].schedule.due;
+  assert.deepEqual(await h.call('preview-quiz-sources'), []);
+  assert.deepEqual(await h.call('preview-quiz-sources', { cueIds: [p.cues[0].id] }), []);
+  assert.equal((await h.call('next-review')).ticket.cueId, manual.cueId);
+});
+
+test('next-review fingerprints only the selected cue on request and tracks answer-only edits without revealing it', async t => {
+  const h = harness(t);
+  const question = 'Unité de  résistance ?';
+  await h.generate(cards('p1', 'Other cue', question));
+  const p = h.state().propositions[0], cue = p.cues[1];
+  const scope = { cueIds: [cue.id] };
+  const hash = answer => createHash('sha256').update(JSON.stringify([question, answer])).digest('hex');
+  const before = h.disk();
+  const plain = (await h.call('next-review', scope)).ticket;
+  assert.equal('contentHash' in plain, false);
+  assert.equal('answer' in plain, false);
+  const next = () => h.call('next-review', { ...scope, includeContentHash: true });
+  const { ticket } = await next();
+  assert.deepEqual(ticket, { ...plain, id: ticket.id, contentHash: hash(cue.answer) });
+  assert.deepEqual(h.disk(), before);
+  const answer = 'Nouvelle réponse : Ω';
+  await h.call('save-cue', { propositionId: p.id, cueId: cue.id, question, answer, version: p.version });
+  assert.equal((await next()).ticket.contentHash, hash(answer));
+  await assert.rejects(h.call('reveal-review', { ticketId: ticket.id }), { code: 'FLASHCARDS_REVIEW_CHANGED' });
 });
 
 test('cue-filtered new review intersects deck/proposition scope and chooses only selected active cues', async t => {

@@ -64,6 +64,39 @@ test("study adapter uses the native backend for replay-safe deck/card creation a
 	assert.equal((await b.adapter.readiness({}, true)).concept, undefined);
 });
 
+test("quiz sources are private to the selected profile and bound to the exact native ticket content", async t => {
+	const a = fixture(t), b = fixture(t);
+	const card = { notion: "Circuit", question: "Unité de  résistance ?", answer: "Ohm (Ω)" };
+	await a.host.call("flashcards", "import-automatic-card", { ...card, id: "one", chatId: "private", messageId: "private" });
+	const { ticket } = await a.adapter.next();
+	assert.ok(ticket?.contentHash);
+	assert.deepEqual(await a.adapter.previewQuizSources(), [{ ...card, contentHash: ticket.contentHash }]);
+	assert.deepEqual(await a.adapter.previewQuizSources({ cueIds: [] }), []);
+	assert.deepEqual(await b.adapter.previewQuizSources(), []);
+	const source = { ...card, contentHash: ticket.contentHash };
+	for (const value of [null, {}, [null], Array(4).fill(source), [{ ...source, notion: " " }], [{ ...source, answer: "Edited" }],
+		[{ ...source, question: 1 }], [{ ...source, contentHash: "a".repeat(64) }]]) {
+		const adapter = createFlashcardsAdapter({ getHost: () => ({ call: async () => value }) });
+		await assert.rejects(adapter.previewQuizSources(), /invalid quiz sources/);
+	}
+});
+
+test("review tickets request and validate optional native content hashes without forwarding the answer", async t => {
+	const f = fixture(t), { deckId } = await f.adapter.createDeck({ name: "Recall", requestId: "deck" });
+	await f.adapter.createCard({ deckId, name: "Fact", question: "Question", answer: "Answer", requestId: "card" });
+	const { ticket } = await f.adapter.next();
+	assert.ok(ticket?.contentHash);
+	assert.match(ticket.contentHash, /^[a-f0-9]{64}$/);
+	const legacy = { id: ticket.id, propositionId: ticket.propositionId, cueId: ticket.cueId, question: "Question", propositionName: "Fact" };
+	const next = (extra: Record<string, unknown>) => createFlashcardsAdapter({ getHost: () => ({
+		call: async () => ({ ticket: { ...legacy, ...extra }, remaining: 1 }),
+	}) }).next();
+	assert.deepEqual(await next({ answer: "Answer" }), { ticket: legacy, remaining: 1 });
+	for (const contentHash of [null, 1, "", "a".repeat(63), "b".repeat(65), "g".repeat(64), "A".repeat(64)]) {
+		await assert.rejects(next({ contentHash }), /invalid review ticket/);
+	}
+});
+
 test("a lost rating response is never retried implicitly and the same durable request reconciles after native restart", async t => {
 	const f = fixture(t), { deckId } = await f.adapter.createDeck({ name: "Recall", requestId: "deck" });
 	await f.adapter.createCard({ deckId, name: "Fact", question: "Question", answer: "Answer", requestId: "card" });

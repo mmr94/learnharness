@@ -169,6 +169,210 @@ test("quick review hides the answer until reveal and preserves the card when swi
 	});
 });
 
+const quiz = { prompt: "What is 2 + 2?", choices: ["3", "4", "5"], hint: "Double two" };
+function preparingSession(patch: Partial<ShortReviewSession> = {}) {
+	return session({ budgetMinutes: 3, remainingMs: 180_000, preparingQuizzes: true, current: null, ...patch });
+}
+
+test("preparation selects immediately, then polls without overlap or heartbeat and leaves all review time available", async t => {
+	t.mock.timers.enable({ apis: ["setInterval", "Date"], now: Date.now() });
+	const advance = async (ms: number) => act(async () => t.mock.timers.tick(ms));
+	const commands: string[] = [];
+	const slow = Promise.withResolvers<ShortReviewSession>();
+	await fixture(fakeApi(preparingSession(), {
+		start: async input => { commands.push("start-" + input.budgetMinutes); return preparingSession(); },
+		act: async (_id, command) => {
+			commands.push(command.action);
+			if (commands.length === 2) return preparingSession();
+			if (commands.length === 3) return slow.promise;
+			return quizSession();
+		},
+	}), async f => {
+		const waiting = () => f.document.querySelector('[data-testid="review-preparing"]');
+		assert.match(waiting()!.textContent!, /Preparing your review.*AI generates and checks/);
+		assert.doesNotMatch(f.document.body.textContent!, /Next card|Reveal answer/);
+		assert.equal(f.button("End session").disabled, false);
+		assert.deepEqual(commands, ["start-3", "next"]);
+		await advance(1999);
+		assert.equal(commands.length, 2);
+		await advance(1);
+		assert.deepEqual(commands, ["start-3", "next", "next"]);
+		await f.setLocale("fr");
+		assert.match(waiting()!.textContent!, /Préparation de votre séance.*l’IA génère et vérifie les QCM/);
+		await advance(9000);
+		assert.equal(commands.length, 3);
+		assert.equal(f.document.querySelector('[role="timer"]')!.textContent, "3:00");
+		assert.doesNotMatch(f.document.body.textContent!, /Enregistrement de votre position/);
+		await act(async () => slow.resolve(preparingSession()));
+		await advance(2000);
+		assert.equal(waiting(), null);
+		assert.ok(f.document.querySelector('[data-testid="review-quiz"]'));
+		await advance(5000);
+		assert.deepEqual(commands, ["start-3", "next", "next", "next", "heartbeat"]);
+	}, null, true, true);
+});
+
+test("preparing sessions can pause, resume, hide or end without polling in the background", async t => {
+	t.mock.timers.enable({ apis: ["setInterval"] });
+	for (const stop of ["hide", "finish"]) {
+		const commands: string[] = [];
+		await fixture(fakeApi(preparingSession(), {
+			act: async (_id, command) => {
+				commands.push(command.action);
+				if (command.action === "finish") return session({ status: "completed", current: null });
+				return preparingSession({ status: command.action === "pause" ? "paused" : "active" });
+			},
+		}), async f => {
+			await f.click("Pause");
+			await act(async () => t.mock.timers.tick(6000));
+			assert.deepEqual(commands, ["pause"]);
+			assert.equal(f.document.querySelector('[data-testid="review-preparing"]'), null);
+			await f.click("Resume review");
+			assert.deepEqual(commands, ["pause", "resume", "next"]);
+			await act(async () => t.mock.timers.tick(2000));
+			if (stop === "hide") await f.hide(); else await f.click("End session");
+			await act(async () => t.mock.timers.tick(6000));
+			assert.deepEqual(commands, ["pause", "resume", "next", "next", stop === "hide" ? "pause" : "finish"]);
+		});
+	}
+});
+
+test("a conflicting preparation request stops polling until a successful session refresh", async t => {
+	t.mock.timers.enable({ apis: ["setInterval"] });
+	const commands: ShortReviewCommand[] = [];
+	await fixture(fakeApi(preparingSession({ sheetId: "sheet-1" }), {
+		act: async (_id, command) => {
+			commands.push(command);
+			if (commands.length === 1) throw new StudyRequestError("revision-conflict", "fixture", 409);
+			return session();
+		},
+	}), async f => {
+		assert.doesNotMatch(f.document.body.textContent!, /AI generates/);
+		await act(async () => t.mock.timers.tick(2000));
+		await act(async () => t.mock.timers.tick(8000));
+		assert.equal(commands.length, 1);
+		await f.click("Reload review");
+		assert.equal(f.document.querySelector('[role="alert"]'), null);
+		await act(async () => t.mock.timers.tick(2000));
+		assert.deepEqual(commands.map(command => command.action), ["next", "next"]);
+		assert.equal(f.button("Reveal answerSpace").disabled, false);
+	});
+});
+
+test("a lost preparation poll waits for a retry and only a targeted fallback labels the original card", async t => {
+	t.mock.timers.enable({ apis: ["setInterval"] });
+	const commands: ShortReviewCommand[] = [];
+	await fixture(fakeApi(preparingSession(), {
+		act: async (_id, command) => {
+			commands.push(command);
+			if (commands.length === 1) throw new Error("offline");
+			return session({ current: { ...session().current!, quizUnavailable: true } });
+		},
+	}), async f => {
+		await act(async () => t.mock.timers.tick(2000));
+		assert.ok(f.document.querySelector('[role="alert"]'));
+		await act(async () => t.mock.timers.tick(10000));
+		assert.equal(commands.length, 1);
+		await f.click("Retry the same request");
+		assert.deepEqual(commands, [commands[0], commands[0]]);
+		assert.equal(f.document.querySelector('[data-testid="review-preparing"]'), null);
+		assert.ok(f.document.querySelector('[data-testid="review-quiz-unavailable"]'));
+		assert.equal(f.button("Reveal answerSpace").disabled, false);
+	});
+});
+
+function quizSession(selectedIndex?: number, patch: Partial<ShortReviewSession> = {}) {
+	const card = session().current!;
+	return session({ budgetMinutes: 3, current: selectedIndex === undefined
+		? { ...card, question: quiz.prompt, quiz }
+		: { ...card, question: "Original question", answer: "Original answer", revealed: true,
+			quiz: { ...quiz, selectedIndex, correctIndex: 1, explanation: "Two pairs make four." } },
+		...patch });
+}
+
+test("the three-minute mobile quiz shows an optional hint, locks the first tap, then waits for an explicit rating", async () => {
+	const commands: ShortReviewCommand[] = [];
+	const reveal = Promise.withResolvers<ShortReviewSession>();
+	await fixture(fakeApi(session(), {
+		act: async (_id, command) => {
+			commands.push(command);
+			switch (command.action) {
+				case "next": return commands.length === 1 ? quizSession() : session({ current: { ...session().current!, presentationId: "classic" } });
+				case "reveal": return reveal.promise;
+				case "rate": return session({ current: null });
+				default: return session({ status: "paused" });
+			}
+		},
+	}), async f => {
+		const pane = f.document.querySelector('[data-testid="review-quiz"]')!;
+		const choices = [...pane.querySelectorAll<HTMLButtonElement>('[data-testid="review-choice"]')];
+		assert.equal(pane.textContent?.split(quiz.prompt).length, 2);
+		assert.deepEqual(choices.map(button => button.textContent), quiz.choices);
+		assert.doesNotMatch(f.document.body.textContent!, /Reveal answer|Good3|Double two|Two pairs|Original answer/);
+		await f.key(" ");
+		await f.key("2");
+		await f.click("Show a hint");
+		assert.match(pane.textContent!, /Double two/);
+		await f.click("Hide hint");
+		assert.doesNotMatch(pane.textContent!, /Double two/);
+		assert.deepEqual(commands.map(command => command.action), ["next"]);
+		await act(async () => { choices[0]!.click(); choices[1]!.click(); });
+		assert.ok(choices.every(button => button.disabled));
+		assert.equal(choices[0]!.getAttribute("aria-pressed"), "true");
+		assert.equal(pane.querySelector('[data-testid="review-feedback"]'), null);
+		assert.deepEqual(commands.map(command => command.action), ["next", "reveal"]);
+		assert.ok(commands[1]!.action === "reveal" && commands[1]!.choice === 0);
+		await act(async () => reveal.resolve(quizSession(0, { revision: 3 })));
+		assert.ok(choices.every(button => button.disabled));
+		assert.match(choices[0]!.textContent!, /Your answer/);
+		assert.match(choices[1]!.textContent!, /Correct answer/);
+		assert.match(pane.querySelector('[data-testid="review-feedback"]')!.textContent!, /Not quite.*Two pairs make four/);
+		assert.equal(pane.querySelector('[data-testid="review-hint"]'), null);
+		assert.match(pane.querySelector("details:not([open])")!.textContent!, /Original question.*Original answer/);
+		assert.equal(f.document.querySelectorAll("fieldset").length, 1);
+		assert.equal(f.document.querySelectorAll('[data-testid="review-controls"] fieldset button').length, 4);
+		assert.equal(commands.length, 2);
+		await f.click("Hard2");
+		assert.deepEqual(commands.map(command => command.action), ["next", "reveal", "rate", "next"]);
+		assert.ok(commands[2]!.action === "rate" && commands[2]!.rating === 2);
+		assert.equal(f.document.querySelector('[data-testid="review-quiz"]'), null);
+		assert.equal(f.document.querySelector('[data-testid="review-quiz-unavailable"]'), null);
+		assert.equal(f.document.querySelector('[data-testid="review-preparing"]'), null);
+		assert.ok(f.button("Reveal answerSpace"));
+	}, null, true, true);
+});
+
+test("an uncertain quiz reveal keeps the selection locked, restores correction after retry and survives pause and locale change", async () => {
+	const commands: ShortReviewCommand[] = [];
+	await fixture(fakeApi(quizSession(), {
+		act: async (_id, command) => {
+			commands.push(command);
+			if (commands.length === 1) throw new Error("offline");
+			return quizSession(1, { revision: commands.length, status: command.action === "pause" ? "paused" : "active" });
+		},
+	}), async f => {
+		const buttons = () => [...f.document.querySelectorAll<HTMLButtonElement>('[data-testid="review-choice"]')];
+		await act(async () => buttons()[1]!.click());
+		assert.ok(buttons().every(button => button.disabled));
+		assert.equal(buttons()[1]!.getAttribute("aria-pressed"), "true");
+		assert.equal(f.document.querySelector('[data-testid="review-feedback"]'), null);
+		await f.click("Retry the same request");
+		assert.deepEqual(commands[0], commands[1]);
+		assert.match(f.document.querySelector('[data-testid="review-feedback"]')!.textContent!, /Correct!/);
+		await f.click("Pause");
+		assert.equal(buttons().length, 0);
+		await f.click("Resume review");
+		await f.setLocale("fr");
+		assert.equal(buttons()[1]!.getAttribute("aria-pressed"), "true");
+		assert.match(buttons()[1]!.textContent!, /Votre réponse.*Réponse correcte/);
+		assert.ok(buttons().every(button => button.disabled));
+		assert.match(f.document.querySelector('[data-testid="review-feedback"]')!.textContent!, /Bonne réponse.*Two pairs make four/);
+		assert.equal(f.document.querySelectorAll("fieldset button").length, 4);
+		assert.equal(f.button("Bien3").disabled, false);
+		assert.deepEqual(commands.map(command => command.action), ["reveal", "reveal", "pause", "resume"]);
+	});
+});
+
 test("expiration keeps the current card usable and never supplies a recall rating", async () => {
 	const commands: ShortReviewCommand[] = [];
 	await fixture(fakeApi(session({ remainingMs: 0, budgetReached: true }), { act: async (_id, command) => { commands.push(command); return session({ remainingMs: 0, budgetReached: true, current: { ...session().current!, revealed: true, answer: "Answer" } }); } }), async f => {

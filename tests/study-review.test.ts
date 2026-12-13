@@ -4,15 +4,20 @@ import os from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
 import { createHash } from "node:crypto";
-import type { ShortReviewCommand, ShortReviewSession } from "../src/core/study-review.ts";
+import type { ShortReviewCommand, ShortReviewSession, StoredReviewQuiz } from "../src/core/study-review.ts";
+import { createStudyHttpResponse } from "../src/server/study/http.ts";
 import { createShortReviewService, ShortReviewError, SHORT_REVIEW_ACTIVITY_LEASE_MS } from "../src/server/study/review.ts";
+import type { StudyRuntime } from "../src/server/study/runtime.ts";
 
 const nativeError = (code: string) => Object.assign(new Error("Native review rejected."), { code });
+const firstCardHash = createHash("sha256").update("Synthetic first card").digest("hex");
+type ReviewAction<T = ShortReviewCommand> = T extends ShortReviewCommand ? Omit<T, "requestId" | "expectedRevision"> : never;
+type PrepareQuizzes = NonNullable<Parameters<typeof createShortReviewService>[0]["prepareQuizzes"]>;
 
 function fixture(cards = 4) {
 	const root = fs.mkdtempSync(path.join(os.tmpdir(), "lh-short-review-"));
 	const directory = path.join(root, "reviews");
-	let now = Date.UTC(2026, 10, 29, 12), serial = 0, calls = 0, applied = 0;
+	let now = Date.UTC(2026, 10, 29, 12), serial = 0, calls = 0, reveals = 0, applied = 0;
 	let failure: "none" | "before" | "after" | "always" = "none";
 	const tickets = new Map<string, number>(), receipts = new Map<string, { ticketId: string; rating: number }>();
 	const available = Array.from({ length: cards }, (_, i) => i + 1);
@@ -24,9 +29,11 @@ function fixture(cards = 4) {
 			if (!card) return { ticket: null, remaining: 0, nextDue: now + 60_000 };
 			const ticketId = `ticket_${++serial}`; tickets.set(ticketId, card);
 			return { ticket: { id: ticketId, propositionId: `proposition_${card}`, cueId: `cue_${card}`,
+				...(card === 1 ? { contentHash: firstCardHash } : {}),
 				question: `Question ${card}?`, propositionName: `Answer hint ${card}` }, remaining: available.length };
 		},
 		async reveal(ticketId: string) {
+			reveals++;
 			if (!tickets.has(ticketId)) throw nativeError("FLASHCARDS_REVIEW_EXPIRED");
 			return { answer: `Answer ${tickets.get(ticketId)}`, intervals: { 1: 60_000, 2: 120_000, 3: 86_400_000, 4: 172_800_000 } };
 		},
@@ -40,18 +47,20 @@ function fixture(cards = 4) {
 			return { ok: true as const };
 		},
 	};
-	const make = (runtimeId = "runtime_a") => createShortReviewService({ directory, flashcards, now: () => now, id: () => `presentation_${++serial}`, runtimeId });
+	const make = (runtimeId = "runtime_a", prepareQuizzes?: PrepareQuizzes) => createShortReviewService({
+		directory, flashcards, now: () => now, id: () => `presentation_${++serial}`, runtimeId, prepareQuizzes,
+	});
 	const service = make();
 	let request = 0;
-	const act = (state: ShortReviewSession, command: Omit<ShortReviewCommand, "requestId" | "expectedRevision"> & { rating?: 1 | 2 | 3 | 4; reason?: "user" | "hidden" }, target = service) => target.act(state.id,
-		{ ...command, expectedRevision: state.revision, requestId: `request_${++request}` } as ShortReviewCommand);
+	const act = (state: ShortReviewSession, command: ReviewAction, target = service) => target.act(state.id,
+		{ ...command, expectedRevision: state.revision, requestId: `request_${++request}` });
 	return {
 		root, directory, service, make, act, flashcards,
 		advance(ms: number) { now += ms; },
 		clock: () => now,
 		fail(mode: typeof failure) { failure = mode; },
 		expire() { tickets.clear(); },
-		get calls() { return calls; }, get applied() { return applied; },
+		get calls() { return calls; }, get reveals() { return reveals; }, get applied() { return applied; },
 		dispose() { fs.rmSync(root, { recursive: true, force: true }); },
 	};
 }
@@ -262,5 +271,295 @@ describe("durable short review sessions", () => {
 		state = await f.act(state, { action: "finish" }); const updatedAt = state.updatedAt, revision = state.revision;
 		f.advance(86_400_000); state = await f.make("runtime_b").get(state.id);
 		assert.equal(state.updatedAt, updatedAt); assert.equal(state.revision, revision); assert.equal(state.status, "completed");
+	}));
+});
+
+const question: StoredReviewQuiz = {
+	prompt: "Which number is prime?", choices: ["Four", "Five", "Six"], hint: "Count the divisors.",
+	diagram: { alt: "Four through six", height: 100, lines: [[40, 50, 280, 50]], labels: [[40, 35, "4"], [160, 35, "5"], [280, 35, "6"]] },
+	correctIndex: 1, explanation: "Five has exactly two positive divisors.",
+};
+
+async function startQuiz(f: ReturnType<typeof fixture>) {
+	const bank = path.join(f.root, "quiz-bank.json");
+	fs.writeFileSync(bank, JSON.stringify({ version: 1, cards: { [firstCardHash]: question } }), { mode: 0o600 });
+	const initial = await f.service.start({ budgetMinutes: 3, requestId: "start_quiz" });
+	const state = await f.act(initial, { action: "next" });
+	assert.ok(state.current?.quiz);
+	return { bank, state, quiz: state.current.quiz };
+}
+
+describe("mixed quiz and native short reviews", () => {
+	it("pins the shuffled question through pauses and bank removal, hides the key and keeps FSRS explicit", () => withFixture(async f => {
+		const { bank, state, quiz } = await startQuiz(f);
+		assert.deepEqual(quiz.choices.toSorted(), question.choices.toSorted());
+		assert.deepEqual(quiz, { prompt: question.prompt, choices: quiz.choices, hint: question.hint, diagram: question.diagram });
+		assert.equal(state.current?.question, question.prompt);
+		assert.doesNotMatch(JSON.stringify(state), /Question 1|Answer|ticketId|contentHash|correctIndex|selectedIndex|explanation|positive divisors/);
+		fs.unlinkSync(bank);
+		const paused = await f.act(state, { action: "pause", reason: "hidden" });
+		const resumed = await f.act(await f.make().get(paused.id), { action: "resume" });
+		assert.deepEqual(resumed.current, state.current);
+		assert.equal(f.calls, 1);
+		await assert.rejects(f.act(resumed, { action: "rate", rating: 1 }), isError("reveal-required"));
+		const wrong = quiz.choices.indexOf("Four"), correct = quiz.choices.indexOf("Five");
+		const command = { action: "reveal" as const, choice: wrong, expectedRevision: resumed.revision, requestId: "answer_a" };
+		const answered = await f.service.act(resumed.id, command);
+		assert.deepEqual(answered.current?.quiz, { ...quiz, selectedIndex: wrong, correctIndex: correct, explanation: question.explanation });
+		assert.equal(answered.current?.question, "Question 1?");
+		assert.equal(answered.current?.answer, "Answer 1");
+		assert.equal(answered.current?.intervals?.[3], 86_400_000);
+		assert.deepEqual(await f.service.act(resumed.id, command), answered);
+		await assert.rejects(f.service.act(resumed.id, { ...command, choice: correct }), isError("request-conflict"));
+		await assert.rejects(f.act(answered, { action: "reveal", choice: correct }), isError("request-conflict"));
+		const again = await f.act(await f.act(answered, { action: "pause" }), { action: "resume" });
+		assert.deepEqual(again.current, answered.current);
+		assert.doesNotMatch(JSON.stringify(await f.service.list()), /quiz|correctIndex|positive divisors/);
+		assert.equal(f.reveals, 1);
+		assert.equal(f.applied, 0);
+		assert.equal(again.counts.reviewed, 0);
+		const rated = await f.act(again, { action: "rate", rating: 2 });
+		assert.equal(f.applied, 1);
+		assert.equal(rated.counts.hard, 1);
+		const classic = await f.act(rated, { action: "next" });
+		assert.equal(classic.current?.quiz, undefined);
+		await assert.rejects(f.act(classic, { action: "reveal", choice: 0 }), isError("invalid-input"));
+		assert.equal((await f.act(classic, { action: "reveal" })).current?.answer, "Answer 2");
+	}));
+
+	it("validates choice in the HTTP request and against the actual number of options", () => withFixture(async f => {
+		const { state, quiz } = await startQuiz(f);
+		const http = createStudyHttpResponse({ getRuntime: () => ({ reviews: f.service, changed() {} } as unknown as StudyRuntime) });
+		const send = (payload: object) => http(new Request(`http://localhost/api/study/reviews/${state.id}/actions`, {
+			method: "POST", headers: { Origin: "http://localhost", "x-learnharness-study": "1", "Content-Type": "application/json" },
+			body: JSON.stringify({ expectedRevision: state.revision, requestId: "answer", action: "reveal", ...payload }),
+		}));
+		for (const payload of [{}, { choice: null }, { choice: false }, { choice: "0" }, { choice: -1 }, { choice: 1.5 },
+			{ choice: 3 }, { choice: 4 }, { choice: 0, correctIndex: 0 }, { action: "heartbeat", choice: 1 }]) {
+			const rejected = await send(payload);
+			assert.equal(rejected.status, 400, JSON.stringify(payload));
+			assert.doesNotMatch(await rejected.text(), /correctIndex|positive divisors/);
+		}
+		await assert.rejects(f.act(state, { action: "reveal", choice: -1 }), isError("invalid-input"));
+		await assert.rejects(f.act(state, { action: "reveal", choice: 0.5 }), isError("invalid-input"));
+		assert.equal(f.reveals, 0);
+		assert.deepEqual(await f.service.get(state.id), state);
+		const accepted = await send({ choice: 0 });
+		assert.equal(accepted.status, 200);
+		assert.equal(accepted.headers.get("cache-control"), "no-store");
+		const body = await accepted.json() as ShortReviewSession;
+		assert.equal(body.current?.quiz?.selectedIndex, 0);
+		assert.equal(body.current?.quiz?.correctIndex, quiz.choices.indexOf("Five"));
+		assert.equal(f.applied, 0);
+	}));
+
+	it("never publishes a correction if the native presentation expired", () => withFixture(async f => {
+		const { state, quiz } = await startQuiz(f);
+		f.expire();
+		const result = await f.act(state, { action: "reveal", choice: 0 });
+		assert.equal(result.issue?.code, "card-refresh-required");
+		assert.equal(result.current?.revealed, false);
+		assert.deepEqual(result.current?.quiz, quiz);
+		assert.deepEqual((await f.service.get(state.id)).current, result.current);
+		assert.equal(f.applied, 0);
+	}));
+
+	it("preserves the answer on restart but requires a fresh presentation before rating", () => withFixture(async f => {
+		const { state, quiz } = await startQuiz(f);
+		const answered = await f.act(state, { action: "reveal", choice: quiz.choices.indexOf("Five") });
+		f.expire();
+		const fresh = f.make("runtime_b");
+		const restarted = await fresh.get(state.id);
+		assert.equal(restarted.pauseReason, "restart");
+		assert.equal(restarted.current?.needsRefresh, true);
+		assert.deepEqual(restarted.current?.quiz, answered.current?.quiz);
+		const resumed = await f.act(restarted, { action: "resume" }, fresh);
+		await assert.rejects(f.act(resumed, { action: "rate", rating: 3 }, fresh), isError("card-refresh-required"));
+		await assert.rejects(f.act(resumed, { action: "reveal", choice: 1 }, fresh), isError("card-refresh-required"));
+		const next = await f.act(resumed, { action: "next" }, fresh);
+		assert.notEqual(next.current?.presentationId, state.current?.presentationId);
+		assert.equal(next.current?.revealed, false);
+		assert.ok(next.current?.quiz);
+		assert.doesNotMatch(JSON.stringify(next), /correctIndex|selectedIndex|explanation/);
+		assert.equal(f.applied, 0);
+	}));
+
+	it("rejects out-of-range keys and selections inconsistent with the saved reveal state", () => withFixture(async f => {
+		const { state } = await startQuiz(f);
+		const file = path.join(f.directory, `${state.id}.json`);
+		const original = fs.readFileSync(file, "utf8");
+		for (const invalid of [{ selectedIndex: 0 }, { correctIndex: 3 }]) {
+			const record = JSON.parse(original);
+			Object.assign(record.current.quiz, invalid);
+			fs.writeFileSync(file, JSON.stringify(record));
+			await assert.rejects(f.service.get(state.id), isError("storage-invalid"));
+		}
+		fs.writeFileSync(file, original);
+		await f.act(state, { action: "reveal", choice: 0 });
+		const answered = JSON.parse(fs.readFileSync(file, "utf8"));
+		delete answered.current.quiz.selectedIndex;
+		fs.writeFileSync(file, JSON.stringify(answered));
+		await assert.rejects(f.service.get(state.id), isError("storage-invalid"));
+	}));
+});
+
+const prepareInput = { budgetMinutes: 3 as const, requestId: "prepare", scope: { deckIds: ["deck_one"] } };
+const verified = { [firstCardHash]: question, ["b".repeat(64)]: { ...question, prompt: "Unseen second question" } };
+function pendingBatch() {
+	let resolve!: (value: typeof verified) => void;
+	const result = new Promise<typeof verified>(done => { resolve = done; });
+	const signals: AbortSignal[] = [];
+	const prepare: PrepareQuizzes = (scope, signal) => {
+		signals.push(signal);
+		assert.deepEqual(scope, prepareInput.scope);
+		return result;
+	};
+	return { prepare, signals, async finish() { resolve(verified); await new Promise(done => setImmediate(done)); } };
+}
+
+describe("per-session quiz preparation", () => {
+	it("admits a single batch across handles and starts the clock only with the first card", () => withFixture(async f => {
+		const batch = pendingBatch(), first = f.make("runtime_a", batch.prepare), other = f.make("runtime_a", batch.prepare);
+		const [start, replay] = await Promise.all([first.start(prepareInput), other.start(prepareInput)]);
+		assert.deepEqual(start, replay);
+		assert.equal(start.preparingQuizzes, true);
+		assert.equal(batch.signals.length, 1);
+		let state = start;
+		for (let i = 0; i < 4; i++) {
+			f.advance(10_000);
+			state = await f.act(state, { action: "next" }, other);
+			assert.equal(state.preparingQuizzes, true);
+			assert.equal(state.current, null);
+			assert.equal(state.elapsedActiveMs, 0);
+		}
+		state = await f.act(state, { action: "pause" });
+		f.advance(60_000);
+		await batch.finish();
+		assert.deepEqual(await first.get(state.id), state);
+		assert.doesNotMatch(JSON.stringify(await first.list()), /preparingQuizzes|preparedQuizzes|Unseen second question/);
+		assert.equal(f.calls, 0);
+		assert.equal(f.applied, 0);
+		const fresh = f.make("runtime_b", batch.prepare);
+		state = await fresh.start(prepareInput);
+		assert.equal(state.pauseReason, "restart");
+		state = await f.act(state, { action: "resume" }, fresh);
+		const next = { action: "next" as const, requestId: "load", expectedRevision: state.revision };
+		state = await fresh.act(state.id, next);
+		assert.deepEqual(await fresh.act(state.id, next), state);
+		assert.equal(state.elapsedActiveMs, 0);
+		assert.equal(state.preparingQuizzes, undefined);
+		assert.equal(state.current?.quiz?.prompt, question.prompt);
+		assert.doesNotMatch(JSON.stringify(state), /correctIndex|preparedQuizzes|Unseen second question|positive divisors/);
+		assert.equal(f.calls, 1);
+		assert.equal(batch.signals.length, 1);
+		f.advance(4_000);
+		state = await f.act(state, { action: "reveal", choice: 1 }, fresh);
+		assert.equal(state.elapsedActiveMs, 4_000);
+		assert.equal(state.current?.quiz?.correctIndex, state.current?.quiz?.choices.indexOf("Five"));
+		assert.equal(f.applied, 0);
+		const restarted = f.make("runtime_c", batch.prepare);
+		state = await f.act(await restarted.get(state.id), { action: "resume" }, restarted);
+		state = await f.act(state, { action: "next" }, restarted);
+		assert.equal(state.current?.question, "Question 1?");
+		assert.equal(state.current?.quiz, undefined);
+		assert.equal(state.current?.quizUnavailable, undefined);
+		assert.equal(batch.signals.length, 1);
+		await f.act(state, { action: "finish" }, restarted);
+		assert.doesNotMatch(fs.readFileSync(path.join(f.directory, `${state.id}.json`), "utf8"), /preparedQuizzes|Unseen second question/);
+	}));
+
+	it("only uses the private bank when disabled or outside the targeted batch", async () => {
+		const cases: Array<[PrepareQuizzes, boolean]> = [
+			[async () => undefined, true], [async () => ({ ["c".repeat(64)]: null }), true],
+			[async () => ({}), false], [async () => ({ [firstCardHash]: null }), false],
+			[async () => ({ [firstCardHash]: { ...question, selectedIndex: 0 } }), false],
+			[async () => { throw new Error("private provider failure"); }, false],
+		];
+		for (const [prepare, bankAllowed] of cases) await withFixture(async f => {
+			fs.writeFileSync(path.join(f.root, "quiz-bank.json"), JSON.stringify({ version: 1, cards: { [firstCardHash]: question } }), { mode: 0o600 });
+			const service = f.make("runtime_a", prepare);
+			const state = await f.act(await service.start(prepareInput), { action: "next" });
+			assert.equal(state.current?.quiz?.prompt, bankAllowed ? question.prompt : undefined);
+			assert.equal(state.current?.quizUnavailable, bankAllowed ? undefined : true);
+			assert.equal(state.current?.question, bankAllowed ? question.prompt : "Question 1?");
+			assert.doesNotMatch(JSON.stringify(state), /private provider failure|correctIndex|selectedIndex/);
+		});
+	});
+
+	it("does not turn a lost polling receipt into a second ticket after preparation settles", () => withFixture(async f => {
+		const batch = pendingBatch(), service = f.make("runtime_a", batch.prepare);
+		const start = await service.start(prepareInput);
+		const poll = { action: "next" as const, requestId: "poll", expectedRevision: start.revision };
+		const waiting = await service.act(start.id, poll);
+		await batch.finish();
+		assert.deepEqual(await service.act(start.id, poll), waiting);
+		assert.equal(f.calls, 0);
+		const ready = await f.act(waiting, { action: "next" });
+		assert.equal(ready.current?.quiz?.prompt, question.prompt);
+		assert.deepEqual(await service.act(start.id, poll), ready);
+		assert.equal(f.calls, 1);
+	}));
+
+	it("refuses corrupt private batches without wiping them or generating a replacement", () => withFixture(async f => {
+		const batch = pendingBatch(), service = f.make("runtime_a", batch.prepare);
+		const state = await service.start(prepareInput);
+		await batch.finish();
+		const file = path.join(f.directory, `${state.id}.json`);
+		const record = JSON.parse(fs.readFileSync(file, "utf8"));
+		record.preparedQuizzes[firstCardHash].correctIndex = -1;
+		const damaged = JSON.stringify(record);
+		fs.writeFileSync(file, damaged);
+		await assert.rejects(service.start(prepareInput), isError("storage-invalid"));
+		await assert.rejects(f.act(state, { action: "next" }), isError("storage-invalid"));
+		assert.equal(fs.readFileSync(file, "utf8"), damaged);
+		assert.equal(batch.signals.length, 1);
+		assert.equal(f.calls, 0);
+	}));
+
+	it("aborts pending work on finish without affecting a matching session ID in another profile", () => withFixture(async f => {
+		await withFixture(async other => {
+			const batch = pendingBatch(), secondBatch = pendingBatch();
+			const a = await f.make("runtime_a", batch.prepare).start(prepareInput);
+			const b = await other.make("runtime_a", secondBatch.prepare).start(prepareInput);
+			assert.equal(a.id, b.id);
+			const ended = await f.act(a, { action: "finish" });
+			assert.equal(batch.signals[0]?.aborted, true);
+			assert.equal(secondBatch.signals[0]?.aborted, false);
+			await batch.finish(); await secondBatch.finish();
+			assert.deepEqual(await f.service.get(a.id), ended);
+			assert.equal((await other.act(b, { action: "next" })).current?.quiz?.prompt, question.prompt);
+			assert.equal(f.calls, 0);
+		});
+	}));
+
+	it("does not start a second preparation after an interrupted runtime", () => withFixture(async f => {
+		const batch = pendingBatch(), service = f.make("runtime_a", batch.prepare);
+		const start = await service.start(prepareInput);
+		const fresh = f.make("runtime_b", batch.prepare);
+		const restored = await fresh.start(prepareInput);
+		assert.equal(restored.id, start.id);
+		assert.equal(batch.signals[0]?.aborted, true);
+		await batch.finish();
+		const resumed = await f.act(restored, { action: "resume" }, fresh);
+		const next = await f.act(resumed, { action: "next" }, fresh);
+		assert.equal(next.current?.quizUnavailable, true);
+		assert.equal(next.current?.quiz, undefined);
+		assert.equal(batch.signals.length, 1);
+	}));
+
+	it("expires uncooperative preparation after 150 seconds even when the learner is away", t => withFixture(async f => {
+		t.mock.timers.enable({ apis: ["setTimeout"] });
+		const batch = pendingBatch();
+		let state = await f.make("runtime_a", batch.prepare).start(prepareInput);
+		f.advance(150_000); t.mock.timers.tick(150_000);
+		assert.equal(batch.signals[0]?.aborted, true);
+		state = await f.service.get(state.id);
+		assert.equal(state.pauseReason, "idle");
+		assert.equal(state.elapsedActiveMs, 0);
+		state = await f.act(state, { action: "resume" });
+		state = await f.act(state, { action: "next" });
+		assert.equal(state.current?.quizUnavailable, true);
+		await batch.finish();
+		assert.deepEqual(await f.service.get(state.id), state);
 	}));
 });
