@@ -1626,5 +1626,13 @@
   "THINKING…": "RÉFLEXION…",
   "Message…": "Message…",
   "Send": "Envoyer",
-  "Scroll to bottom": "Revenir en bas"
+  "Scroll to bottom": "Revenir en bas",
+  "To start a course, tap Learn, then +.": "Pour commencer un cours, touchez Apprendre puis +.",
+  "Search concepts": "Rechercher une notion",
+  "No matching concepts.": "Aucune notion trouvée.",
+  "How levels work": "Comprendre les niveaux",
+  "{minutes} min": "{minutes} min",
+  "More options": "Plus d’options",
+  "Sheet filters": "Filtres des fiches",
+  "Back": "Retour"
 }

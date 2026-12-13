@@ -50,8 +50,10 @@ for (const locale of ["fr", "en"] as const) {
 			if (mobile) {
 				await expect(navigation).toHaveAttribute("inert", "");
 				await expect(navigation).toHaveAttribute("aria-hidden", "true");
+				await expect(page.getByTestId("settings-content")).toBeHidden();
 			}
 			await page.getByTestId("settings-nav-agent").click();
+			if (mobile) await expect(page.getByTestId("settings-back")).toBeFocused();
 			await page.getByTestId("slot-model-strong").click();
 			const menu = page.getByTestId("slot-model-menu-strong");
 			const search = page.getByTestId("model-search");

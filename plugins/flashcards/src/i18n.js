@@ -44,6 +44,7 @@ const french = {
   'Cue': 'Question', 'Archive': 'Archives', 'Flashcards library': 'Bibliothèque de fiches', 'Propositions': 'Notions',
   'Due': 'À réviser', 'New today': 'Nouvelles aujourd’hui', 'No matching flashcards.': 'Aucune fiche correspondante.',
   'No flashcards yet. Pick knowledge or upload a file above to generate your first cues.': 'Aucune fiche pour le moment. Choisissez des notions ou importez un fichier ci-dessus pour générer vos premières questions.',
+  'Use + to create a deck or generate your first flashcards.': 'Touchez + pour créer un paquet ou générer vos premières fiches.',
   'Deck not found.': 'Paquet introuvable.', 'Target unavailable.': 'Notion indisponible.',
   'The library changed. Reload and confirm the deletion again.': 'La bibliothèque a changé. Rechargez-la et confirmez à nouveau la suppression.',
 };

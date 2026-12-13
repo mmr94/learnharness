@@ -19,7 +19,7 @@ const settingsIcon = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
 
 const plusIcon = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>';
 
-export function mountLibraryTree({ ctx, container, signal, button, onReview, onPreview, onEdit, onDelete, onCreateCard, onCreateCue, onDeckSettings, onMemberships, onReorder, onRename, onSelection, onError }) {
+export function mountLibraryTree({ ctx, container, signal, button, compact, onReview, onPreview, onEdit, onDelete, onCreateCard, onCreateCue, onDeckSettings, onMemberships, onReorder, onRename, onSelection, onError }) {
   const viewport = el('div', 'fc-tree-viewport');
   const inner = el('div', 'fc-tree-inner');
   const empty = el('p', 'fc-muted');
@@ -128,6 +128,12 @@ export function mountLibraryTree({ ctx, container, signal, button, onReview, onP
         if (record.kind === 'archive') bindText(label, msg(title)); else label.textContent = title;
         label.title = record.kind === 'proposition' ? record.p.statement || title : record.kind === 'deck' ? translate('Rename deck') : title;
         metadata.textContent = record.kind === 'proposition' ? translate(`${record.p.cues.filter(c => !c.deleted).length} cues`) : '';
+        if (compact?.matches && record.kind === 'deck') {
+          const { due, newToday, newLimit } = record.deck;
+          metadata.textContent = `${translate('Due')} ${due} · ${translate('Propositions')} ${record.count} · ${translate('New today')} ${newToday}/${newLimit}`;
+        } else if (compact?.matches && record.kind === 'archive') {
+          metadata.textContent = `${translate('Propositions')} ${record.count}`;
+        }
         if (draft) {
           label.hidden = draft.editing;
           if (draft.editing) { if (input.parentElement !== labelSlot) labelSlot.prepend(input); if (input.value !== draft.value) input.value = draft.value; }
@@ -144,7 +150,7 @@ export function mountLibraryTree({ ctx, container, signal, button, onReview, onP
     if (records.has(key)) Object.assign(records.get(key), data); else records.set(key, data);
     return content(key);
   }
-  const headers = () => ({ label: translate('Flashcards library'), header: translate('Name'), columns: [
+  const headers = () => ({ label: translate('Flashcards library'), header: compact?.matches ? undefined : translate('Name'), columns: compact?.matches ? [] : [
     { key: 'propositions', header: translate('Propositions'), width: '6.5rem', align: 'right' },
     { key: 'due', header: translate('Due'), width: '3rem', align: 'right' },
     { key: 'new', header: translate('New today'), width: '6rem', align: 'right' },
@@ -175,21 +181,24 @@ export function mountLibraryTree({ ctx, container, signal, button, onReview, onP
       const matching = all.filter(p => deckMatches || includes(p));
       if (query && !deckMatches && !matching.length) continue;
       const key = `deck:${deck.id}`, tokens = all.length ? [...new Set(all.flatMap(leaves))] : [`deck:${deck.id}`];
-      const r = row(key, { kind: 'deck', deck, archive: false }, deck.name, tokens, matching.map(p => proposition(p, deck, false)));
-      r.cells = { propositions: String(all.length), due: String(deck.due), new: `${deck.newToday} / ${deck.newLimit}` }; rows.push(r);
+      const r = row(key, { kind: 'deck', deck, count: all.length, archive: false }, deck.name, tokens, matching.map(p => proposition(p, deck, false)));
+      if (!compact?.matches) r.cells = { propositions: String(all.length), due: String(deck.due), new: `${deck.newToday} / ${deck.newLimit}` };
+      rows.push(r);
     }
     const archived = state.propositions.filter(p => p.archived && includes(p));
     if (archived.length) {
-      const r = row('archive', { kind: 'archive', archive: true }, 'Archive', null, archived.map(p => proposition(p, null, true)));
-      r.cells = { propositions: String(archived.length) }; rows.push(r);
+      const r = row('archive', { kind: 'archive', count: archived.length, archive: true }, 'Archive', null, archived.map(p => proposition(p, null, true)));
+      if (!compact?.matches) r.cells = { propositions: String(archived.length) };
+      rows.push(r);
     }
     tree.update({ ...headers(), rows });
     for (const [key, refresh] of mounted) if (seen.has(key)) refresh();
-    bindText(empty, msg(rows.length ? '' : query ? 'No matching flashcards.' : 'No flashcards yet. Pick knowledge or upload a file above to generate your first cues.'));
+    bindText(empty, msg(rows.length ? '' : query ? 'No matching flashcards.' : compact?.matches ? 'Use + to create a deck or generate your first flashcards.' : 'No flashcards yet. Pick knowledge or upload a file above to generate your first cues.'));
     empty.hidden = !!rows.length;
     onSelection(selection());
   }
   const stopLocale = onLocaleChange(render, signal);
+  compact?.addEventListener('change', render, { signal });
   const dispose = () => { if (disposed) return; disposed = true; stopLocale(); tree.dispose(); viewport.remove(); empty.remove(); selected.clear(); records.clear(); factories.clear(); mounted.clear(); drafts.clear(); };
   signal.addEventListener('abort', dispose, { once: true });
   return {

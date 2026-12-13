@@ -27,12 +27,13 @@ import {
 	useCallback,
 	useContext,
 	useEffect,
+	useLayoutEffect,
 	useRef,
 	useState,
 	type ReactElement,
 	type ReactNode,
 } from "react";
-import { BotIcon, KeyIcon, KeyboardIcon, PaletteIcon, PlugIcon, PuzzleIcon, SettingsIcon, WaypointsIcon, type LucideIcon } from "lucide-react";
+import { BotIcon, ChevronLeft, ChevronRight, KeyIcon, KeyboardIcon, PaletteIcon, PlugIcon, PuzzleIcon, SettingsIcon, WaypointsIcon, type LucideIcon } from "lucide-react";
 import { HostDialog } from "@/components/host-dialog";
 import type { CloseOutcome } from "@/components/interaction-layers";
 import {
@@ -90,13 +91,15 @@ function settingsCompletion() {
 
 export function SettingsDialog({
 	onClose,
+	mobile,
 	initialSection,
 	initialRow,
 	navigationRequest,
 	layerId,
 }: {
 	onClose: () => CloseOutcome;
-	initialSection: SectionId;
+	mobile?: boolean;
+	initialSection?: SectionId;
 	navigationRequest: number;
 	layerId: string;
 	/** The keys-section row to unfold (an env-var key, not a test ID). */
@@ -105,12 +108,12 @@ export function SettingsDialog({
 	const tr = useTranslate();
 	// Keep the original visual frame and plain dim backdrop. The shared
 	// untransformed boundary also contains this modal's portaled menus.
-	return <SettingsDialogBody onClose={onClose} initialSection={initialSection}
+	return <SettingsDialogBody mobile={mobile} onClose={onClose} initialSection={initialSection}
 		initialRow={initialRow} navigationRequest={navigationRequest}
 		renderFrame={frame => <HostDialog open layerId={layerId} ownerId={null}
 			onClose={onClose} frame={frame} aria-label={tr("Settings")}
 			backdropProps={{
-				className: "fixed inset-0 z-50 flex items-center justify-center bg-background/80 max-[928px]:bottom-auto max-[928px]:h-[var(--lh-mobile-height,100dvh)]",
+				className: "fixed inset-0 z-50 flex items-center justify-center bg-background/80 max-[928px]:top-[var(--lh-mobile-top,0px)] max-[928px]:bottom-auto max-[928px]:h-[var(--lh-mobile-height,100dvh)]",
 				"data-testid": "settings-backdrop",
 			}}>{frame.props.children}</HostDialog>} />;
 }
@@ -119,12 +122,14 @@ export function SettingsDialog({
  *  (portals render nothing under renderToStaticMarkup). */
 export function SettingsDialogBody({
 	onClose,
-	initialSection = "keys",
+	mobile = false,
+	initialSection,
 	initialRow = null,
 	navigationRequest = 0,
 	renderFrame,
 }: {
 	onClose: () => void;
+	mobile?: boolean;
 	/** The runtime supplies the shared modal shell; standalone SSR retains the frame. */
 	renderFrame?: (frame: ReactElement<{ children: ReactNode }>) => ReactNode;
 	initialSection?: SectionId;
@@ -177,15 +182,34 @@ export function SettingsDialogBody({
 			window.removeEventListener(MENU_CLOSE_EVENT, onClose);
 		};
 	}, []);
-	const [active, setActive] = useState<SectionId>(initialSection);
+	const [active, setActive] = useState<SectionId>(initialSection ?? "keys");
+	// Keep the visited detail mounted behind the index so going back and
+	// reopening the same section doesn't reset its draft or scroll position.
+	const [pane, setPane] = useState<"index" | "detail" | "return">(initialSection || initialRow ? "detail" : "index");
+	const showIndex = mobile && pane !== "detail";
+	const selectedButton = useRef<HTMLButtonElement>(null);
+	const backButton = useRef<HTMLButtonElement>(null);
+	const focusDetail = useRef(false);
 	// A deep-link fired while the dialog is ALREADY open (first exercised by
 	// the wave-6 embedding picker's "Add a provider key first…" link — the
 	// picker itself died with wave 7, the mechanism is general) changes
 	// initialSection under our feet — follow it, or the link silently does
 	// nothing.
-	useEffect(() => {
-		setActive(initialSection);
-	}, [initialSection, navigationRequest]);
+	useLayoutEffect(() => {
+		setActive(initialSection ?? "keys");
+		setPane(initialSection || initialRow ? "detail" : "index");
+	}, [initialSection, initialRow, navigationRequest]);
+	useLayoutEffect(() => {
+		if (!mobile) return;
+		if (pane === "detail" && focusDetail.current) {
+			backButton.current?.focus({ preventScroll: true });
+			focusDetail.current = false;
+		}
+		if (pane === "return") {
+			selectedButton.current?.focus({ preventScroll: true });
+			selectedButton.current?.scrollIntoView?.({ block: "nearest" });
+		}
+	}, [mobile, pane, active]);
 
 	const enabledPlugins = snapshot.plugins.filter(plugin => plugin.info.enabled);
 	const activePluginId = active.startsWith("plugin:") ? active.slice("plugin:".length) : null;
@@ -198,6 +222,12 @@ export function SettingsDialogBody({
 		if (missingPlugin) setActive(management);
 	}, [missingPlugin, management]);
 	const selected = missingPlugin ? management : active;
+	const openSection = (section: SectionId) => {
+		if (mobile && active !== section && contentRef.current) contentRef.current.scrollTop = 0;
+		focusDetail.current = mobile;
+		setActive(section);
+		setPane("detail");
+	};
 	const navSections: { id: SectionId; label: string; icon?: LucideIcon }[] = [
 		...SECTIONS,
 		{ id: "core-plugins", label: "Core plugins", icon: PlugIcon },
@@ -343,12 +373,20 @@ export function SettingsDialogBody({
 			aria-modal="true"
 			aria-label={tr("Settings")}
 			data-testid="settings-dialog"
+			data-mobile-settings={mobile || undefined}
 			className="settings-dialog-pop flex h-[620px] max-h-[85vh] w-[920px] max-w-[90vw] flex-col overflow-hidden rounded-md border border-border bg-card shadow-xl"
 			onClick={(e) => e.stopPropagation()}
 		>
 			{/* Header — the app's quiet CMU title language. */}
-			<header className="flex h-15 shrink-0 items-center gap-3 border-b border-border px-5">
-				<h2 className="font-title text-2xl tracking-tight"><UiText text={"Settings"} /></h2>
+			<header className={mobile ? "flex min-h-15 shrink-0 items-center gap-2 border-b border-border px-3" : "flex h-15 shrink-0 items-center gap-3 border-b border-border px-5"}>
+				{mobile && !showIndex && <button type="button" ref={backButton} data-testid="settings-back"
+					className="flex min-h-11 shrink-0 items-center rounded-lg pr-2 font-prose text-base active:bg-accent"
+					onClick={() => setPane("return")}>
+					<ChevronLeft className="size-5" aria-hidden="true" />{tr("Back")}
+				</button>}
+				<h2 className={mobile ? "min-w-0 break-words font-prose text-xl font-semibold leading-tight" : "font-title text-2xl tracking-tight"}>
+					<UiText text={mobile && !showIndex ? navSections.find(section => section.id === selected)?.label ?? "Settings" : "Settings"} />
+				</h2>
 				<Hint
 						// Esc closes through the shared interaction owner.
 						label={tr("Close")}
@@ -380,6 +418,7 @@ export function SettingsDialogBody({
 					    active = bg-accent. */}
 				<nav
 					aria-label={tr("Settings sections")}
+					hidden={mobile && !showIndex}
 					data-testid="settings-nav"
 					className="flex min-h-0 w-48 shrink-0 flex-col gap-1 overflow-y-auto border-r border-border p-2"
 				>
@@ -389,16 +428,18 @@ export function SettingsDialogBody({
 							<button
 								type="button"
 								data-testid={`settings-nav-${s.id}`}
-								aria-current={selected === s.id}
-								className={`flex w-full items-center gap-2 break-words rounded-sm px-3 py-1.5 text-left font-ui text-sm transition-colors ${
+								ref={selected === s.id ? selectedButton : undefined}
+								aria-current={!showIndex && selected === s.id}
+								className={mobile ? "flex min-h-12 w-full items-center gap-3 rounded-xl px-3 py-2 text-left font-prose text-base hover:bg-accent active:bg-accent" : `flex w-full items-center gap-2 break-words rounded-sm px-3 py-1.5 text-left font-ui text-sm transition-colors ${
 									selected === s.id
 										? "bg-accent text-foreground"
 										: "text-muted-foreground hover:bg-accent hover:text-foreground"
 								}`}
-								onClick={() => setActive(s.id)}
+								onClick={() => openSection(s.id)}
 							>
-								{s.icon && <s.icon aria-hidden="true" focusable="false" className="size-3.5 shrink-0" />}
-								<span className="min-w-0"><UiText text={s.label} /></span>
+								{s.icon && <s.icon aria-hidden="true" focusable="false" className={mobile ? "size-5 shrink-0 text-muted-foreground" : "size-3.5 shrink-0"} />}
+								<span className={mobile ? "min-w-0 [overflow-wrap:anywhere]" : "min-w-0"}><UiText text={s.label} /></span>
+								{mobile && <ChevronRight className="ml-auto size-5 shrink-0 text-muted-foreground" aria-hidden="true" />}
 							</button>
 							{s.id === "plugins" && <hr className="my-2 border-border" />}
 						</div>
@@ -413,6 +454,7 @@ export function SettingsDialogBody({
 				    nothing may shift when the lock engages. */}
 				<div
 					ref={contentRef}
+					hidden={showIndex}
 					className="min-w-0 flex-1 overflow-y-auto"
 					data-testid="settings-content"
 				>
@@ -425,7 +467,7 @@ export function SettingsDialogBody({
 							<UiText text={error} />
 						</p>
 					)}
-					{selected === "plugins" || selected === "core-plugins" ? <PluginsSection origin={selected === "core-plugins" ? "core" : "community"} onOpenSettings={pluginId => setActive(`plugin:${pluginId}`)} />
+					{mobile && pane === "index" ? null : selected === "plugins" || selected === "core-plugins" ? <PluginsSection origin={selected === "core-plugins" ? "core" : "community"} onOpenSettings={pluginId => openSection(`plugin:${pluginId}`)} />
 						: activePlugin ? <PluginSettingsPage key={`${activePlugin.info.id}/${activePlugin.info.revision}`} plugin={activePlugin} />
 							: activePluginId !== null ? <p role="status" className="px-6 py-5 text-xs text-muted-foreground"><UiText text={"Loading plugins…"} /></p>
 								: record === undefined ? (
@@ -441,7 +483,7 @@ export function SettingsDialogBody({
 								>
 									<LanguageSetting />
 									<InstallApp />
-									<StudyGenerationSettings models={record.models} onOpenModels={() => setActive("agent")} onOpenProviders={() => setActive("keys")} />
+									<StudyGenerationSettings models={record.models} onOpenModels={() => openSection("agent")} onOpenProviders={() => openSection("keys")} />
 									<StudyGenerationSettings kind="micro" />
 									<RemindersSection />
 									<UpdateSettings

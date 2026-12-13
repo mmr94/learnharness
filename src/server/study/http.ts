@@ -39,12 +39,16 @@ function queryKeys(query: URLSearchParams, allowed: string[]) {
 function pagination(query: URLSearchParams) {
 	return { offset: queryInteger(query.get("offset"), "offset", 0, 1_000_000), limit: queryInteger(query.get("limit"), "limit", 1, 100) };
 }
+function searchablePage(query: URLSearchParams) {
+	const search = query.get("search");
+	if (search !== null && search.length > 500) reject("search");
+	return { ...pagination(query), ...(search === null ? {} : { search }) };
+}
 function listQuery(query: URLSearchParams): StudyListQuery {
 	queryKeys(query, ["offset", "limit", "search", "chatId", "archived"]);
-	const search = query.get("search"), chatId = query.get("chatId"), archived = query.get("archived");
-	if (search !== null && search.length > 500) reject("search");
+	const chatId = query.get("chatId"), archived = query.get("archived");
 	if (archived !== null && archived !== "true" && archived !== "false") reject("archived");
-	return { ...pagination(query), ...(search === null ? {} : { search }), ...(chatId === null ? {} : { chatId: id(chatId, "chatId") }), ...(archived === null ? {} : { archived: archived === "true" }) };
+	return { ...searchablePage(query), ...(chatId === null ? {} : { chatId: id(chatId, "chatId") }), ...(archived === null ? {} : { archived: archived === "true" }) };
 }
 function scope(value: unknown): StartShortReviewInput["scope"] {
 	if (value === undefined) return;
@@ -177,8 +181,8 @@ export function createStudyHttpResponse(deps: StudyHttpDependencies) {
 					throw new HttpError(405, "method_not_allowed", "Unsupported study method.");
 				} else throw new HttpError(404, "not_found", "This study route is unavailable.");
 			} else if (family === "notions" && reads && parts.length === 1) {
-				queryKeys(url.searchParams, ["offset", "limit"]);
-				result = await runtime.listConcepts(pagination(url.searchParams));
+				queryKeys(url.searchParams, ["offset", "limit", "search"]);
+				result = await runtime.listConcepts(searchablePage(url.searchParams));
 			} else if (family === "sources" && reads) {
 				if (parts.length === 1) { queryKeys(url.searchParams, ["chatId"]); result = runtime.listSources(id(url.searchParams.get("chatId"), "chatId")); }
 				else if (parts.length === 3) { queryKeys(url.searchParams, []); result = runtime.captureSource(id(item, "chatId"), nodeId(operation)); }

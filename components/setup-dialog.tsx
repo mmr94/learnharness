@@ -434,7 +434,7 @@ function OpenSetupDialog({ onClose, onDone }: SetupDialogProps) {
 	/>;
 
 	return <HostDialog open onClose={() => { onClose(); return "closed"; }} aria-label={tr("Set up your models")}
-		backdropProps={{ className: "fixed inset-0 z-50 flex items-center justify-center bg-background/80 max-[928px]:bottom-auto max-[928px]:h-[var(--lh-mobile-height,100dvh)]", "data-testid": "setup-backdrop" }}
+		backdropProps={{ className: "fixed inset-0 z-50 flex items-center justify-center bg-background/80 max-[928px]:top-[var(--lh-mobile-top,0px)] max-[928px]:bottom-auto max-[928px]:h-[var(--lh-mobile-height,100dvh)]", "data-testid": "setup-backdrop" }}
 		frame={<div data-testid="setup-dialog"
 			className="settings-dialog-pop flex max-h-[85vh] w-[640px] max-w-[90vw] flex-col overflow-hidden rounded-md border border-border bg-card shadow-xl"
 			onClick={(e) => e.stopPropagation()} />}>

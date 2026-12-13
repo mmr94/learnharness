@@ -23,7 +23,8 @@ import { UiText, useTranslate } from "@/components/i18n";
 import { useCallback, useEffect, useState } from "react";
 import { ListTreeIcon } from "lucide-react";
 import { ChainTableOverlay } from "@/components/chain-table.tsx";
-import { GraphCostControl } from "@/components/graph-view.tsx";
+import { GraphCostControl, MobileGraphOptions } from "@/components/graph-view.tsx";
+import { useSidebar } from "@/components/sidebar";
 import { NotesImportControl, NotesImportErrors, NotesImportNotices, useNotesImport } from "@/components/notes-import.tsx";
 import { Hint } from "@/components/ui/hint";
 import type { ChatSummary, GraphCostSummary, GraphSnapshot } from "@/src/core";
@@ -37,7 +38,9 @@ export function KnowledgeSummary({
 	teachSessions,
 	practiceSessions,
 	importedNotes,
+	mobile = false,
 }: {
+	mobile?: boolean;
 	propositions: number;
 	chains: number;
 	teachSessions: number;
@@ -74,7 +77,8 @@ export function KnowledgeSummary({
 			<p className="font-ui text-sm text-muted-foreground">
 				{importedNotes} {importedNotes === 1 ? tr("imported note") : tr("imported notes")}
 			</p>
-			{empty && (
+			{empty && mobile && <p className="pt-2 font-prose text-base text-muted-foreground">{tr("To start a course, tap Learn, then +.")}</p>}
+			{empty && !mobile && (
 				<div className="pt-2 font-ui text-xs text-muted-foreground/70">
 					<p><UiText text={"Start a session to begin learning."} /></p>
 					<p className="mt-1"><UiText text={"Attach your material with the paperclip or drag and drop."} /></p>
@@ -98,6 +102,7 @@ export function MinimalHome({
 	onChainSelectClose?: () => void;
 }) {
 	const tr = useTranslate();
+	const { mobile } = useSidebar();
 	const [snapshot, setSnapshot] = useState<GraphSnapshot | null>(null);
 	const [costs, setCosts] = useState<GraphCostSummary | null>(null);
 	const [chats, setChats] = useState<ChatSummary[]>([]);
@@ -137,10 +142,11 @@ export function MinimalHome({
 	const practiceSessions = chats.filter((c) => c.kind === "practice").length;
 
 	return (
-		<div className="relative h-full">
+		<div className={mobile ? "relative h-full [container-type:size]" : "relative h-full"}>
 			{/* The quiet summary — centered, biased up off the composer. */}
-			<div className="pointer-events-none flex h-full items-center justify-center pb-40">
+			<div className={mobile ? "flex h-full items-center justify-center overflow-y-auto px-4" : "pointer-events-none flex h-full items-center justify-center pb-40"}>
 				<KnowledgeSummary
+					mobile={mobile}
 					propositions={snapshot?.propositions.length ?? 0}
 					chains={snapshot?.chains.length ?? 0}
 					teachSessions={teachSessions}
@@ -158,7 +164,8 @@ export function MinimalHome({
 			    window instead. Node search and the render-settings gear are
 			    canvas things and stay gone; Import ALWAYS renders (the
 			    entry law). */}
-			<div className="lh-no-drag lh-wco-floating absolute right-2 top-2 z-10 flex max-w-[calc(100%-5.5rem)] flex-col items-end gap-2">
+			<div className={mobile ? "lh-no-drag absolute right-2 top-2 z-20 flex max-w-[calc(100%-5.5rem)] flex-col items-end gap-2" : "lh-no-drag lh-wco-floating absolute right-2 top-2 z-10 flex max-w-[calc(100%-5.5rem)] flex-col items-end gap-2"}>
+				{mobile ? <MobileGraphOptions importing={importing} onImportFiles={onImportFiles} onOpenChains={() => setChainsOpen(true)} costs={costs} /> :
 				<div className="flex min-w-0 items-start gap-2">
 					<div className="graph-chrome-fade-in shrink-0 rounded-xl border bg-card/85 px-1 py-[3px] shadow-lg backdrop-blur">
 						<Hint label={tr("Every reasoning chain")} side="bottom">
@@ -172,10 +179,10 @@ export function MinimalHome({
 						</Hint>
 					</div>
 					<NotesImportControl importing={importing} onImportFiles={onImportFiles} />
-				</div>
+				</div>}
 				<NotesImportErrors errors={notesImport.errors} />
 				<NotesImportNotices notices={notesImport.notices} />
-				{costs && costs.runs.length > 0 && <GraphCostControl costs={costs} />}
+				{!mobile && costs && costs.runs.length > 0 && <GraphCostControl costs={costs} />}
 			</div>
 
 			{/* The chain table — the STANDARD overlay, unchanged, behind its

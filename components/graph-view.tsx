@@ -72,6 +72,8 @@ import { GraphFolderFilterControl, useGraphFolderSelection } from "@/components/
 import { useSourceDirectory } from "@/components/source-directory";
 import { NotesImportControl, NotesImportErrors, NotesImportNotices, useNotesImport } from "@/components/notes-import.tsx";
 import { PluginGraphActions } from "@/components/plugin-chrome";
+import { MobileOptions } from "@/components/mobile-options";
+import { useSidebar } from "@/components/sidebar";
 import { SettingsSlider as SettingSlider } from "@/components/settings/controls";
 import Link from "next/link";
 import { FileTextIcon, ListTreeIcon, Loader2Icon, SearchIcon, SettingsIcon, WaypointsIcon } from "lucide-react";
@@ -334,7 +336,7 @@ export function displayCostTotals(costs: Pick<GraphCostSummary, "stages">): {
  */
 /** Exported for the chains home (graph rendering off, owner
  * 2026-10-06): the same bare cumulative-dollars pill + panel. */
-export function GraphCostControl({ costs }: { costs: GraphCostSummary }) {
+export function GraphCostControl({ costs, inline = false }: { costs: GraphCostSummary; inline?: boolean }) {
 	const tr = useTranslate();
 	const { locale } = useLocale();
 	const [open, setOpen] = useState(false);
@@ -354,15 +356,16 @@ export function GraphCostControl({ costs }: { costs: GraphCostSummary }) {
 				type="button"
 				aria-expanded={open}
 				onClick={() => setOpen((o) => !o)}
-				className={`rounded-lg px-2 py-1 text-xs tabular-nums transition-colors hover:bg-accent ${
+				className={inline ? "flex min-h-11 w-full flex-wrap items-center justify-between gap-2 rounded-lg px-3 text-left hover:bg-accent" : `rounded-lg px-2 py-1 text-xs tabular-nums transition-colors hover:bg-accent ${
 					open ? "text-foreground" : "text-muted-foreground hover:text-foreground"
 				}`}
 			>
+				{inline && <span>{tr("Graph pipeline costs")}</span>}
 				{graphUsageLabel(costs, locale)}
 			</button>
 			</Hint>
 			{open && (
-				<div ref={panelRef} style={{ zIndex: INTERACTION_LAYER_Z_BASE + popupLayer.order }} className="absolute right-0 top-full mt-2 max-h-[60vh] overflow-y-auto">
+				<div ref={panelRef} style={{ zIndex: INTERACTION_LAYER_Z_BASE + popupLayer.order }} className={inline ? "[&>div]:w-full [&>div]:shadow-none [&_div]:flex-wrap" : "absolute right-0 top-full mt-2 max-h-[60vh] overflow-y-auto"}>
 					<GraphCostPanel costs={costs} />
 				</div>
 			)}
@@ -446,9 +449,11 @@ function GraphCostPanel({ costs }: { costs: GraphCostSummary }) {
 function GraphSettingsControl({
 	settings,
 	changeSettings,
+	inline = false,
 }: {
 	settings: GraphRenderSettings;
 	changeSettings: (update: (cur: RenderSettings) => RenderSettings) => void;
+	inline?: boolean;
 }) {
 	const tr = useTranslate();
 	const [open, setOpen] = useState(false);
@@ -470,11 +475,12 @@ function GraphSettingsControl({
 				type="button"
 				aria-expanded={open}
 				onClick={() => setOpen((o) => !o)}
-				className={`flex size-9 items-center justify-center rounded-xl border bg-card/85 shadow-lg backdrop-blur transition-colors hover:bg-accent ${
+				className={inline ? "flex min-h-11 w-full items-center gap-3 rounded-lg px-3 text-left hover:bg-accent" : `flex size-9 items-center justify-center rounded-xl border bg-card/85 shadow-lg backdrop-blur transition-colors hover:bg-accent ${
 					open ? "text-foreground" : "text-muted-foreground hover:text-foreground"
 				}`}
 			>
-				<SettingsIcon className="size-4" />
+				<SettingsIcon className={inline ? "size-5 shrink-0" : "size-4"} />
+				{inline && tr("Graph display settings")}
 			</button>
 			</Hint>
 			{open && (
@@ -489,8 +495,8 @@ function GraphSettingsControl({
 				// (pr-2.5) -> scrollbar -> 10px (p-2.5) -> panel edge. The
 				// scrollbar itself does NOT move: it stays pinned at the same
 				// distance from the panel's right border.
-				<div ref={panelRef} style={{ zIndex: INTERACTION_LAYER_Z_BASE + popupLayer.order }} className="absolute right-0 top-full mt-2 flex max-h-[60vh] w-72 flex-col rounded-xl border bg-card/85 p-2.5 shadow-lg backdrop-blur">
-					<div className="flex flex-col gap-2 overflow-y-auto pr-2.5">
+				<div ref={panelRef} style={{ zIndex: INTERACTION_LAYER_Z_BASE + popupLayer.order }} className={inline ? "px-2 py-1" : "absolute right-0 top-full mt-2 flex max-h-[60vh] w-72 flex-col rounded-xl border bg-card/85 p-2.5 shadow-lg backdrop-blur"}>
+					<div className={inline ? "flex flex-col gap-2 [&_button]:min-h-11" : "flex flex-col gap-2 overflow-y-auto pr-2.5"}>
 							{/* Size/zoom/region sliders: LADDER-mapped 0-100, step 10 (11
 							    stops, every DEFAULT dead-center at 50, every value a nice
 							    number — src/core/render-settings.ts). Physics keeps the
@@ -821,6 +827,29 @@ function GraphSettingsControl({
 	);
 }
 
+/** Both graph modes keep the inventory and import reachable. Nested
+ * controls expand in the same scrollable panel on short touch screens. */
+export function MobileGraphOptions({ importing, onImportFiles, onOpenChains, children, costs }: {
+	importing: boolean;
+	onImportFiles: (files: FileList | null) => void;
+	onOpenChains: () => void;
+	children?: React.ReactNode;
+	costs?: GraphCostSummary | null;
+}) {
+	const tr = useTranslate();
+	return <MobileOptions testId="mobile-graph-options">
+		<button type="button" onClick={onOpenChains} data-testid="open-chain-table"
+			className="flex min-h-11 w-full items-center gap-3 rounded-lg px-3 text-left hover:bg-accent">
+			<ListTreeIcon aria-hidden="true" className="size-5 shrink-0" />{tr("Chains")}
+		</button>
+		<div data-keep-open="">
+			<NotesImportControl inline importing={importing} onImportFiles={onImportFiles} />
+			{children}
+			{costs && costs.runs.length > 0 && <GraphCostControl inline costs={costs} />}
+		</div>
+	</MobileOptions>;
+}
+
 /** The top-chrome actions row's body (empty-graph chrome wave, owner
  *  2026-09-25): Import Notes renders ALWAYS (graph enabled) — it's the
  *  one action that works on an empty graph, the entry point itself;
@@ -840,8 +869,14 @@ export function GraphChromeRow({
 	settings,
 	changeSettings,
 	onOpenChains,
+	mobile = false,
+	mobileFolderFilter,
+	costs,
 }: {
 	isEmpty: boolean;
+	mobile?: boolean;
+	mobileFolderFilter?: React.ReactNode;
+	costs?: GraphCostSummary | null;
 	query: string;
 	onQuery: (v: string) => void;
 	/** The search panel's "No matching nodes." note (computed by the
@@ -857,6 +892,19 @@ export function GraphChromeRow({
 	onOpenChains: () => void;
 }) {
 	const tr = useTranslate();
+	if (mobile) return <>
+		{!isEmpty && <div className="relative min-w-0 flex-1 font-prose">
+			<SearchIcon aria-hidden="true" className="pointer-events-none absolute left-3 top-3.5 size-4 text-muted-foreground" />
+			<input ref={searchInputRef} value={query} onChange={e => onQuery(e.target.value)}
+				placeholder={tr("Search nodes…")} aria-label={tr("Search nodes")} spellCheck={false}
+				className="h-11 w-full rounded-xl border border-border bg-background pl-10 pr-2 text-base placeholder:text-muted-foreground" />
+			{noMatch && <p role="status" className="mt-1 rounded-lg bg-background px-2 py-1 text-sm text-muted-foreground">{tr("No matching nodes.")}</p>}
+		</div>}
+		<MobileGraphOptions importing={importing} onImportFiles={onImportFiles} onOpenChains={onOpenChains} costs={costs}>
+			{mobileFolderFilter}
+			{!isEmpty && <GraphSettingsControl inline settings={settings} changeSettings={changeSettings} />}
+		</MobileGraphOptions>
+	</>;
 	return (
 		<>
 			{!isEmpty && (
@@ -990,6 +1038,8 @@ export function GraphView({
 	onChainSelectClose?: () => void;
 }) {
 	const containerRef = useRef<HTMLDivElement | null>(null);
+	const { mobile } = useSidebar();
+	const tr = useTranslate();
 	const interactions = useInteractionLayers();
 	const canvasRef = useRef<HTMLCanvasElement | null>(null);
 	const cardRef = useRef<HTMLDivElement | null>(null);
@@ -1511,18 +1561,21 @@ export function GraphView({
 		return observeNodeCardPosition(card, container, selected.anchor);
 	}, [selected, isEmpty]);
 
+	const folderFilter = !isEmpty && organization && <GraphFolderFilterControl inline={mobile}
+		organization={organization} listed={listedFolders} selected={folderSelection} onChange={setFolderSelection} />;
+
 	return (
-		<div className="relative h-full w-full">
+		<div className={mobile ? "relative h-full w-full [container-type:size] [&>.lh-plugin-scroll]:w-[3.75rem] [&_[data-plugin-action]]:size-11" : "relative h-full w-full"}>
 			{isEmpty ? (
 				// The empty graph keeps the first action clear without zero-valued statistics.
 				<div className="flex h-full w-full items-center justify-center px-4">
 					<div className="flex flex-col items-center gap-3 text-center text-muted-foreground">
 						<WaypointsIcon className="size-10 opacity-40" strokeWidth={1.25} />
 						<div className="text-lg font-medium text-foreground"><UiText text={"Knowledge graph"} /></div>
-						<div className="max-w-sm text-sm">
+						{mobile ? <p className="max-w-sm font-prose text-base">{tr("To start a course, tap Learn, then +.")}</p> : <div className="max-w-sm text-sm">
 							<p><UiText text={"Start a session to begin learning."} /></p>
 							<p className="mt-1 text-xs"><UiText text={"Attach your material with the paperclip or drag and drop."} /></p>
-						</div>
+						</div>}
 					</div>
 				</div>
 			) : (
@@ -1613,22 +1666,21 @@ export function GraphView({
 			    against the full-bleed parent) — the row NEVER wraps (owner
 			    rejected the two-row fold); in narrow windows the search is
 			    the flexible element and shrinks instead. */}
-			<div className="lh-no-drag lh-wco-floating absolute right-2 top-2 z-10 flex max-w-[calc(100%-5.5rem)] flex-col items-end gap-2">
+			<div className={mobile ? "lh-no-drag absolute left-16 right-2 top-2 z-20 flex flex-col items-end gap-2" : "lh-no-drag lh-wco-floating absolute right-2 top-2 z-10 flex max-w-[calc(100%-5.5rem)] flex-col items-end gap-2"}>
 			{/* z-20 (2026-09-20): the row paints above the cost number below
 			    it — without this, the later-in-DOM cost control layered over
 			    the settings/coverage dropdowns (owner report), still hoverable
 			    and clickable on top of them. The row is a stacking context, so
 			    its open dropdowns cover the number; clicks land on the panel. */}
-			<div className="relative z-20 flex min-w-0 items-start gap-2">
+			<div className={mobile ? "relative z-20 flex w-full items-start justify-end gap-2" : "relative z-20 flex min-w-0 items-start gap-2"}>
 				{/* The actions row (empty-graph chrome wave, owner 2026-09-25):
 				    Import Notes always — the empty graph's entry point; search +
 				    settings only when nodes exist, fading in on their mount. */}
-				{folderFilterSlot && !isEmpty && organization && createPortal(
-					<GraphFolderFilterControl organization={organization} listed={listedFolders}
-						selected={folderSelection} onChange={setFolderSelection} />,
-					folderFilterSlot,
-				)}
+				{!mobile && folderFilterSlot && folderFilter && createPortal(folderFilter, folderFilterSlot)}
 				<GraphChromeRow
+					mobile={mobile}
+					mobileFolderFilter={mobile && folderFilter}
+					costs={costs}
 					isEmpty={isEmpty}
 					query={query}
 					onQuery={setQuery}
@@ -1642,6 +1694,8 @@ export function GraphView({
 				/>
 			</div>
 
+			{mobile && folderVisibleIds !== null && <button type="button" onClick={() => setFolderSelection(new Set())}
+				className="min-h-11 rounded-xl border bg-background px-3 font-prose text-sm">{tr("Graph filtered by folder")} · {tr("Show all")}</button>}
 			<NotesImportErrors errors={notesImport.errors} />
 			<NotesImportNotices notices={notesImport.notices} />
 			{/* Top-right tail (owner, 2026-09-20): the pipeline cost number —
@@ -1650,7 +1704,7 @@ export function GraphView({
 			    row so narrow windows can never push it over the composer
 			    the way the old bottom-left stack did; the whole top-right
 			    cluster is one column, right-aligned. */}
-			{costs && costs.runs.length > 0 && <GraphCostControl costs={costs} />}
+			{!mobile && costs && costs.runs.length > 0 && <GraphCostControl costs={costs} />}
 			{pipelineRuns.map((run) => (
 				<div
 					key={run.id}
@@ -1673,7 +1727,9 @@ export function GraphView({
 					// lh-no-drag: the card is placed anywhere on the canvas —
 					// when it lands in the top strip it must stay interactive
 					// over home.tsx's drag surface (2026-09-17).
-					className="lh-no-drag absolute z-10 w-80 max-w-[calc(100%-1rem)] rounded-xl border bg-card p-4 text-left shadow-lg"
+					className={`lh-no-drag absolute w-80 max-w-[calc(100%-1rem)] rounded-xl border bg-card p-4 text-left shadow-lg ${
+						mobile ? "z-20 max-h-[calc(100%-5rem)] overflow-y-auto overscroll-contain [&_a]:min-h-11 [&_a]:leading-8" : "z-10"
+					}`}
 				>
 					<NodeCardText name={selected.node.name} statement={selected.node.statement} />
 					{selected.sourceIds.length > 0 ? (

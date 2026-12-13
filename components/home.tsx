@@ -6,7 +6,7 @@ import { composingQuestionKey } from "@/components/plugin-question-keys";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { SurfaceRegion, usePageSurfaceBoundary, useSurfaceChromeStyle } from "./plugin-surfaces";
-import { CornerDownLeftIcon, DumbbellIcon } from "lucide-react";
+import { ChevronDownIcon, CornerDownLeftIcon, DumbbellIcon, PlusIcon } from "lucide-react";
 import { GraphView } from "@/components/graph-view";
 import { MinimalHome } from "@/components/minimal-home";
 import { SetupDialog } from "@/components/setup-dialog";
@@ -119,41 +119,10 @@ export function Home({
 	const [chainSelectOpen, setChainSelectOpen] = useState(false);
 	const { mobile } = useSidebar();
 	const today = mobile && !graphView && !chainSelectOpen;
-	const todayPane = useRef<HTMLDivElement>(null);
-	useEffect(() => {
-		const pane = todayPane.current, field = topicInputRef.current;
-		if (!today || !pane || !field) return;
-		// During iOS keyboard animation the visual viewport can shrink after
-		// focus. Reveal the input inside Today, never scroll the outer shell.
-		const reveal = () => {
-			if (document.activeElement !== field || (window.visualViewport?.scale ?? 1) !== 1) return;
-			const view = pane.getBoundingClientRect();
-			const box = field.getBoundingClientRect();
-			if (box.bottom > view.bottom - 8) pane.scrollTop += box.bottom - view.bottom + 8;
-			else if (box.top < view.top + 8) pane.scrollTop += box.top - view.top - 8;
-		};
-		const observer = new ResizeObserver(reveal);
-		const followKeyboard = () => {
-			observer.observe(pane);
-			observer.observe(field);
-			reveal();
-		};
-		// Safari can resize the viewport while a swipe dismisses the keyboard.
-		// Let the gesture own the scroll position until the next focus.
-		const stopFollowing = () => observer.disconnect();
-		if (document.activeElement === field) followKeyboard();
-		field.addEventListener("focus", followKeyboard);
-		field.addEventListener("blur", stopFollowing);
-		pane.addEventListener("touchmove", stopFollowing, { passive: true, capture: true });
-		pane.addEventListener("wheel", stopFollowing, { passive: true, capture: true });
-		return () => {
-			stopFollowing();
-			field.removeEventListener("focus", followKeyboard);
-			field.removeEventListener("blur", stopFollowing);
-			pane.removeEventListener("touchmove", stopFollowing, true);
-			pane.removeEventListener("wheel", stopFollowing, true);
-		};
-	}, [today]);
+	// The graph still owns the draft seeded by the chain picker. Keep it
+	// collapsed on phones until requested or a selection needs it.
+	const [graphComposerOpen, setGraphComposerOpen] = useState(false);
+	const showComposer = !mobile || graphComposerOpen || practiceProps.length > 0 || dictation.active;
 	// The chain table is CONTROLLED off this id set (the lifted pick).
 	const pickedIds = useMemo(() => new Set(practiceProps.map((p) => p.id)), [practiceProps]);
 
@@ -216,6 +185,17 @@ export function Home({
 		}
 	};
 
+	const setup = zeroKeys ? (
+		<ZeroKeysPill inline onOpen={() => setSetupOpen(true)} />
+	) : !configured && (
+		<button
+			type="button"
+			data-testid="setup-cta"
+			onClick={() => setSetupOpen(true)}
+			className="rounded-sm border border-border bg-card px-3 py-1.5 font-ui text-xs text-foreground transition-colors hover:border-muted-foreground/50 hover:bg-accent cursor-pointer max-[928px]:min-h-11"
+		><UiText text={"Set up your models"} /></button>
+	);
+
 	return (
 		<div className={today ? "lh-home-surface relative flex h-dvh flex-col" : "lh-home-surface relative h-dvh"}>
 			{/* Window-drag strip (merged chrome, owner 2026-09-17): a dedicated
@@ -237,8 +217,8 @@ export function Home({
 			    chrome's survivors; data, extraction, and the pick flow are
 			    untouched, and the chain table stays behind its button. */}
 			<div ref={bodyRef} className={today ? "relative min-h-0 flex-1" : "absolute inset-0"}>
-			<div ref={todayPane} className={today ? "absolute inset-0 overflow-y-auto overscroll-contain" : "absolute inset-0"}>
-				{today ? <MobileToday /> : rendering ? (
+			<div className={today ? "absolute inset-0 overflow-y-auto overscroll-contain" : "absolute inset-0"}>
+				{today ? <MobileToday setup={setup} /> : rendering ? (
 					<GraphView
 						folderFilterSlot={folderFilterSlot}
 						chainSelectOpen={chainSelectOpen}
@@ -254,12 +234,17 @@ export function Home({
 						onChainSelectClose={() => setChainSelectOpen(false)}
 					/>
 				)}
-			{/* Today scrolls the composer with the plan. On the graph it stays docked
-			    OVER the graph (no gradient: the graph runs clean under it to the
-			    bottom edge). Matches chat.tsx's DOCK geometry (max-w-[46rem]
-			    px-4) so nothing shifts when a session starts (owner). */}
-			<div className={today ? "lh-home-composer pointer-events-none" : "lh-home-composer pointer-events-none absolute inset-x-0 bottom-0 pb-5"}>
+			{!today && <div className="lh-home-composer pointer-events-none absolute inset-x-0 bottom-0 pb-5">
 				<div className="pointer-events-auto mx-auto w-full max-w-[46rem] px-4">
+					{mobile && !practiceProps.length && !dictation.active && (
+						<button type="button" data-testid="graph-composer-toggle" aria-expanded={showComposer}
+							onClick={() => setGraphComposerOpen(open => !open)}
+							className="ml-auto flex min-h-11 items-center gap-2 rounded-full border border-border bg-card px-4 font-prose text-sm hover:bg-accent">
+							{showComposer ? <ChevronDownIcon className="size-4" aria-hidden="true" /> : <PlusIcon className="size-4" aria-hidden="true" />}
+							{tr(showComposer ? "Collapse" : "New session")}
+						</button>
+					)}
+					{showComposer && <>
 					{/* The pick bar (owner vision, 2026-10-04): the chain
 					    table's selection is PERSISTENT — picked
 					    propositions show here as a count + Clear in EITHER
@@ -275,18 +260,7 @@ export function Home({
 								onClear={() => setPracticeProps([])}
 							/>
 						)}
-						setup={zeroKeys ? (
-							<ZeroKeysPill inline onOpen={() => setSetupOpen(true)} />
-						) : (
-							!configured && (
-								<button
-									type="button"
-									data-testid="setup-cta"
-									onClick={() => setSetupOpen(true)}
-									className="rounded-sm border border-border bg-card px-3 py-1.5 font-ui text-xs text-foreground transition-colors hover:border-muted-foreground/50 hover:bg-accent cursor-pointer"
-								><UiText text={"Set up your models"} /></button>
-							)
-						)}
+						setup={setup}
 					/>
 					{startError && <p role="alert" className="mb-2 text-sm text-destructive">{tr(OPENING_PROMPT_FAILURE)}</p>}
 					<form noValidate
@@ -366,8 +340,9 @@ export function Home({
 							</div>
 						}
 					/>
+					</>}
 				</div>
-			</div>
+			</div>}
 			</div>
 
 			<SurfaceRegion target={surfaceTarget} />

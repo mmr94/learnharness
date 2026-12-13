@@ -94,6 +94,28 @@ for (const locale of ["fr", "en"] as const) {
 		test("filters, long sheet, header actions and version history stay reachable", async ({ page, qa }, testInfo) => {
 			await page.goto(`${qa.origin}${qa.manifest.paths.library}`);
 			const search = page.getByLabel(tr("Search practical sheets"), { exact: true });
+			const options = page.getByTestId("study-options");
+			const sheetLink = page.getByTestId("study-sheets-list").locator(`a[href^="${qa.manifest.paths.sheet}"]`);
+			await expect(sheetLink).toBeInViewport({ ratio: 0.99 });
+			const lessonLink = page.getByTestId("study-sheets-list").getByRole("link", { name: tr("Return to lesson"), exact: true });
+			await reachable(lessonLink);
+			const counter = page.getByText(tr("Showing {first}–{last} of {total}", { first: 1, last: 1, total: 1 }), { exact: true });
+			await expect(counter).toBeVisible();
+			await expect(page.getByRole("navigation", { name: tr("Practical sheet pages") })).toHaveCount(0);
+			const lessonBox = await lessonLink.boundingBox();
+			const counterBox = await counter.boundingBox();
+			expect(counterBox!.y - (lessonBox!.y + lessonBox!.height)).toBeLessThan(32);
+			await expect(page.getByLabel(tr("Lesson"), { exact: true })).toBeHidden();
+			await reachable(options);
+			await options.tap();
+			const checkpoints = page.getByRole("button", { name: tr("Step checkpoints"), exact: true });
+			await reachable(checkpoints);
+			await checkpoints.tap();
+			await expect(page.getByRole("heading", { name: tr("Step checkpoints"), exact: true })).toBeVisible();
+			await expect(options).toHaveAttribute("aria-expanded", "false");
+			await options.tap();
+			await page.getByRole("button", { name: tr("Practical sheets"), exact: true }).tap();
+			await expect(sheetLink).toBeVisible();
 			await search.fill("no-such-mobile-qa-material");
 			await expect(page.getByRole("heading", { name: tr("No matching material"), exact: true })).toBeVisible();
 			const clear = page.getByRole("button", { name: tr("Clear search"), exact: true });
@@ -101,12 +123,14 @@ for (const locale of ["fr", "en"] as const) {
 			await clear.tap();
 			await expect(search).toBeFocused();
 			await expect(search).toHaveValue("");
+			await options.tap();
 			await page.getByLabel(tr("Lesson"), { exact: true }).selectOption(qa.manifest.chatId);
 			const archived = page.getByLabel(tr("Archived sheets"), { exact: true });
 			await archived.check();
 			await expect(page.getByRole("heading", { name: tr("No matching material"), exact: true })).toBeVisible();
 			await archived.uncheck();
-			const sheetLink = page.getByTestId("study-sheets-list").locator(`a[href^="${qa.manifest.paths.sheet}"]`);
+			await page.keyboard.press("Escape");
+			await expect(options).toBeFocused();
 			await expect(sheetLink).toBeVisible();
 			await sheetLink.tap();
 			await expect(page.getByTestId("study-sheet-content")).toBeVisible();
@@ -114,7 +138,8 @@ for (const locale of ["fr", "en"] as const) {
 			await evidence(page, testInfo, "sheet-header");
 			const header = page.locator("header");
 			await reachable(header.getByRole("link", { name: tr("Practical sheets"), exact: true }));
-			await reachable(header.getByRole("link", { name: tr("Quick review"), exact: true }));
+			await expect(header.getByRole("link", { name: tr("Quick review"), exact: true })).toHaveCount(0);
+			await reachable(page.getByTestId("mobile-tabs").getByRole("link", { name: tr("Review"), exact: true }));
 			const history = page.getByRole("button", { name: tr("Version history"), exact: true });
 			await reachable(history);
 			await history.tap();
@@ -125,7 +150,9 @@ for (const locale of ["fr", "en"] as const) {
 			await noPageOverflow(page);
 			await evidence(page, testInfo, "sheet-history");
 			await header.getByRole("link", { name: tr("Practical sheets"), exact: true }).tap();
+			await options.tap();
 			await expect(page.getByLabel(tr("Lesson"), { exact: true })).toHaveValue(qa.manifest.chatId);
+			await options.tap();
 			await search.fill("tension");
 			await keyboardViewport(page, Math.min(420, page.viewportSize()!.height));
 			await evidence(page, testInfo, "library-keyboard");
@@ -136,11 +163,13 @@ for (const locale of ["fr", "en"] as const) {
 				if (!ancestor) throw new Error("The library needs a bounded content scroll owner");
 				return ancestor.getBoundingClientRect().bottom - (viewport.offsetTop + viewport.height);
 			})).toBeLessThanOrEqual(1);
+			await options.tap();
 			await reachable(page.getByRole("button", { name: tr("Configure automatic sheets"), exact: true }));
 		});
 
 		test("last editor field, nested discard and save work with a simulated keyboard", async ({ page, qa }, testInfo) => {
 			await page.goto(`${qa.origin}${qa.manifest.paths.sheet}`);
+			await page.getByTestId("study-options").tap();
 			await page.getByRole("button", { name: tr("Edit sheet"), exact: true }).tap();
 			const editor = page.getByRole("dialog", { name: tr("Edit practical sheet"), exact: true });
 			const pitfalls = editor.getByLabel(tr("Common pitfalls"), { exact: true });
@@ -197,6 +226,7 @@ for (const locale of ["fr", "en"] as const) {
 
 		test("nested discard actions stay inside the reduced viewport and return focus", async ({ page, qa }, testInfo) => {
 			await page.goto(`${qa.origin}${qa.manifest.paths.sheet}`);
+			await page.getByTestId("study-options").tap();
 			await page.getByRole("button", { name: tr("Edit sheet"), exact: true }).tap();
 			const editor = page.getByRole("dialog", { name: tr("Edit practical sheet"), exact: true });
 			const pitfalls = editor.getByLabel(tr("Common pitfalls"), { exact: true });
@@ -230,8 +260,17 @@ for (const locale of ["fr", "en"] as const) {
 			});
 			await page.goto(`${qa.origin}${qa.manifest.paths.review}`);
 			await page.getByRole("radio", { name: tr("{minutes} minutes", { minutes: 3 }), exact: true }).check();
+			const budgets = page.locator("label:has(input[name=review-budget])");
+			await expect(budgets).toHaveCount(3);
+			const boxes = await budgets.evaluateAll(labels => labels.map(label => label.getBoundingClientRect().toJSON()));
+			for (const box of boxes) {
+				expect(box.height).toBeGreaterThanOrEqual(43.5);
+				expect(box.width).toBeGreaterThanOrEqual(43.5);
+				expect(Math.abs(box.y - boxes[0]!.y)).toBeLessThan(1);
+			}
 			const start = page.getByRole("button", { name: tr("Start review"), exact: true });
 			await expect(start).toBeEnabled();
+			await expect(start).toBeInViewport({ ratio: 0.99 });
 			await reachable(start);
 			await start.tap();
 			await expect(page.getByRole("article", { name: tr("Review card"), exact: true })).toBeVisible();

@@ -42,7 +42,8 @@ export function useGraphFolderSelection(organization: SourceOrganization | undef
 	return { selected, setSelected: save };
 }
 
-export function GraphFolderFilterControl({ organization, listed, selected, onChange }: {
+export function GraphFolderFilterControl({ organization, listed, selected, onChange, inline = false }: {
+	inline?: boolean;
 	organization: SourceOrganization;
 	/** Folders containing graph material (subtree). */
 	listed: ReadonlySet<string>;
@@ -128,22 +129,22 @@ export function GraphFolderFilterControl({ organization, listed, selected, onCha
 						if (!open && event.detail === 0) enterAt.current = "first";
 						setOpen(!open);
 					}}
-					className={cn(
+					className={inline ? "flex min-h-11 w-full items-center gap-3 rounded-lg px-3 text-left hover:bg-accent" : cn(
 						"flex h-9 items-center gap-1.5 rounded-xl transition-colors hover:bg-accent",
 						activeCount > 0
 							? "border border-primary/60 bg-card/85 px-2.5 text-foreground shadow-lg backdrop-blur"
 							: cn("w-[38px] justify-center", open ? "text-foreground" : "text-muted-foreground hover:text-foreground"),
 					)}
 				>
-					<FunnelIcon aria-hidden="true" className={cn("size-4 shrink-0", activeCount > 0 && "text-primary")} />
-					{soleName !== null
+					<FunnelIcon aria-hidden="true" className={cn("size-4 shrink-0", inline && "size-5", activeCount > 0 && "text-primary")} />
+					{inline ? tr("Folder filter") : soleName !== null
 						? <span data-testid="graph-folder-filter-name" className="max-w-40 truncate text-xs">{soleName}</span>
 						: activeCount > 0 && <span className="text-xs tabular-nums">{activeCount}</span>}
 				</button>
 			</Hint>
 			{open && (
 				<div ref={panelRef} role="group" aria-label={tr("Show folders")} tabIndex={-1} data-testid="graph-folder-filter-panel" style={{ zIndex: INTERACTION_LAYER_Z_BASE + popupLayer.order }}
-					className="absolute left-0 top-full mt-2 flex max-h-[60vh] w-64 flex-col rounded-xl border bg-card/85 p-2 shadow-lg backdrop-blur">
+					className={inline ? "rounded-lg border p-2 [&_label]:min-h-11 [&_button]:min-h-11" : "absolute left-0 top-full mt-2 flex max-h-[60vh] w-64 flex-col rounded-xl border bg-card/85 p-2 shadow-lg backdrop-blur"}>
 					<div className="mb-1 flex items-center justify-between gap-2 px-2">
 						<span className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground"><UiText text={"Show folders"} /></span>
 						{activeCount > 0 && (

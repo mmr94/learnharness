@@ -31,33 +31,45 @@ for (const locale of ["fr", "en"] as const) {
 			await expect(page.getByRole("heading", { name: tr("Today"), level: 1, exact: true })).toBeVisible();
 		});
 
-		test("keeps a manual scroll towards Today when the keyboard resizes", async ({ page }) => {
-			const pane = page.getByTestId("mobile-today").locator("..");
-			const editor = page.locator("[data-attachment-composer] [contenteditable=true]");
-			const keyboard = (height: number) => page.evaluate(height => {
+		test("Today has no composer and keeps the learner’s scroll position as the viewport changes", async ({ page }) => {
+			const today = page.getByTestId("mobile-today");
+			const pane = today.locator("..");
+			await expect(today.getByTestId("today-plan")).toBeVisible();
+			await expect(page.locator("[data-attachment-composer], [data-testid=home-mode-switch]")).toHaveCount(0);
+			await expect(page.locator("a[href='/chat/new']")).toHaveCount(0);
+			const resize = (height: number) => page.evaluate(height => {
 				const viewport = window.visualViewport!;
 				Object.defineProperty(viewport, "height", { configurable: true, value: height });
 				viewport.dispatchEvent(new Event("resize"));
 			}, height);
-			await editor.fill("1\n2\n3\n4\n5\n6");
-			await keyboard(320);
-			await expect.poll(() => pane.evaluate(el => el.clientHeight)).toBeLessThanOrEqual(320);
-			await expect.poll(() => pane.evaluate(el => el.scrollTop)).toBeGreaterThan(0);
-			// Playwright WebKit has no native swipe. Simulate the gesture and the
-			// scroll it produces without blurring the still-active composer.
+			await resize(240);
+			await expect.poll(() => pane.evaluate(el => el.clientHeight)).toBeLessThanOrEqual(240);
+			await pane.evaluate(el => el.scrollTop = 42);
+			await expect.poll(() => pane.evaluate(el => el.scrollTop)).toBe(42);
+			await resize(220);
+			await expect.poll(() => pane.evaluate(el => el.clientHeight)).toBeLessThanOrEqual(220);
+			expect(await pane.evaluate(el => el.scrollTop)).toBe(42);
+			const shortHeight = await pane.evaluate(el => el.clientHeight);
 			await pane.evaluate(el => {
-				for (const type of ["touchstart", "touchmove"]) el.dispatchEvent(new Event(type, { bubbles: true }));
+				el.dispatchEvent(new Event("touchmove", { bubbles: true }));
 				el.scrollTop = 0;
-				el.dispatchEvent(new Event("touchend", { bubbles: true }));
 			});
-			const before = await pane.evaluate(el => el.clientHeight);
-			await keyboard(290);
-			await expect.poll(() => pane.evaluate(el => el.clientHeight)).toBeLessThan(before);
-			await expect(editor).toBeFocused();
+			await resize(240);
+			await expect.poll(() => pane.evaluate(el => el.clientHeight)).toBeGreaterThan(shortHeight);
 			expect(await pane.evaluate(el => el.scrollTop)).toBe(0);
-			await editor.blur();
-			await editor.focus();
-			await expect.poll(() => pane.evaluate(el => el.scrollTop)).toBeGreaterThan(0);
+		});
+
+		test("a new learner starts from Learn and the creation menu", async ({ page }) => {
+			await page.route("**/api/chats", route => route.fulfill({ json: { chats: [] } }));
+			await page.reload();
+			const today = page.getByTestId("mobile-today");
+			await expect(today).toContainText(tr("To start a course, tap Learn, then +."));
+			await expect(today.locator("a[href^='/chat/']")).toHaveCount(0);
+			await tapInPlace(page.getByTestId("mobile-tabs").getByRole("link", { name: tr("Learn"), exact: true }));
+			await tapInPlace(page.getByTestId("mobile-course-create"));
+			await tapInPlace(page.getByTestId("new-session"));
+			await expect(page).toHaveURL(url => url.pathname === "/chat/new");
+			await expect(page.getByTestId("composer")).toBeVisible();
 		});
 
 		test("starts a three-minute review and keeps reveal and all ratings in reach", async ({ page }) => {
@@ -68,6 +80,7 @@ for (const locale of ["fr", "en"] as const) {
 				}
 			});
 			const review = page.getByRole("link", { name: tr("Review for 3 min"), exact: true });
+			await expect(page.getByTestId("today-plan")).toBeVisible();
 			await expect(review).toHaveAttribute("href", "/review?minutes=3");
 			await tapInPlace(review);
 			await expect(page).toHaveURL(url => url.pathname === "/review" && !!url.searchParams.get("session"));
@@ -98,6 +111,7 @@ for (const locale of ["fr", "en"] as const) {
 			await expect(page).toHaveURL(`${qa.origin}/notions`);
 			await expect(page.getByRole("heading", { name: tr("Concepts"), level: 1, exact: true })).toBeVisible();
 			await tapInPlace(tab("Today"));
+			await expect(page.getByTestId("today-plan")).toBeVisible();
 			await tapInPlace(page.getByRole("link", { name: tr("Resume my lesson"), exact: true }));
 			await expect(page).toHaveURL(qa.origin + qa.manifest.paths.source);
 			await expect(page.getByRole("log")).toContainText("Une tension représente une différence de potentiel");

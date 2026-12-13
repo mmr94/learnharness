@@ -17,7 +17,7 @@ const byTest = (id: string) => {
 	return element;
 };
 
-function fixture() {
+function fixture(mobile = false) {
 	const dom = parseHTML("<html><head></head><body><div id='root'></div></body></html>");
 	const globals = { React, window: dom.window, document: dom.document, Element: dom.window.Element, HTMLElement: dom.window.HTMLElement, IS_REACT_ACT_ENVIRONMENT: true };
 	const saved = new Map(Object.keys(globals).map(key => [key, Object.getOwnPropertyDescriptor(globalThis, key)]));
@@ -66,8 +66,9 @@ function fixture() {
 		settingsReads: () => settingsReads,
 		outcome(next: CloseOutcome) { outcome = next; },
 		async mount() {
-			await act(async () => root!.render(<InteractionLayersProvider><SettingsDialogProvider><Harness /></SettingsDialogProvider></InteractionLayersProvider>));
+			await act(async () => root!.render(<InteractionLayersProvider><SettingsDialogProvider mobile={mobile}><Harness /></SettingsDialogProvider></InteractionLayersProvider>));
 		},
+		async openIndex() { await act(async () => settings.open()); },
 		async open(section = "appearance", row?: string) { await act(async () => settings.open(section, row)); },
 		async child(id: string) { await act(async () => setChildren(previous => [...previous, id])); },
 		async disposeChildren() { await act(async () => setChildren([])); },
@@ -84,6 +85,36 @@ afterEach(async () => {
 	await act(async () => root?.unmount()); root = undefined;
 	await new Promise(resolve => setTimeout(resolve, 5));
 	restore?.(); restore = undefined; globalThis.fetch = originalFetch;
+});
+
+it("mobile Settings opens a list, retains the selected pane on return and follows deep links", async () => {
+	const f = fixture(true); await f.mount(); await f.openIndex();
+	const nav = byTest("settings-nav"), detail = byTest("settings-content");
+	assert.equal(nav.hidden, false);
+	assert.equal(detail.hidden, true);
+	assert.equal(document.querySelector('[data-testid="section-keys"]'), null);
+	await act(async () => byTest("settings-nav-appearance").click());
+	assert.equal(nav.hidden, true);
+	assert.equal(detail.hidden, false);
+	const section = byTest("section-appearance");
+	detail.scrollTop = 42;
+	await act(async () => byTest("settings-back").click());
+	assert.equal(nav.hidden, false);
+	assert.equal(detail.hidden, true);
+	assert.equal(document.activeElement, byTest("settings-nav-appearance"));
+	await act(async () => byTest("settings-nav-appearance").click());
+	assert.equal(section, byTest("section-appearance"));
+	assert.equal(detail.scrollTop, 42);
+	assert.equal(f.settingsReads(), 1);
+	await act(async () => byTest("settings-back").click());
+	await f.open("keys", "DEEPGRAM_API_KEY");
+	assert.equal(nav.hidden, true);
+	assert.equal(detail.hidden, false);
+	assert.ok(byTest("section-keys"));
+	await act(async () => byTest("settings-back").click());
+	await f.open("keys");
+	assert.equal(detail.hidden, false);
+	assert.equal(detail, byTest("settings-content"));
 });
 
 it("Settings remains painted, mounted and stateful beneath a child; one Escape restores only Settings", async () => {

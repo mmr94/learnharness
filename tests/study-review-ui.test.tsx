@@ -5,6 +5,7 @@ import { parseHTML } from "linkedom";
 import { ReviewWorkspace } from "../components/review/review-workspace.tsx";
 import { LocaleProvider, useLocale } from "../components/i18n.tsx";
 import { ServerEventsProvider } from "../components/server-events.tsx";
+import { SidebarProvider } from "../components/sidebar.tsx";
 import { StudyRequestError } from "../lib/study-client.ts";
 import type { ShortReviewApi } from "../components/review/api.ts";
 import type { ShortReviewCommand, ShortReviewSession } from "../src/core/study-review.ts";
@@ -40,7 +41,7 @@ async function fixture(api: ShortReviewApi, run: (f: {
 	setLocale: (locale: "fr" | "en") => Promise<void>;
 	key: (key: string, extra?: Record<string, unknown>) => Promise<void>;
 	hide: () => Promise<void>;
-}) => Promise<void>, initialSessionId: string | null = "review-ui-fixture", quickStart = false) {
+}) => Promise<void>, initialSessionId: string | null = "review-ui-fixture", quickStart = false, mobile = false) {
 	const dom = parseHTML("<html><body><div id='root'></div></body></html>");
 	let visibility = "visible";
 	Object.defineProperty(dom.document, "visibilityState", { configurable: true, get: () => visibility });
@@ -49,6 +50,7 @@ async function fixture(api: ShortReviewApi, run: (f: {
 	const values = new Map<string, string>();
 	const localStorage = { getItem: (key: string) => values.get(key) ?? null, setItem: (key: string, value: string) => { values.set(key, value); }, removeItem: (key: string) => { values.delete(key); } };
 	const globals = { React, window: dom.window, self: dom.window, document: dom.document, location, localStorage, CustomEvent: dom.window.CustomEvent, HTMLElement: dom.window.HTMLElement, HTMLInputElement: dom.window.HTMLInputElement, Element: dom.window.Element, Node: dom.window.Node, IS_REACT_ACT_ENVIRONMENT: true };
+	if (mobile) Object.assign(globals, { matchMedia: () => ({ matches: true, addEventListener() {}, removeEventListener() {} }) });
 	const saved = new Map(Object.keys(globals).map(key => [key, Object.getOwnPropertyDescriptor(globalThis, key)]));
 	for (const [key, value] of Object.entries(globals)) Object.defineProperty(globalThis, key, { configurable: true, writable: true, value });
 	const { createRoot } = await import("react-dom/client");
@@ -64,7 +66,8 @@ async function fixture(api: ShortReviewApi, run: (f: {
 	};
 	try {
 		const workspace = <LocaleProvider initialLocale="en"><ServerEventsProvider connect={connect}><LocaleProbe /><ReviewWorkspace api={api} initialSessionId={initialSessionId ?? undefined} quickStart={quickStart} onSessionChange={onSessionChange} renderMarkdown={plain} /></ServerEventsProvider></LocaleProvider>;
-		await act(async () => root.render(quickStart ? <React.StrictMode>{workspace}</React.StrictMode> : workspace));
+		const view = mobile ? <SidebarProvider>{workspace}</SidebarProvider> : workspace;
+		await act(async () => root.render(quickStart ? <React.StrictMode>{view}</React.StrictMode> : view));
 		await run({
 			document: dom.document as unknown as Document, window: dom.window as unknown as Window, button,
 			click: async label => { await act(async () => button(label).click()); },
@@ -77,6 +80,25 @@ async function fixture(api: ShortReviewApi, run: (f: {
 		for (const [key, descriptor] of saved) { if (descriptor) Object.defineProperty(globalThis, key, descriptor); else Reflect.deleteProperty(globalThis, key); }
 	}
 }
+
+test("mobile review puts resume first and keeps short duration labels accessible above folded history", async () => {
+	const existing = session({ status: "paused", current: null });
+	await fixture(fakeApi(existing, {
+		list: async () => ({ items: [existing], total: 1, offset: 0, limit: 10 }),
+	}), async ({ document, setLocale }) => {
+		const resume = document.querySelector("section > a");
+		assert.equal(resume?.getAttribute("href"), "/review?session=review-ui-fixture");
+		assert.match(resume?.textContent ?? "", /Resume review/);
+		assert.equal(resume?.nextElementSibling?.localName, "fieldset");
+		const durations = [...document.querySelectorAll('input[type="radio"]')];
+		assert.deepEqual(durations.map(input => input.getAttribute("aria-label")), ["3 minutes", "5 minutes", "10 minutes"]);
+		assert.deepEqual(durations.map(input => input.parentElement?.textContent), ["3 min", "5 min", "10 min"]);
+		const history = [...document.querySelectorAll("details")].find(node => node.querySelector("summary")?.textContent === "Review history");
+		assert.ok(history && !history.hasAttribute("open"));
+		await setLocale("fr");
+		assert.equal(durations[0]?.parentElement?.textContent, "3 min");
+	}, null, false, true);
+});
 
 test("the three-minute shortcut starts and selects exactly once across strict mode and locale changes", async () => {
 	const commands: string[] = [];

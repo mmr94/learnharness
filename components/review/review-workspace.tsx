@@ -38,6 +38,15 @@ function statusLabel(session: ShortReviewSummary): string {
 	return "In progress";
 }
 
+function resumableReview(sessions: readonly ShortReviewSummary[]) {
+	return sessions.find(item => item.status === "active") ??
+		(sessions[0]?.status === "paused" ? sessions[0] : null);
+}
+
+function sessionHref(session: ShortReviewSummary) {
+	return `/review?session=${encodeURIComponent(session.id)}${session.sheetId ? `&sheetId=${encodeURIComponent(session.sheetId)}` : ""}`;
+}
+
 function pauseMessage(session: ShortReviewSession): string {
 	if (session.pauseReason === "restart") return "The server restarted. Your saved ratings are kept; resume when you are ready.";
 	if (session.pauseReason === "idle" || session.pauseReason === "hidden") return "Activity paused while you were away. Your saved ratings are kept.";
@@ -155,8 +164,7 @@ export function ReviewWorkspace({ initialSessionId, sheetId, quickStart = false,
 		// history error must not be mistaken for an empty session list.
 		if (!quickStart || initialSessionId || sheetId || consumed.current === controller ||
 			state.loading || state.refreshing || locked || current || state.error || state.historyError) return;
-		const existing = state.sessions.find(item => item.status === "active") ??
-			(state.sessions[0]?.status === "paused" ? state.sessions[0] : null);
+		const existing = resumableReview(state.sessions);
 		if (!existing && !state.readiness) return;
 		consumed.current = controller;
 		if (existing) {
@@ -241,13 +249,18 @@ export function ReviewWorkspace({ initialSessionId, sheetId, quickStart = false,
 
 	const owningSheet = current ? current.sheetId : sheetId;
 	const sheetHref = owningSheet ? `/study/${encodeURIComponent(owningSheet)}` : "/study";
+	// The history API returns all sheets. A review opened from a sheet must
+	// not steer the learner back into a different selection.
+	const resume = mobile && !current && !state.historyError && !state.error
+		? resumableReview(sheetId ? state.sessions.filter(item => item.sheetId === sheetId) : state.sessions)
+		: null;
 	return <div ref={workspace} className="flex h-full min-h-0 min-w-0 flex-col bg-background text-foreground" data-testid="quick-review">
 		<TopBar>
-			<h1 className="min-w-0 truncate font-title text-2xl tracking-tight sm:text-3xl">{tr("Quick review")}</h1>
+			<h1 className={mobile ? "min-w-0 font-prose text-xl font-semibold leading-tight" : "min-w-0 truncate font-title text-2xl tracking-tight sm:text-3xl"}>{tr("Quick review")}</h1>
 			<Link href={sheetHref} aria-label={tr(owningSheet ? "Back to the sheet" : "Practical sheets")} className={`${textLink} ml-auto shrink-0 text-muted-foreground`}><ArrowLeft className="size-4" aria-hidden="true" /><span className="hidden sm:inline">{tr(owningSheet ? "Back to the sheet" : "Practical sheets")}</span><span className="sm:hidden">{tr("Sheets")}</span></Link>
 		</TopBar>
 		<div ref={content} className="min-h-0 flex-1 overflow-y-auto px-4 pb-[max(2rem,env(safe-area-inset-bottom))] pt-6 sm:px-6 sm:pt-10 max-[928px]:py-3" aria-busy={state.loading || Boolean(foregroundBusy)}>
-			<div className="mx-auto w-full max-w-3xl space-y-6 font-prose text-base leading-relaxed">
+			<div className={`mx-auto w-full max-w-3xl font-prose text-base leading-relaxed ${mobile ? "space-y-4" : "space-y-6"}`}>
 				{state.loading ? <div role="status" className="flex min-h-32 items-center gap-3"><BrailleSpinner label="Loading review" /><p>{tr("Loading your review…")}</p></div> : <>
 					{state.error && <section role="alert" className="space-y-3 rounded-lg border border-border bg-card p-4">
 						<p>{tr(reviewErrorMessage(state.error))}</p>
@@ -258,20 +271,49 @@ export function ReviewWorkspace({ initialSessionId, sheetId, quickStart = false,
 						</div>
 					</section>}
 					{!current ? <>
-						<section className="space-y-5">
-							<div className="space-y-3"><h2 ref={focusTarget} tabIndex={-1} className="font-title text-3xl tracking-tight focus:outline-none">{tr("A few minutes to remember")}</h2><p className="max-w-prose text-muted-foreground">{tr("Try to recall each answer before revealing it. Choose a short session and stop whenever you need to.")}</p></div>
-							<fieldset disabled={locked} className="space-y-3"><legend className="mb-3 text-sm font-medium">{tr("Time set aside")}</legend><div className="flex flex-wrap gap-3">{([3, 5, 10] as const).map(minutes => <label key={minutes} className={`flex min-h-12 cursor-pointer items-center gap-3 rounded-md border px-4 py-2 ${budget === minutes ? "border-foreground bg-accent" : "border-border hover:bg-accent"}`}><input type="radio" name="review-budget" value={minutes} checked={budget === minutes} onChange={() => setBudget(minutes)} className="size-4 accent-foreground" /><span>{tr("{minutes} minutes", { minutes })}</span></label>)}</div></fieldset>
+						<section className={mobile ? "space-y-3" : "space-y-5"}>
+							{mobile ? resume && (locked
+								? <Button disabled className="min-h-12 w-full rounded-xl text-base font-semibold">{tr("Resume review")}</Button>
+								: <Link href={sessionHref(resume)} prefetch={false}
+								className="flex min-h-12 items-center justify-between gap-2 rounded-xl bg-primary px-4 py-2 font-semibold text-primary-foreground">
+								<span>{tr("Resume review")}</span>
+								<span className="shrink-0 text-sm tabular-nums">{reviewClock(resume.remainingMs)}</span>
+							</Link>) : <div className="space-y-3">
+								<h2 ref={focusTarget} tabIndex={-1} className="font-title text-3xl tracking-tight focus:outline-none">{tr("A few minutes to remember")}</h2>
+								<p className="max-w-prose text-muted-foreground">{tr("Try to recall each answer before revealing it. Choose a short session and stop whenever you need to.")}</p>
+							</div>}
+							<fieldset disabled={locked} className={mobile ? "min-w-0" : "space-y-3"}>
+								<legend className={mobile ? "mb-2 font-semibold" : "mb-3 text-sm font-medium"}>{tr("Time set aside")}</legend>
+								<div className={mobile ? "grid grid-cols-3 gap-2" : "flex flex-wrap gap-3"}>
+									{([3, 5, 10] as const).map(minutes => <label key={minutes}
+										className={`flex min-h-12 cursor-pointer items-center border py-2 ${mobile ? "min-w-0 justify-center gap-1.5 rounded-xl px-1 text-sm" : "gap-3 rounded-md px-4"} ${budget === minutes ? "border-foreground bg-accent" : "border-border hover:bg-accent"}`}>
+										<input type="radio" name="review-budget" value={minutes} checked={budget === minutes}
+											aria-label={mobile ? tr("{minutes} minutes", { minutes }) : undefined}
+											onChange={() => setBudget(minutes)} className="size-4 shrink-0 accent-foreground" />
+										<span>{tr(mobile ? "{minutes} min" : "{minutes} minutes", { minutes })}</span>
+									</label>)}
+								</div>
+							</fieldset>
 							<Readiness state={state} formatNumber={value => number.format(value)} formatDate={displayDate} />
 							{state.readinessError ? <div role="alert" className="space-y-2 text-sm"><p>{tr(reviewErrorMessage(state.readinessError))}</p><Button type="button" variant="outline" className={touchButton} disabled={locked} onClick={() => { void controller.refresh(); }}>{tr("Retry")}</Button></div> : null}
-							<Button type="button" className={touchButton} disabled={locked || !state.readiness || state.readiness.duePropositions + state.readiness.newAvailable === 0} onClick={() => { void start(budget); }}><Play className="size-4" aria-hidden="true" /><span className="grid"><span className="invisible col-start-1 row-start-1" aria-hidden="true">{tr("Start review")}</span><span className="invisible col-start-1 row-start-1" aria-hidden="true">{tr("Starting…")}</span><span className="col-start-1 row-start-1">{tr(state.busy === "start" ? "Starting…" : "Start review")}</span></span></Button>
+							<Button type="button" variant={resume ? "outline" : "default"} className={mobile ? `${touchButton} h-auto w-full rounded-xl text-base font-semibold` : touchButton} disabled={locked || !state.readiness || state.readiness.duePropositions + state.readiness.newAvailable === 0} onClick={() => { void start(budget); }}><Play className="size-4" aria-hidden="true" /><span className="grid"><span className="invisible col-start-1 row-start-1" aria-hidden="true">{tr("Start review")}</span><span className="invisible col-start-1 row-start-1" aria-hidden="true">{tr("Starting…")}</span><span className="col-start-1 row-start-1">{tr(state.busy === "start" ? "Starting…" : "Start review")}</span></span></Button>
 							<p className="text-sm text-muted-foreground">{tr("Reviewing saved cards does not call an AI model.")}</p>
+							{mobile && <details className="border-t border-border">
+								<summary className="min-h-11 cursor-pointer py-3 font-medium">{tr("A few minutes to remember")}</summary>
+								<p className="text-sm text-muted-foreground">{tr("Try to recall each answer before revealing it. Choose a short session and stop whenever you need to.")}</p>
+							</details>}
 						</section>
 						<SessionList state={state} formatDate={displayDate} formatNumber={value => number.format(value)} disabled={locked} onLoadMore={() => { void controller.loadMore(); }} onReload={resync} />
 					</> : <>
-						<section className="space-y-4 border-b border-border pb-5">
+						<section className={mobile ? "space-y-1 border-b border-border pb-3" : "space-y-4 border-b border-border pb-5"}>
 							<div className="flex flex-wrap items-start justify-between gap-4">
-								<div><p className="text-sm text-muted-foreground">{tr(statusLabel(current))}</p><h2 ref={focusTarget} tabIndex={-1} className="font-title text-3xl tracking-tight focus:outline-none">{tr(current.status === "completed" ? "Time well spent" : "Recall first")}</h2></div>
-								<div className="flex items-center gap-2 rounded-md border border-border px-3 py-2 font-mono tabular-nums" role="timer" aria-label={tr("Time remaining")} aria-live="off"><Clock3 className="size-4 text-muted-foreground" aria-hidden="true" /><span>{reviewClock(remaining)}</span></div>
+								<div>
+									{!mobile && <p className="text-sm text-muted-foreground">{tr(statusLabel(current))}</p>}
+									<h2 ref={focusTarget} tabIndex={-1} className={mobile ? "text-lg font-semibold focus:outline-none" : "font-title text-3xl tracking-tight focus:outline-none"}>
+										{tr(current.status === "completed" ? "Time well spent" : mobile ? statusLabel(current) : "Recall first")}
+									</h2>
+								</div>
+								<div className={`flex items-center gap-2 tabular-nums ${mobile ? "text-base" : "rounded-md border border-border px-3 py-2 font-mono"}`} role="timer" aria-label={tr("Time remaining")} aria-live="off"><Clock3 className="size-4 text-muted-foreground" aria-hidden="true" /><span>{reviewClock(remaining)}</span></div>
 							</div>
 							<p className="text-sm text-muted-foreground">{tr("{count} reviewed", { count: number.format(current.counts.reviewed) })} · {tr("{count} to revisit", { count: number.format(current.counts.again + current.counts.hard) })}</p>
 							{current.status === "active" && !mobile && sessionButtons}
@@ -314,6 +356,28 @@ function Readiness({ state, formatNumber, formatDate }: { state: ReviewUiState; 
 
 function SessionList({ state, formatDate, formatNumber, disabled, onLoadMore, onReload }: { state: ReviewUiState; formatDate: (value: string) => string; formatNumber: (value: number) => string; disabled: boolean; onLoadMore: () => void; onReload: () => void }) {
 	const tr = useTranslate();
+	const { mobile } = useSidebar();
 	if (!state.sessions.length && !state.historyError) return null;
-	return <section className="space-y-3 border-t border-border pt-6"><h3 className="text-lg font-medium">{tr("Review history")}</h3><ul className="divide-y divide-border">{state.sessions.map(session => <li key={session.id} className="flex flex-wrap items-center gap-3 py-4"><div className="min-w-0 flex-1"><p>{tr("{minutes}-minute review", { minutes: session.budgetMinutes })} · {tr(statusLabel(session))}</p><p className="text-sm text-muted-foreground">{formatDate(session.updatedAt)} · {tr("{count} reviewed", { count: formatNumber(session.counts.reviewed) })}</p></div>{disabled ? <Button type="button" variant="outline" className={touchButton} disabled>{tr("Open session")}</Button> : <Link href={`/review?session=${encodeURIComponent(session.id)}${session.sheetId ? `&sheetId=${encodeURIComponent(session.sheetId)}` : ""}`} className={`${buttonVariants({ variant: "outline" })} ${touchButton}`}><Check className="size-4" aria-hidden="true" />{tr("Open session")}</Link>}</li>)}</ul>{state.historyError && <div role="alert" className="space-y-2"><p>{tr("Review history could not be loaded.")}</p><Button type="button" variant="outline" className={touchButton} disabled={disabled || state.loadingMore} onClick={onReload}>{tr("Reload review")}</Button></div>}{state.sessions.length < state.sessionsTotal && <Button type="button" variant="outline" className={touchButton} disabled={disabled || state.loadingMore} onClick={onLoadMore}>{state.loadingMore && <BrailleSpinner label="Loading review" />}{tr("Load older sessions")}</Button>}</section>;
+	const entries = <>
+		<ul className="divide-y divide-border">{state.sessions.map(session => <li key={session.id} className={mobile ? "space-y-2 py-3" : "flex flex-wrap items-center gap-3 py-4"}>
+			<div className="min-w-0 flex-1">
+				<p>{tr("{minutes}-minute review", { minutes: session.budgetMinutes })} · {tr(statusLabel(session))}</p>
+				<p className="text-sm text-muted-foreground">{formatDate(session.updatedAt)} · {tr("{count} reviewed", { count: formatNumber(session.counts.reviewed) })}</p>
+			</div>
+			{disabled ? <Button type="button" variant="outline" className={touchButton} disabled>{tr("Open session")}</Button>
+				: <Link href={sessionHref(session)} className={`${buttonVariants({ variant: "outline" })} ${touchButton}`}><Check className="size-4" aria-hidden="true" />{tr("Open session")}</Link>}
+		</li>)}</ul>
+		{state.historyError && <div role="alert" className="space-y-2">
+			<p>{tr("Review history could not be loaded.")}</p>
+			<Button type="button" variant="outline" className={touchButton} disabled={disabled || state.loadingMore} onClick={onReload}>{tr("Reload review")}</Button>
+		</div>}
+		{state.sessions.length < state.sessionsTotal && <Button type="button" variant="outline" className={touchButton} disabled={disabled || state.loadingMore} onClick={onLoadMore}>
+			{state.loadingMore && <BrailleSpinner label="Loading review" />}{tr("Load older sessions")}
+		</Button>}
+	</>;
+	if (mobile && !state.historyError) return <details className="border-t border-border">
+		<summary className="min-h-11 cursor-pointer py-3 font-medium">{tr("Review history")}</summary>
+		{entries}
+	</details>;
+	return <section className="space-y-3 border-t border-border pt-6"><h3 className="text-lg font-medium">{tr("Review history")}</h3>{entries}</section>;
 }

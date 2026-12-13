@@ -1,7 +1,10 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { SearchIcon, XIcon } from "lucide-react";
 import { useLocale, useTranslate } from "@/components/i18n";
+import { useSidebar } from "@/components/sidebar";
+import { Input } from "@/components/ui/input";
 import { useNotifyHub } from "@/components/server-events";
 import { StudyButton, StudyFailure, StudyLink, StudyLoading, StudyShell, useStudyResource, useStudyUpdates } from "@/components/study/common";
 import { studySourceHref } from "@/components/study/sheet-content";
@@ -54,11 +57,29 @@ export function ConceptList({ items, plan }: { items: StudyConcept[]; plan?: Coa
 
 export function ConceptsScreen() {
 	const tr = useTranslate();
+	const { mobile } = useSidebar();
 	const hub = useNotifyHub();
 	const { plan, failed, refresh: retryPlan } = useCoachPlan();
 	const [offset, setOffset] = useState(0);
 	const top = useRef<HTMLDivElement>(null);
-	const { data, error, loading, refresh } = useStudyResource<StudyConceptPage>(`notions?offset=${offset}&limit=${pageSize}`);
+	const input = useRef<HTMLInputElement>(null);
+	const [search, setSearch] = useState("");
+	const [query, setQuery] = useState("");
+	const [composing, setComposing] = useState(false);
+	useEffect(() => {
+		if (!mobile) {
+			setSearch("");
+			setComposing(false);
+			if (query) { setQuery(""); setOffset(0); }
+			return;
+		}
+		if (composing || search.trim() === query) return;
+		const timer = setTimeout(() => { setOffset(0); setQuery(search.trim()); }, search.trim() ? 300 : 0);
+		return () => clearTimeout(timer);
+	}, [mobile, search, query, composing]);
+	const params = new URLSearchParams({ offset: String(offset), limit: String(pageSize) });
+	if (mobile && query) params.set("search", query);
+	const { data, error, loading, refresh } = useStudyResource<StudyConceptPage>(`notions?${params}`);
 	useStudyUpdates(refresh);
 	useEffect(() => {
 		const off = hub?.subscribe("chats-changed", refresh);
@@ -81,11 +102,27 @@ export function ConceptsScreen() {
 	}
 	const automatic = data?.items.filter(item => item.kind === "automatic") ?? [];
 	const graph = data?.items.filter(item => item.kind === "graph") ?? [];
-	return <StudyShell title={tr("Concepts")}>
-		<div ref={top} tabIndex={-1} className="mb-5 flex flex-wrap gap-2">
-			<StudyLink href="/coach" prefetch={false}>{tr("Daily session")}</StudyLink>
-			<StudyLink href="/?view=graph">{tr("Knowledge graph")}</StudyLink>
-			<StudyLink href="/plugins/flashcards/library">{tr("Open Flashcards")}</StudyLink>
+	const links = <>
+		<StudyLink href="/coach" prefetch={false}>{tr("Daily session")}</StudyLink>
+		<StudyLink href="/?view=graph">{tr("Knowledge graph")}</StudyLink>
+		<StudyLink href="/plugins/flashcards/library">{tr("Open Flashcards")}</StudyLink>
+	</>;
+	const explanation = <p className="mt-1 text-sm text-muted-foreground">
+		{tr("These estimates use practice answers and corrections. Solid means two different exercises solved without hints at least a day apart.")}
+	</p>;
+	return <StudyShell title={tr("Concepts")} actions={mobile ? links : undefined}>
+		<div ref={top} tabIndex={-1} className={mobile ? "relative mb-4 font-prose" : "mb-5 flex flex-wrap gap-2"}>
+			{mobile ? <>
+				<SearchIcon aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+				<Input ref={input} value={search} inputMode="search" maxLength={500}
+					aria-label={tr("Search concepts")} placeholder={tr("Search concepts")}
+					className="h-11 rounded-xl bg-muted/50 pl-10 pr-11 placeholder:text-muted-foreground"
+					onCompositionStart={() => setComposing(true)} onCompositionEnd={() => setComposing(false)}
+					onChange={event => setSearch(event.currentTarget.value)} />
+				{search && <button type="button" aria-label={tr("Clear search")}
+					className="absolute right-0 top-0 flex size-11 items-center justify-center rounded-full text-muted-foreground"
+					onClick={() => { setSearch(""); input.current?.focus(); }}><XIcon aria-hidden="true" className="size-4" /></button>}
+			</> : links}
 		</div>
 		{failed && <p role="status" className="text-sm text-muted-foreground">{tr("Progress is unavailable.")}{" "}
 			<StudyButton variant="ghost" onClick={retryPlan}>{tr("Try again")}</StudyButton></p>}
@@ -95,14 +132,17 @@ export function ConceptsScreen() {
 			{data.pending > 0 && <p role="status" className="mb-3 text-sm text-muted-foreground">{tr("Preparing review cards…")}</p>}
 			{data.failed > 0 && <p role="status" className="mb-3 text-sm">{tr("Some reviews could not be prepared.")}</p>}
 			{data.cardsUnavailable && <p role="alert" className="mb-3 text-sm">{tr("Automatic cards could not be loaded.")} <StudyButton variant="ghost" onClick={refresh}>{tr("Try again")}</StudyButton></p>}
-			{!data.total && !data.pending && !data.failed && !data.cardsUnavailable &&
+			{!data.total && query && <p role="status" className="font-prose text-muted-foreground">{tr("No matching concepts.")}</p>}
+			{!data.total && !query && !data.pending && !data.failed && !data.cardsUnavailable &&
 				<p className="font-prose text-muted-foreground">{tr("Concepts from your lessons and practice will appear here.")}</p>}
 			{automatic.length > 0 && <section>
 				<h2 className="font-prose text-lg font-semibold">{tr("Automatic reviews")}</h2>
-				{Boolean(plan?.concepts.length) && <p className="mt-1 text-sm text-muted-foreground">
-					{tr("These estimates use practice answers and corrections. Solid means two different exercises solved without hints at least a day apart.")}
-				</p>}
+				{!mobile && Boolean(plan?.concepts.length) && explanation}
 				<ConceptList items={automatic} plan={plan} />
+				{mobile && Boolean(plan?.concepts.length) && <details className="mb-3 font-prose">
+					<summary className="min-h-11 cursor-pointer py-3 text-sm underline underline-offset-4">{tr("How levels work")}</summary>
+					{explanation}
+				</details>}
 			</section>}
 			{graph.length > 0 && <section>
 				<h2 className="font-prose text-lg font-semibold">{tr("From the graph")}</h2>

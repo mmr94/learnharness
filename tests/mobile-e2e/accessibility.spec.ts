@@ -39,9 +39,16 @@ for (const locale of ["fr", "en"] as const) {
 		await qa.request("/api/settings/appearance", { method: "PUT", body: { theme: locale === "fr" ? "default" : "ivory" } });
 
 		await page.goto(qa.origin);
+		await expect(page.getByTestId("mobile-today")).toBeVisible();
+		await expect(page.locator("[data-attachment-composer]")).toHaveCount(0);
+		await audit(page, testInfo, "today", findings);
+		await page.goto(qa.origin + "/?view=graph");
+		await page.getByTestId("graph-composer-toggle").tap();
 		await expect(page.locator("[data-attachment-composer] [contenteditable=true]")).toBeVisible();
 		await expect(page.getByRole("button", { name: tr("Start session"), exact: true })).toBeDisabled();
-		await audit(page, testInfo, "home-empty-disabled", findings);
+		await audit(page, testInfo, "graph-composer-empty-disabled", findings);
+		await page.goto(qa.origin);
+		await expect(page.getByTestId("mobile-today")).toBeVisible();
 		await page.getByRole("button", { name: tr("Open sidebar"), exact: true }).click();
 		await expect(page.locator(".lh-mobile-navigation")).toBeVisible();
 		await audit(page, testInfo, "navigation-open", findings);

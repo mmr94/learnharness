@@ -19,8 +19,8 @@ async function insideViewport(target: Locator) {
 }
 
 /** Geometry regression only: no headless emulation produces a real UIKit or Gboard keyboard. */
-async function visualHeight(page: Page, height: number | null) {
-	await page.evaluate(height => {
+async function visualHeight(page: Page, height: number | null, offsetTop = 0) {
+	await page.evaluate(({ height, offsetTop }) => {
 		const viewport = window.visualViewport;
 		if (!viewport) throw new Error("Visual viewport is required for the settings geometry regression");
 		if (height === null) {
@@ -28,11 +28,11 @@ async function visualHeight(page: Page, height: number | null) {
 			Reflect.deleteProperty(viewport, "offsetTop");
 		} else Object.defineProperties(viewport, {
 			height: { configurable: true, get: () => height },
-			offsetTop: { configurable: true, get: () => 0 },
+			offsetTop: { configurable: true, get: () => offsetTop },
 		});
 		viewport.dispatchEvent(new Event("resize"));
 		viewport.dispatchEvent(new Event("scroll"));
-	}, height);
+	}, { height, offsetTop });
 }
 
 async function touchTarget(target: Locator) {
@@ -54,6 +54,8 @@ async function openSettings(page: Page, locale: UiLocale) {
 	}
 	await entry.click();
 	await expect(page.getByTestId("settings-dialog")).toBeVisible();
+	await expect(page.getByTestId("settings-nav")).toBeVisible();
+	await expect(page.getByTestId("settings-content")).toBeHidden();
 }
 
 async function capture(page: Page, testInfo: TestInfo, name: string) {
@@ -98,6 +100,9 @@ for (const locale of ["fr", "en"] as const) {
 			await insideViewport(page.getByTestId("setup-dialog"));
 			await touchTarget(page.getByTestId("setup-close"));
 			await capture(page, testInfo, "first-connection-visual-viewport");
+			await visualHeight(page, 320, 64);
+			await insideViewport(page.getByTestId("setup-dialog"));
+			await touchTarget(page.getByTestId("setup-close"));
 			await visualHeight(page, null);
 			await page.setViewportSize({ width: 844, height: 390 });
 			await touchTarget(page.getByTestId("setup-dialog").getByRole("button", { name: tr("Connect"), exact: true }).last());
@@ -164,7 +169,11 @@ for (const locale of ["fr", "en"] as const) {
 			await page.setViewportSize({ width: 320, height });
 			for (const slot of ["strong", "cheap", "vision"] as const) {
 				await touchTarget(page.getByTestId(`slot-model-${slot}`));
-				await touchTarget(page.getByTestId(`slot-thinking-${slot}`));
+				const thinking = page.getByTestId(`slot-thinking-${slot}`);
+				await touchTarget(thinking);
+				const value = thinking.locator(":scope > span:first-child");
+				await expect(value).toHaveText(tr("off"));
+				await expect.poll(() => value.evaluate(node => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(1);
 				await expect.poll(() => page.getByTestId(`slot-row-${slot}`).evaluate(node => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(1);
 			}
 			await page.getByTestId("models-advanced").click();
@@ -191,9 +200,18 @@ for (const locale of ["fr", "en"] as const) {
 		test("keeps compact switch rails inside full touch targets and exposes settings actions", async ({ page, qa }, testInfo) => {
 			await page.goto(qa.origin, { waitUntil: "networkidle" });
 			await openSettings(page, locale);
+			const index = page.getByTestId("settings-nav");
+			await expect.poll(() => index.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+			await capture(page, testInfo, "settings-index");
 			for (const section of ["agent", "appearance", "graph"] as const) {
-				await page.getByTestId(`settings-nav-${section}`).click();
+				const entry = page.getByTestId(`settings-nav-${section}`);
+				await touchTarget(entry);
+				await entry.tap();
+				await expect(index).toBeHidden();
 				await expect(page.getByTestId(`section-${section}`)).toBeVisible();
+				const back = page.getByTestId("settings-back");
+				await expect(back).toBeFocused();
+				await touchTarget(back);
 				for (const toggle of await page.getByTestId("settings-content").getByRole("switch").all()) {
 					if (!await toggle.isEnabled()) continue;
 					await touchTarget(toggle);
@@ -209,6 +227,9 @@ for (const locale of ["fr", "en"] as const) {
 					await touchTarget(page.getByTestId("theme-export"));
 					await touchTarget(page.getByTestId("colors-reset"));
 				}
+				await back.tap();
+				await expect(entry).toBeFocused();
+				await expect(page.getByTestId("settings-content")).toBeHidden();
 			}
 			await page.getByTestId("settings-nav-keyboard").click();
 			await touchTarget(page.getByTestId("kbd-rebind-open-settings"));

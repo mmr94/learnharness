@@ -6,6 +6,8 @@ import { ArrowLeft, RotateCw } from "lucide-react";
 import { useLocale, useTranslate } from "@/components/i18n";
 import { useNotifyHub } from "@/components/server-events";
 import { TopBar } from "@/components/top-bar";
+import { MobileOptions } from "@/components/mobile-options";
+import { useSidebar } from "@/components/sidebar";
 import { BrailleSpinner } from "@/components/braille-spinner";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { studyRequest, StudyRequestError } from "@/lib/study-client";
@@ -22,23 +24,25 @@ export function StudyLink({ children, className, variant = "outline", ...props }
 	return <Link className={cn(buttonVariants({ variant }), "min-h-11 cursor-pointer whitespace-normal text-center", className)} {...props}>{children}</Link>;
 }
 
-/** Study pages share the application shell and its scroll owner. The lesson
- * title stays in the document body, rather than replacing TopBar mechanics. */
+/** Keep long sheet titles in the scrollable body. On mobile the shorter
+ * section names share the top bar with the secondary controls. */
 export function StudyShell({ title, children, back = false, backHref = "/study", actions }: { title: string; children: ReactNode; back?: boolean; backHref?: string; actions?: ReactNode }) {
 	const tr = useTranslate();
-	return <div className="flex h-full min-h-0 min-w-0 flex-col">
+	const { mobile } = useSidebar();
+	return <div className={cn("flex h-full min-h-0 min-w-0 flex-col", mobile && "[container-type:size]")}>
 		<title>{`${title} — LearnHarness`}</title>
 		<TopBar>
-			{back && <StudyLink href={backHref} variant="ghost" className="h-auto min-w-0 shrink"><ArrowLeft aria-hidden="true" className="size-4" />{tr("Practical sheets")}</StudyLink>}
-			<div className="min-w-0 flex-1" />
-			<StudyLink href="/review" className="h-auto min-w-0 shrink">{tr("Quick review")}</StudyLink>
+			{back && <StudyLink href={backHref} variant="ghost" className={cn("h-auto min-w-0 shrink", mobile && "font-prose px-1 text-base")}><ArrowLeft aria-hidden="true" className="size-4" />{tr("Practical sheets")}</StudyLink>}
+			{mobile && !back ? <h1 className="min-w-0 flex-1 font-prose text-xl font-semibold leading-tight">{title}</h1> : <div className="min-w-0 flex-1" />}
+			{mobile ? actions && <MobileOptions testId="study-options">{actions}</MobileOptions> :
+				<StudyLink href="/review" className="h-auto min-w-0 shrink">{tr("Quick review")}</StudyLink>}
 		</TopBar>
 		<div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
-			<div className="mx-auto w-full max-w-5xl px-4 pb-[max(2rem,env(safe-area-inset-bottom))] pt-6 sm:px-6">
-				<div className="mb-6 flex min-w-0 flex-wrap items-start justify-between gap-4">
-					<h1 className="min-w-0 break-words font-title text-3xl tracking-tight sm:text-4xl">{title}</h1>
-					{actions && <div className="flex flex-wrap gap-2">{actions}</div>}
-				</div>
+			<div className={cn("mx-auto w-full max-w-5xl px-4 pb-[max(2rem,env(safe-area-inset-bottom))] sm:px-6", mobile ? "pt-3 font-prose" : "pt-6")}>
+				{(!mobile || back) && <div className="mb-6 flex min-w-0 flex-wrap items-start justify-between gap-4">
+					<h1 className={mobile ? "min-w-0 text-xl font-semibold [overflow-wrap:anywhere]" : "min-w-0 break-words font-title text-3xl tracking-tight sm:text-4xl"}>{title}</h1>
+					{!mobile && actions && <div className="flex flex-wrap gap-2">{actions}</div>}
+				</div>}
 				{children}
 			</div>
 		</div>

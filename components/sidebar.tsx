@@ -1351,7 +1351,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 	return (
 		<HostRouteLifetimeProvider pathname={pathname}>
 		<HostContentRootContext.Provider value={contentRoot}>
-			<InteractionLayersProvider><SettingsDialogProvider>
+			<InteractionLayersProvider><SettingsDialogProvider mobile={mobile}>
 				<SessionListProvider>
 					<SessionsSidebar />
 					<FilePathDropZone className="relative isolate min-h-0 min-w-0 flex-1" onContentRoot={setContentRoot}>{children}</FilePathDropZone>

@@ -248,6 +248,41 @@ test('deck panel groups search, Create deck, selection and tree separately from 
   } finally { h.dispose(); }
 });
 
+test('mobile list moves counters under names and keeps the same deck actions and selection across resize', async () => {
+  const media = new EventTarget();
+  media.matches = true;
+  const h = await setup(() => { document.defaultView.matchMedia = () => media; });
+  try {
+    const toolbar = h.app.querySelector('.fc-toolbar');
+    const toggle = h.app.querySelector('.fc-create-toggle');
+    assert.equal(toolbar.hidden, true);
+    toggle.click();
+    assert.equal(toggle.getAttribute('aria-expanded'), 'true');
+    assert.equal(toolbar.hidden, false);
+    assert.deepEqual([...toolbar.querySelectorAll('button')].map(button => button.textContent), ['Create deck', 'Pick nodes', 'Generate', fileButtonLabel]);
+    toggle.click();
+    assert.equal(toolbar.hidden, true);
+    assert.equal(tree(h).props.header, undefined);
+    assert.deepEqual(tree(h).props.columns, []);
+    assert.equal(row(h, 'deck:d1').cells, undefined);
+    const metadata = () => rowNode(h, 'deck:d1').querySelector('.fc-tree-metadata').textContent;
+    assert.equal(metadata(), 'Due 1 · Propositions 1 · New today 0/20');
+    openAll(h);
+    select(h, 'deck:d1:p:p1:cue:c1');
+    media.matches = false; media.dispatchEvent(new Event('change'));
+    assert.equal(tree(h).props.columns.length, 3);
+    assert.equal(metadata(), '');
+    assert.equal(toolbar.hidden, false);
+    assert.equal(h.app.querySelector('.fc-deck-toolbar button').textContent, 'Create deck');
+    media.matches = true; media.dispatchEvent(new Event('change'));
+    assert.equal(tree(h).props.header, undefined);
+    assert.equal(toolbar.hidden, true);
+    assert.equal(row(h, 'deck:d1:p:p1:cue:c1').selection.checked, true);
+    assert.equal(row(h, 'deck:d1').disclosure.expanded, true);
+    assert.equal(h.app.querySelectorAll('.fc-create-toggle').length, 1);
+  } finally { h.dispose(); delete document.defaultView.matchMedia; }
+});
+
 test('file chooser is independent of graph selection, single-file unrestricted and cancellation never starts conversion', async () => {
   const h = await setup();
   try {

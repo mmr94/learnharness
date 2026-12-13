@@ -18,19 +18,21 @@ const SettingsDialog = dynamic(() => import("./settings-dialog").then(module => 
 
 /** The single app-lifetime host retains navigation and write ordering across
  * modal open/close cycles. Sections and consumers share the leaf contexts. */
-export function SettingsDialogProvider({ children }: { children: ReactNode }) {
+export function SettingsDialogProvider({ children, mobile = false }: { children: ReactNode; mobile?: boolean }) {
 	const interactions = useInteractionLayers();
 	const layerId = useId();
 	const writeOrder = useRef(createSettingsWriteOrder());
 	const [show, setShow] = useState(false);
-	const [landOn, setLandOn] = useState<SettingsSectionId>("keys");
+	// An untargeted open goes to the mobile index. Explicit provider links
+	// must still go straight to Keys, even when no individual row is given.
+	const [landOn, setLandOn] = useState<SettingsSectionId>();
 	const [landOnRow, setLandOnRow] = useState<string | null>(null);
 	const [navigationRequest, setNavigationRequest] = useState(0);
 	const open = useCallback((section?: string, row?: string) => {
 		if (interactions.getLayer(layerId) && interactions.popTo(layerId) !== "closed") return;
 		interactions.invalidateOpening();
 		setNavigationRequest(request => request + 1);
-		setLandOn(section ? section as SettingsSectionId : "keys");
+		setLandOn(section ? section as SettingsSectionId : undefined);
 		setLandOnRow(row ?? null);
 		setShow(true);
 	}, [interactions, layerId]);
@@ -46,6 +48,6 @@ export function SettingsDialogProvider({ children }: { children: ReactNode }) {
 	}, [open]);
 	return <ChatGPTUIProvider><NativeSubscriptionUIProvider><SettingsWriteOrderContext.Provider value={writeOrder}><SettingsDialogContext.Provider value={{ open }}>
 		{children}
-		{show && <SettingsDialog onClose={close} initialSection={landOn} initialRow={landOnRow} navigationRequest={navigationRequest} layerId={layerId} />}
+		{show && <SettingsDialog mobile={mobile} onClose={close} initialSection={landOn} initialRow={landOnRow} navigationRequest={navigationRequest} layerId={layerId} />}
 	</SettingsDialogContext.Provider></SettingsWriteOrderContext.Provider></NativeSubscriptionUIProvider></ChatGPTUIProvider>;
 }

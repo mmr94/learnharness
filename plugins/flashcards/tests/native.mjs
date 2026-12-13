@@ -228,8 +228,9 @@ try {
   await page.goto(base + '/chat/new', { waitUntil: 'networkidle2' }); assert.equal(await page.$('.fc-review-surface'), null);
   await page.goto(base + '/plugins/flashcards/library', { waitUntil: 'networkidle2' }); await page.waitForSelector('.fc-library'); assert.equal(await page.$('.fc-review-surface'), null);
   await page.setViewport({ width: 760, height: 700 }); await shot('tree-narrow');
-  assert.equal(await page.$eval('.fc-tree-viewport', n => n.scrollWidth >= n.clientWidth), true);
-  evidence.assertions.push('Real navigation disposes review; reentry does not reopen it. Narrow tree retains its columns inside caller-owned horizontal scrolling.');
+  assert.equal(await page.$eval('.fc-tree-viewport', n => n.scrollWidth === n.clientWidth), true);
+  assert.equal(await page.$('[data-plugin-tree-column]'), null);
+  evidence.assertions.push('Real navigation disposes review; reentry does not reopen it. Narrow library displays a list without horizontal scrolling.');
   assert.equal(digest(graph), graphBefore); assert.deepEqual((await api('/api/settings')).payload, settingsBefore);
   assert.deepEqual(evidence.errors, []); assert.deepEqual(evidence.blockedRequests, []); assert.deepEqual(evidence.failedRequests, []); assert.deepEqual(evidence.microphoneRequests, []);
   assert.ok(evidence.providerRequests.every(r => r.method === 'GET' && r.path === '/v1/models'));

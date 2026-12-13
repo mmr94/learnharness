@@ -201,8 +201,12 @@ for (const locale of ["fr", "en"] as const) {
 			await drawer.getByRole("button", { name: tr("Close sidebar"), exact: true }).click();
 			await page.goto(`${qa.origin}/plugins/flashcards/library`);
 			await expect(page.locator("[data-plugin-view-scroll]")).toBeVisible();
+			const tabs = page.getByTestId("mobile-tabs");
+			await expect(tabs.getByRole("link")).toHaveCount(4);
+			await expect(tabs.getByRole("link", { name: tr("Review"), exact: true })).toHaveAttribute("aria-current", "page");
 			await touchTarget(page.getByRole("button", { name: tr("Plugin settings"), exact: true }));
 			await visualViewport(page, reducedHeight);
+			await expect(tabs).toBeHidden();
 			await expect.poll(() => page.locator("[data-plugin-view-scroll]").evaluate(element => element.getBoundingClientRect().bottom)).toBe(reducedHeight);
 			await evidence(page, testInfo, "plugin-reduced-viewport");
 			await visualViewport(page, reducedHeight, 1, 24);
@@ -217,7 +221,13 @@ for (const locale of ["fr", "en"] as const) {
 			await expect.poll(() => page.locator(".lh-app-shell").evaluate(element => element.getBoundingClientRect().height)).toBe(reducedHeight);
 			await expect.poll(() => page.locator(".lh-app-shell").evaluate(element => element.getBoundingClientRect().top)).toBe(40);
 			await visualViewport(page, layoutHeight);
-			await expect.poll(() => page.locator("[data-plugin-view-scroll]").evaluate(element => element.getBoundingClientRect().bottom)).toBe(layoutHeight);
+			await expect(tabs).toBeVisible();
+			await expect.poll(() => tabs.evaluate(element => element.getBoundingClientRect().bottom)).toBe(layoutHeight);
+			await expect.poll(() => page.evaluate(() => {
+				const scroll = document.querySelector("[data-plugin-view-scroll]")!;
+				const nav = document.querySelector(".lh-mobile-tabs")!;
+				return Math.abs(scroll.getBoundingClientRect().bottom - nav.getBoundingClientRect().top);
+			})).toBeLessThanOrEqual(1);
 			expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
 			const review = page.getByRole("button", { name: locale === "fr" ? "Tout réviser" : "Review all", exact: true });
 			await review.focus();

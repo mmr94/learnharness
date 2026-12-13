@@ -107,3 +107,43 @@
   .fc-root button.fc-tree-label { min-width: 44px; min-height: 44px; }
   .fc-root .fc-tree-label { white-space: normal; overflow-wrap: anywhere; text-overflow: clip; }
 }
+@media (width < 928px) {
+  .fc-library .fc-input, .fc-library .fc-tree-rename { min-height: 44px; font-size: 16px; }
+  .fc-library .fc-create-toggle {
+    flex: none; width: 44px; height: 44px; border-radius: 50%; font-size: 24px;
+    background: var(--primary); color: var(--primary-foreground);
+  }
+  .fc-library .fc-create-toggle[aria-expanded=true] { transform: rotate(45deg); }
+  .fc-library .fc-toolbar { padding-inline: 12px; }
+  .fc-library .fc-picker, .fc-library .fc-button { min-width: 0; max-width: 100%; }
+  .fc-library .fc-picker button, .fc-library .fc-button button {
+    min-width: 44px; min-height: 44px; height: auto; white-space: normal; overflow-wrap: anywhere;
+  }
+  .fc-library .fc-selection-summary.fc-empty { display: none; }
+  .fc-library .fc-scope-actions { width: 100%; }
+  .fc-library .fc-scope-actions > .fc-button { flex: 1; }
+  .fc-library .fc-scope-actions > .fc-button button { width: 100%; padding: 6px; }
+  .fc-library .fc-tree-inner, .fc-library .fc-chart-svg { min-width: 0; }
+  .fc-library .fc-tree-viewport { overflow-x: visible; }
+  /* The native tree keeps its selection and disclosure controls. Replace its
+     desktop indents and absolute guides with smaller offsets for each level. */
+  .fc-library [data-plugin-tree-row] { padding-inline: 0 6px; gap: 0; align-items: flex-start; }
+  .fc-library [data-plugin-tree-row] > span[aria-hidden=true],
+  .fc-library [data-plugin-tree-row] ~ div[aria-hidden=true] { display: none; }
+  .fc-library [data-plugin-tree-depth="0"] { border-top: 1px solid var(--border, #8885); }
+  .fc-library [data-plugin-tree-depth="1"] { padding-inline-start: 8px; }
+  .fc-library [data-plugin-tree-depth="2"] { padding-inline-start: 16px; }
+  .fc-library [data-plugin-tree-row] > label,
+  .fc-library [data-plugin-tree-control=disclosure] { display: inline-flex; width: 44px; height: 44px; }
+  .fc-library .fc-tree-row-content { flex-wrap: wrap; gap: 0 4px; }
+  .fc-library .fc-tree-icon { display: none; }
+  .fc-library .fc-tree-name { flex: 0 0 100%; min-height: 44px; justify-content: center; }
+  .fc-library .fc-tree-label {
+    white-space: normal; overflow-wrap: anywhere; text-overflow: clip; font-family: var(--font-prose, system-ui);
+    font-size: 15px; line-height: 1.35;
+  }
+  .fc-library [data-plugin-tree-depth="0"] .fc-tree-label { font-weight: 600; font-size: 16px; }
+  .fc-library button.fc-tree-label { min-height: 44px; }
+  .fc-library .fc-tree-more button svg { width: 20px; height: 20px; }
+  .fc-library .fc-tree-metadata { flex-basis: 100%; font-size: 12px; padding-block: 2px 6px; text-wrap: balance; }
+}

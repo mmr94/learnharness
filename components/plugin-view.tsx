@@ -9,6 +9,8 @@ import { SurfaceRegion, usePageSurfaceBoundary } from "./plugin-surfaces";
 import { PluginMountPoint, usePlugins } from "@/components/plugins";
 import { SettingsIcon } from "lucide-react";
 import { TopBar } from "@/components/top-bar";
+import { useSidebar } from "@/components/sidebar";
+import { flashcardsLibraryPath } from "@/components/mobile-learning";
 import { PluginTopBarActions } from "@/components/plugin-chrome";
 import { usePluginShortcutPage } from "@/components/plugin-shortcuts";
 import { Hint } from "@/components/ui/hint";
@@ -22,6 +24,8 @@ export function PluginViewScreen({ pluginId, viewId }: { pluginId: string; viewI
 	const pathname = usePathname();
 	const bodyRef = useRef<HTMLDivElement>(null);
 	const viewPath = `/plugins/${encodeURIComponent(pluginId)}/${encodeURIComponent(viewId)}`;
+	const { mobile } = useSidebar();
+	const mobileLibrary = mobile && viewPath === flashcardsLibraryPath;
 	const surfaceTarget = usePageSurfaceBoundary({ active: pathname === viewPath, viewKey: viewPath, bodyRef });
 	const plugin = snapshot.plugins.find(item => item.info.id === pluginId);
 	const view = plugin?.views.find(item => item.id === viewId);
@@ -31,11 +35,11 @@ export function PluginViewScreen({ pluginId, viewId }: { pluginId: string; viewI
 	const unavailable = !plugin ? "Plugin is not installed." : !plugin.info.enabled ? "This plugin is disabled." : "This plugin view is not available.";
 	return <div className="flex h-full min-w-0 flex-col">
 		<TopBar>
-			<h1 data-plugin-chrome-title className="min-w-0 truncate font-title text-3xl tracking-tight">{tr(view?.name ?? plugin?.info.manifest?.name ?? "Plugin")}</h1>
-			<div className="min-w-4 flex-1" aria-hidden="true" />
+			<h1 data-plugin-chrome-title className={mobileLibrary ? "min-w-0 flex-1 font-prose text-xl font-semibold leading-tight" : "min-w-0 truncate font-title text-3xl tracking-tight"}>{tr(view?.name ?? plugin?.info.manifest?.name ?? "Plugin")}</h1>
+			{!mobileLibrary && <div className="min-w-4 flex-1" aria-hidden="true" />}
 			<PluginTopBarActions context={{ placement: "top-bar", surface: "plugin-view", pluginId, viewId }} />
 			<Hint label={tr("Plugin settings")} side="bottom">
-				<Button variant="ghost" size="icon" aria-label={tr("Plugin settings")} title={tr("Plugin settings")} className="shrink-0 max-[928px]:size-11" onClick={() => open(`plugin:${pluginId}`)}><SettingsIcon className="size-4" /></Button>
+				<Button variant="ghost" size="icon" aria-label={tr("Plugin settings")} title={tr("Plugin settings")} className="shrink-0 max-[928px]:size-11" onClick={() => open(`plugin:${pluginId}`)}><SettingsIcon className={mobileLibrary ? "size-5" : "size-4"} /></Button>
 			</Hint>
 		</TopBar>
 		<div ref={bodyRef} className="relative flex min-h-0 min-w-0 flex-1 flex-col">

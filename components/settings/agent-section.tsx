@@ -667,7 +667,7 @@ export function AgentSection({
 									testid={`slot-thinking-${slot}`}
 									open={thisMenuOpen === "thinking"}
 									onClick={() => setOpenMenu(thisMenuOpen === "thinking" ? null : { target: slot, kind: "thinking" })}
-									widthClass="w-20"
+									widthClass="w-20 max-[928px]:w-28"
 								/>
 								{advancedModels && <MenuTrigger
 									value={tr(cacheRetentionLabel(override?.cacheRetention))}

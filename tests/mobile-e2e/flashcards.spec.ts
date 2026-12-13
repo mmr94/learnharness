@@ -6,6 +6,7 @@ import type { MobileQaRuntime } from "./types";
 const labels = {
 	fr: {
 		search: "Rechercher des fiches", noResults: "Aucune fiche correspondante.",
+		create: "Créer", fromFile: "Générer à partir d’un fichier…", newToday: "Nouvelles aujourd’hui",
 		createDeck: "Créer un paquet", reviewAll: "Tout réviser", practiceAll: "Tout entraîner",
 		reviewSelected: "Réviser la sélection", reveal: "Afficher la réponse", good: /^Bien ·/,
 		close: "Fermer", deckName: "Nom du paquet", review: "Révision des fiches",
@@ -13,6 +14,7 @@ const labels = {
 	},
 	en: {
 		search: "Search flashcards", noResults: "No matching flashcards.",
+		create: "Create", fromFile: "Generate from file…", newToday: "New today",
 		createDeck: "Create deck", reviewAll: "Review all", practiceAll: "Practice all",
 		reviewSelected: "Review selected", reveal: "Reveal answer", good: /^Good ·/,
 		close: "Close", deckName: "Deck name", review: "Flashcard review",
@@ -104,9 +106,23 @@ for (const locale of ["fr", "en"] as const) {
 			await page.goto(`${qa.origin}/plugins/flashcards/library`);
 			const library = page.locator(".fc-library");
 			await expect(library).toBeVisible();
-			for (const label of [text.createDeck, text.reviewAll, text.practiceAll]) {
+			const title = page.locator("[data-plugin-chrome-title]");
+			await expect(title).toHaveText(locale === "fr" ? "Fiches de révision" : "Flashcards");
+			await expect(title).toHaveCSS("white-space", "normal");
+			await expect.poll(() => title.evaluate(element => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(1);
+			for (const link of await page.getByTestId("mobile-tabs").getByRole("link").all()) await reachable(page, link);
+			for (const label of [text.reviewAll, text.practiceAll]) {
 				await reachable(page, library.getByRole("button", { name: label, exact: true }));
 			}
+			const create = library.getByRole("button", { name: text.create, exact: true });
+			await reachable(page, create);
+			await expect(create).toHaveAttribute("aria-expanded", "false");
+			await activate(page, create);
+			for (const label of [text.createDeck, text.fromFile]) {
+				await reachable(page, library.getByRole("button", { name: label, exact: true }));
+			}
+			await activate(page, create);
+			await expect(library.locator(".fc-toolbar")).toBeHidden();
 			const search = library.getByRole("searchbox", { name: text.search, exact: true });
 			await reachable(page, search);
 			await search.fill("no-such-synthetic-flashcard");
@@ -114,7 +130,7 @@ for (const locale of ["fr", "en"] as const) {
 			await search.fill(card.marker);
 			const rows = library.locator("[data-plugin-tree-row]");
 			await expect(rows).toHaveCount(4);
-			await expect(library.locator("[data-plugin-tree-column]")).toHaveCount(3);
+			await expect(library.locator("[data-plugin-tree-column], [data-plugin-tree-cell]")).toHaveCount(0);
 			const deckRow = library.locator(`[data-plugin-tree-row="deck:${card.deckId}"]`);
 			const proposition = library.locator(`[data-plugin-tree-row="deck:${card.deckId}:p:${card.propositionId}"]`);
 			const cue = library.locator(`[data-plugin-tree-row="deck:${card.deckId}:p:${card.propositionId}:cue:${card.cueId}"]`);
@@ -166,14 +182,15 @@ for (const locale of ["fr", "en"] as const) {
 				return previous !== undefined && element.getBoundingClientRect().top >= previous.getBoundingClientRect().bottom - 0.5;
 			}))).toBe(true);
 			const viewport = library.locator(".fc-tree-viewport");
-			await viewport.evaluate(element => { element.scrollLeft = element.scrollWidth - element.clientWidth; });
-			if ((await page.viewportSize())!.width < 640) {
-				await expect.poll(() => viewport.evaluate(element => element.scrollLeft)).toBeGreaterThan(0);
-				await expect.poll(() => deckRow.locator('[data-plugin-tree-cell="new"]').evaluate(element => {
-					const owner = element.closest(".fc-tree-viewport")!;
-					return element.getBoundingClientRect().right - owner.getBoundingClientRect().right;
-				})).toBeLessThanOrEqual(1);
-			}
+			await expect.poll(() => viewport.evaluate(element => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(1);
+			const counts = deckRow.locator(".fc-tree-metadata");
+			await expect(counts).toBeVisible();
+			await expect(counts).toContainText(text.newToday);
+			await expect(counts).toContainText(/\d+\/\d+/);
+			for (const button of await deckRow.locator(".fc-button button").all()) await reachable(page, button);
+			const icons = deckRow.locator(".fc-tree-more button svg");
+			await expect(icons).toHaveCount(2);
+			for (const icon of await icons.all()) await expect(icon).toHaveCSS("width", "20px");
 			await noPageOverflow(page);
 			await reachable(page, cue.getByRole("button", { name: card.question, exact: true }));
 			await evidence(page, testInfo, "flashcards-long-tree");

@@ -36,6 +36,19 @@ const PROPS = {
 };
 
 describe("GraphChromeRow — the empty-graph ruling (owner, 2026-09-25)", () => {
+	it("mobile leaves search above the canvas and keeps secondary actions in one menu", () => {
+		for (const isEmpty of [true, false]) {
+			const html = renderToStaticMarkup(createElement(GraphChromeRow, {
+				...PROPS, mobile: true, isEmpty, query: "zzz", noMatch: true,
+			}));
+			const { document } = parseHTML(html);
+			assert.equal(document.querySelector('[data-testid="mobile-graph-options"]')?.getAttribute("aria-expanded"), "false");
+			assert.equal(document.querySelector('[data-testid="import-notes"], [data-testid="open-chain-table"]'), null);
+			assert.equal(!!document.querySelector('input[aria-label="Search nodes"]'), !isEmpty);
+			assert.equal(html.includes("No matching nodes."), !isEmpty);
+		}
+	});
+
 	it("EMPTY graph: Import and source inventory render; canvas search/settings stay absent", () => {
 		const html = renderToStaticMarkup(createElement(GraphChromeRow, { ...PROPS, isEmpty: true }));
 		assert.ok(html.includes('data-testid="import-notes"'));

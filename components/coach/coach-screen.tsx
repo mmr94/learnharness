@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslate } from "@/components/i18n";
 import { useSessionList } from "@/components/mobile-learning";
+import { useSidebar } from "@/components/sidebar";
 import { StudyButton, StudyFailure, StudyLink, StudyLoading, StudyShell, useStudyUpdates } from "@/components/study/common";
 import { getCoachPlan, submitCoachAnswer } from "@/lib/coach-client";
 import { StudyRequestError } from "@/lib/study-client";
@@ -28,6 +29,7 @@ export function CoachExerciseView({ task, position, total, onNext, reload, submi
 	onNext: (attempt: CoachAttempt) => void; reload: () => void; submit?: typeof submitCoachAnswer;
 }) {
 	const tr = useTranslate();
+	const { mobile } = useSidebar();
 	const [answer, setAnswer] = useState("");
 	const [assisted, setAssisted] = useState(() => hintSeen(task.id));
 	const [feedback, setFeedback] = useState<CoachFeedback>();
@@ -81,7 +83,7 @@ export function CoachExerciseView({ task, position, total, onNext, reload, submi
 
 	return <section data-testid="coach-task" className="space-y-2 sm:space-y-3">
 		<p className="text-sm text-muted-foreground">{tr("Exercise {number} of {total}", { number: position, total })} · {tr(kinds[task.kind])}</p>
-		<h2 className="scroll-mt-12 font-title text-2xl" tabIndex={-1} ref={heading}>{task.notion}</h2>
+		<h2 className={mobile ? "scroll-mt-12 text-xl font-semibold" : "scroll-mt-12 font-title text-2xl"} tabIndex={-1} ref={heading}>{task.notion}</h2>
 		<p className={task.kind === "code" ? "whitespace-pre-wrap font-mono text-sm" : "whitespace-pre-wrap"}>{task.prompt}</p>
 		{task.diagram && <pre className="max-w-full overflow-x-auto rounded-md border border-border p-3 font-mono text-sm" tabIndex={0}>{task.diagram}</pre>}
 		{feedback ? <div data-testid="coach-feedback" className="space-y-3">
@@ -132,6 +134,7 @@ export function CoachExerciseView({ task, position, total, onNext, reload, submi
 
 export function CoachScreen() {
 	const tr = useTranslate();
+	const { mobile } = useSidebar();
 	const [chats] = useSessionList();
 	const lesson = chats?.find(chat => chat.kind === "teach" && chat.messageCount > 0);
 	const [plan, setPlan] = useState<CoachPlan>();
@@ -169,6 +172,23 @@ export function CoachScreen() {
 	}, [revision]);
 	useEffect(() => { if (complete) summary.current?.focus(); }, [complete]);
 
+	// The bottom tabs already navigate home and to concepts. Keep the
+	// direct lesson and timed review links, which carry a specific intent.
+	const nextActions = (plan || Boolean(error)) && <div className={mobile ? "grid gap-2" : "flex flex-wrap gap-2"}>
+		<StudyLink href="/review?minutes=3" prefetch={false} variant={mobile ? "ghost" : "outline"}
+			className={mobile ? "h-auto rounded-xl bg-primary font-prose text-base font-semibold text-primary-foreground hover:bg-primary/90 hover:text-primary-foreground dark:hover:bg-primary/90" : undefined}>
+			{tr("Review for 3 min")}
+		</StudyLink>
+		{lesson && <StudyLink href={`/chat/${encodeURIComponent(lesson.id)}`} className={mobile ? "h-auto rounded-xl font-prose text-base" : undefined}>
+			{tr("Resume my lesson")}
+		</StudyLink>}
+		{!mobile && <>
+			<StudyLink href="/notions">{tr("Concepts")}</StudyLink>
+			<StudyLink href="/">{tr("Today")}</StudyLink>
+		</>}
+		{plan && !error && <StudyButton type="button" variant="ghost" onClick={reload}>{tr("Refresh my session")}</StudyButton>}
+	</div>;
+
 	return <StudyShell title={tr("Daily session")}>
 		<div className="mx-auto max-w-2xl space-y-4 font-prose text-lg leading-relaxed [overflow-wrap:anywhere]">
 			{Boolean(error) && <StudyFailure error={error} onRetry={reload} />}
@@ -176,20 +196,15 @@ export function CoachScreen() {
 			{task && plan ? <CoachExerciseView key={task.id} task={task} position={attempts.length + 1} total={plan.tasks.length}
 				onNext={attempt => setAttempts(previous => [...previous, attempt])} reload={reload} /> : <>
 				{complete && <section data-testid="coach-complete" className="space-y-2">
-					<h2 ref={summary} tabIndex={-1} className="font-title text-2xl">{tr("Session complete")}</h2>
+					<h2 ref={summary} tabIndex={-1} className={mobile ? "text-xl font-semibold" : "font-title text-2xl"}>{tr("Session complete")}</h2>
 					<ol>{attempts.map((attempt, i) => <li key={attempt.exerciseId} className="border-b border-border py-2">
 						{plan?.tasks[i]?.notion} · {tr(outcomes[attempt.result])}{attempt.assisted && <span> · {tr("With a hint")}</span>}
 					</li>)}</ol>
 				</section>}
 				{plan && !complete && <p role="status">{plan.preparing ? tr("Preparing your exercises…") : tr("No exercises are ready yet. Continue a lesson or review your cards.")}</p>}
+				{mobile && nextActions}
 				{plan?.nextLesson && <p className="whitespace-pre-wrap"><strong className="block">{tr("Suggested next lesson")}</strong>{plan.nextLesson}</p>}
-				{(plan || Boolean(error)) && <div className="flex flex-wrap gap-2">
-					<StudyLink href="/review?minutes=3" prefetch={false}>{tr("Review for 3 min")}</StudyLink>
-					{lesson && <StudyLink href={`/chat/${encodeURIComponent(lesson.id)}`}>{tr("Resume my lesson")}</StudyLink>}
-					<StudyLink href="/notions">{tr("Concepts")}</StudyLink>
-					<StudyLink href="/">{tr("Today")}</StudyLink>
-					{plan && !error && <StudyButton type="button" variant="ghost" onClick={reload}>{tr("Refresh my session")}</StudyButton>}
-				</div>}
+				{!mobile && nextActions}
 			</>}
 		</div>
 	</StudyShell>;

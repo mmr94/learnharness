@@ -222,8 +222,12 @@ for (const locale of ["fr", "en"] as const) {
 			await context.addCookies([{ name: "lh-locale", value: locale, url: qa.origin }]);
 		});
 
-		test("home keeps six input lines and primary actions reachable above a simulated keyboard", async ({ page, qa }, testInfo) => {
-			await page.goto(qa.origin);
+		test("the graph keeps six draft lines and primary actions reachable above a simulated keyboard", async ({ page, qa }, testInfo) => {
+			await page.goto(qa.origin + "/?view=graph");
+			const toggle = page.getByTestId("graph-composer-toggle");
+			await touchTarget(toggle);
+			await expect(toggle).toHaveAttribute("aria-expanded", "false");
+			await toggle.tap();
 			const editor = page.locator("[data-attachment-composer] [contenteditable=true]");
 			await editor.fill(longDraft);
 			await expect.poll(() => editor.innerText()).toBe(longDraft);
@@ -233,7 +237,12 @@ for (const locale of ["fr", "en"] as const) {
 			await touchTarget(send);
 			await expect.poll(() => editor.innerText()).toBe(longDraft);
 			await noPageOverflow(page);
-			await evidence(page, testInfo, "home-keyboard-long-draft");
+			await evidence(page, testInfo, "graph-keyboard-long-draft");
+			await keyboardViewport(page, page.viewportSize()!.height);
+			await toggle.tap();
+			await expect(editor).toHaveCount(0);
+			await toggle.tap();
+			await expect.poll(() => editor.innerText()).toBe(longDraft);
 		});
 
 		test("new chat keeps a single row and four tabs until the keyboard opens", async ({ page, qa }, testInfo) => {

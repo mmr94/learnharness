@@ -4,7 +4,7 @@ import { test } from "node:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { parseHTML } from "linkedom";
 import { LocaleProvider } from "../components/i18n.tsx";
-import { MobileTabs, TodayPlan } from "../components/mobile-learning.tsx";
+import { MobileTabs, MobileToday, MobileTodayTitle, SessionListProvider, TodayPlan } from "../components/mobile-learning.tsx";
 import { ConceptList } from "../components/notions/concepts-screen.tsx";
 import { StudyNavigationLink } from "../components/sidebar.tsx";
 import type { CoachPlan, StudyConcept } from "../src/core/index.ts";
@@ -27,13 +27,35 @@ test("the course library owns the four mobile tabs over a lesson, another tab or
 		assert.equal(view.querySelector("a[aria-current=page]")?.textContent, "Apprendre");
 		assert.equal(view.querySelector("nav[data-lesson], a[href='/chat/new']"), null);
 	}
-	assert.equal(render(<MobileTabs pathname="/plugins/flashcards/library" />).querySelector("nav"), null);
+	const cards = render(<MobileTabs pathname="/plugins/flashcards/library" />);
+	assert.equal(cards.querySelectorAll("nav a").length, 4);
+	assert.equal(cards.querySelectorAll("nav a[aria-current=page]").length, 1);
+	assert.equal(cards.querySelector("nav a[aria-current=page]")?.textContent, "Réviser");
+	for (const pathname of ["/plugins/drawing-pad/canvas", "/plugins/flashcards/other"]) {
+		assert.equal(render(<MobileTabs pathname={pathname} />).querySelectorAll("nav").length, 0);
+	}
 	const original = render(<MobileTabs pathname="/chat/a" obscured />);
 	assert.ok(original.querySelector("nav[data-lesson][aria-hidden=true][inert]"));
 	assert.equal(original.querySelector("[data-testid=mobile-tabs]"), null);
 	const today = render(<MobileTabs pathname="/" />, "en");
 	assert.equal(today.querySelector("a[aria-current=page]")?.textContent, "Today");
 	assert.equal(today.querySelector("a[aria-haspopup=dialog]")?.textContent, "Learn");
+});
+
+test("Today keeps the graph, review and first-run setup available without a second composer", () => {
+	const root = render(<SessionListProvider>
+		<MobileTodayTitle />
+		<MobileToday setup={<button data-testid="setup-cta">Setup</button>} />
+	</SessionListProvider>);
+	assert.equal(root.querySelector("h1")?.textContent, "Aujourd’hui");
+	assert.equal(root.querySelector("a[href='/?view=graph']")?.textContent, "Graphe");
+	const pending = root.querySelector("[data-testid=today-plan-loading][aria-busy=true]");
+	assert.ok(pending);
+	assert.deepEqual(Array.from(pending.querySelectorAll("dd"), el => el.textContent), ["—", "—", "—"]);
+	assert.equal(root.querySelectorAll("[data-testid=today-plan]").length, 0);
+	assert.equal(root.querySelector("a[href='/review?minutes=3']")?.textContent, "Réviser 3 min");
+	assert.ok(root.querySelector("[data-testid=setup-cta]"));
+	assert.equal(root.querySelector("form, a[href='/chat/new']"), null);
 });
 
 test("the daily plan presents real workload and authored content without grading or translating the prompts", () => {

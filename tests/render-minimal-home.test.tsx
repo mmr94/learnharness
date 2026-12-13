@@ -74,4 +74,10 @@ describe("KnowledgeSummary — the quiet home summary (2026-10-06)", () => {
 		const html = render();
 		assert.ok(!html.includes("Start a session to begin learning."));
 	});
+
+	it("mobile directs a new learner to the creation menu", () => {
+		const html = render({ mobile: true, propositions: 0, chains: 0, teachSessions: 0, practiceSessions: 0, importedNotes: 0 });
+		assert.ok(html.includes("To start a course, tap Learn, then +."));
+		assert.ok(!html.includes("paperclip"));
+	});
 });

@@ -79,7 +79,7 @@ export function activate(ctx) {
       try { await action(); } finally { pending = false; if (!signal.aborted) handle.update({ disabled }); }
     } }, { signal }), signal);
     const unlisten = onLocaleChange(() => handle.update(localized()), signal);
-    return { update(props) { current = { ...current, ...props }; if (Object.hasOwn(props, 'disabled')) disabled = props.disabled; handle.update({ ...localized(), disabled: pending || disabled }); }, dispose: () => { unlisten(); handle.dispose(); } };
+    return { slot, update(props) { current = { ...current, ...props }; if (Object.hasOwn(props, 'disabled')) disabled = props.disabled; handle.update({ ...localized(), disabled: pending || disabled }); }, dispose: () => { unlisten(); handle.dispose(); } };
   }
   function markdown(parent, text, signal) {
     const slot = el('div', 'fc-markdown'); parent.append(slot);
@@ -262,7 +262,7 @@ export function activate(ctx) {
     const deckPanel = el('section', 'fc-deck-panel'), deckToolbar = el('div', 'fc-deck-toolbar');
     bindAttribute(deckPanel, 'aria-label', 'Decks');
     const searchLabel = el('label', 'fc-search'), search = el('input', 'fc-input');
-    search.type = 'search'; bindAttribute(search, 'placeholder', 'Search decks, propositions, and cues'); bindAttribute(search, 'aria-label', 'Search flashcards'); searchLabel.append(search);
+    search.type = 'search'; bindAttribute(search, 'aria-label', 'Search flashcards'); searchLabel.append(search);
     const batchArea = el('div'), selectionActions = el('div', 'fc-actions fc-selection-actions'), selectionCount = el('span', 'fc-muted'), treeSlot = el('div', 'fc-tree');
     const scopeActions = el('div', 'fc-actions fc-scope-actions'), selectionSummary = el('div', 'fc-selection-summary');
     selectionSummary.append(selectionCount); selectionActions.append(scopeActions, selectionSummary);
@@ -275,6 +275,7 @@ export function activate(ctx) {
     const clearSelection = button(selectionSummary, 'Clear', () => tree.clearSelection(), signal, { variant: 'ghost', disabled: true });
     const updateSelection = () => {
       const selected = selection.count > 0;
+      selectionSummary.classList.toggle('fc-empty', !selected);
       bindText(selectionCount, msg(`${selection.count} selected`));
       reviewAction.update({ label: selected ? 'Review selected' : 'Review all', disabled: selected && !selection.cueIds.length });
       practiceAction.update({ label: selected ? 'Practice selected' : 'Practice all', disabled: selected ? !selection.cueIds.length : !hasPracticeCards });
@@ -285,12 +286,36 @@ export function activate(ctx) {
     };
     updateSelection();
     deckToolbar.append(searchLabel);
-    button(deckToolbar, 'Create deck', () => editDeck(null, signal), signal);
+    const createDeck = button(deckToolbar, 'Create deck', () => editDeck(null, signal), signal);
     deckPanel.append(deckToolbar, selectionActions, treeSlot);
     const dashboardSlot = el('div', 'fc-dashboard-slot');
     root.append(toolbar, fileStatus, error, batchArea, deckPanel, dashboardSlot); container.append(root);
+    // Keep a single picker and generation state across changes of viewport.
+    const compact = document.defaultView?.matchMedia?.('(width < 928px)');
+    const toggle = el('button', 'fc-create-toggle', '+');
+    toggle.type = 'button'; bindAttribute(toggle, 'aria-label', 'Create');
+    function showCreation(open) {
+      toolbar.hidden = !open;
+      toggle.setAttribute('aria-expanded', String(open));
+    }
+    toggle.addEventListener('click', () => showCreation(toolbar.hidden), { signal });
+    function layout() {
+      bindAttribute(search, 'placeholder', compact?.matches ? 'Search flashcards' : 'Search decks, propositions, and cues');
+      if (compact?.matches) {
+        deckToolbar.append(toggle);
+        toolbar.prepend(createDeck.slot);
+        deckToolbar.after(toolbar);
+      } else {
+        toggle.remove();
+        deckToolbar.append(createDeck.slot);
+        root.prepend(toolbar);
+      }
+      showCreation(!compact?.matches);
+    }
+    layout();
+    compact?.addEventListener('change', layout, { signal });
     const dashboard = mountDashboard({ container: dashboardSlot, signal });
-    tree = mountLibraryTree({ ctx, container: treeSlot, signal, button,
+    tree = mountLibraryTree({ ctx, container: treeSlot, signal, button, compact,
       onReview: scope => review.open(scope), onPreview: (p, cue, archive) => previewCue(p, cue, archive, signal),
       onEdit: (p, cue) => editCue(p, cue, signal), onDelete: (p, cue) => deleteCue(p, cue, signal),
       onCreateCard: deck => createCard(deck, null, signal, created => revealCreatedCard(created, deck.id)),

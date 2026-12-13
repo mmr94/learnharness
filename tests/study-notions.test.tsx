@@ -41,6 +41,21 @@ test("French concepts retain authored text and point to the exact source message
 	assert.match(html, /href="\/chat\/course#message-m3"/);
 });
 
+test("concept search matches visible names across cards and graph before pagination", () => {
+	const cards = [...Array.from({ length: 21 }, (_, index) => ({ ...card, id: String(index) })), { ...card, notion: "Électricité" }];
+	const nodes = [node, { ...node, id: "graph_only", name: "Circuit électrique" }];
+	const matching = conceptPage({ search: " ELECTRI ", limit: 1 }, cards, nodes, ids, status);
+	assert.equal(matching.total, 2);
+	assert.equal(matching.items[0]?.id, "automatic");
+	const second = conceptPage({ search: "électri", offset: 1, limit: 1 }, cards, nodes, ids, status);
+	assert.equal(second.items[0]?.id, "graph_only");
+	assert.equal(second.items[0]?.source?.messageId, "m3");
+	for (const search of ["hidden alias", "A difference.", "Private learner text"]) {
+		assert.equal(conceptPage({ search }, cards, nodes, ids, status).total, 0);
+	}
+	assert.equal(conceptPage({ search: "courant" }, null, nodes, ids, status).cardsUnavailable, true);
+});
+
 test("the concepts API accepts only bounded same-origin reads and never accepts a profile selector", async () => {
 	let calls = 0;
 	const serve = createStudyHttpResponse({ getRuntime: () => ({
@@ -48,7 +63,7 @@ test("the concepts API accepts only bounded same-origin reads and never accepts 
 	} as unknown as StudyRuntime) });
 	const url = "http://localhost/api/study/notions";
 	assert.equal((await serve(new Request(url, { headers: { Origin: "https://example.com" } }))).status, 403);
-	for (const query of ["?accountId=other", "?limit=101", "?offset=1&offset=2"]) {
+	for (const query of ["?accountId=other", "?limit=101", "?offset=1&offset=2", "?search=a&search=b", "?search=" + "a".repeat(501)]) {
 		assert.equal((await serve(new Request(url + query))).status, 400);
 	}
 	assert.equal(calls, 0);
@@ -56,4 +71,7 @@ test("the concepts API accepts only bounded same-origin reads and never accepts 
 	assert.equal(response.status, 200);
 	assert.equal(response.headers.get("cache-control"), "no-store");
 	assert.equal((await response.json()).items[0].id, node.id);
+	const filtered = await serve(new Request(url + "?search=current"));
+	assert.equal(filtered.status, 200);
+	assert.equal((await filtered.json()).items[0].id, node.id);
 });
