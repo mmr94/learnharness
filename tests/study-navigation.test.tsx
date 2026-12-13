@@ -144,6 +144,32 @@ it("retains the shared switch semantics for touch and compact callers, including
 	assert.deepEqual(changes, [true]);
 });
 
+it("keeps automatic reviews independent of sheets, with explicit opt-in and immediate opt-out", async () => {
+	const f = fixture();
+	let saved = { revision: 1, enabled: false };
+	const writes: unknown[] = [];
+	const request: typeof studyRequest = async <T,>(path: string, options?: Parameters<typeof studyRequest>[1]) => {
+		assert.equal(path, "/micro-preferences");
+		if (options?.method) {
+			assert.equal(options.method, "PUT");
+			writes.push(options.body);
+			saved = { revision: saved.revision + 1, enabled: !saved.enabled };
+		}
+		return structuredClone(saved) as T;
+	};
+	await f.render(<LocaleProvider initialLocale="fr"><StudyGenerationSettings kind="micro" request={request} /></LocaleProvider>);
+	const toggle = element<HTMLButtonElement>("button[aria-label='Préparer mes révisions automatiquement']");
+	await f.click(toggle);
+	assert.equal(writes.length, 0);
+	const dialog = element("[data-testid='micro-review-confirmation']");
+	assert.match(dialog.textContent!, /arrière-plan.*exercices.*réponses écrites.*correction.*frais/);
+	await f.click(Array.from(dialog.querySelectorAll("button")).find(button => button.textContent === "Activer les révisions automatiques")!);
+	assert.equal(toggle.getAttribute("aria-checked"), "true");
+	await f.click(toggle);
+	assert.equal(toggle.getAttribute("aria-checked"), "false");
+	assert.deepEqual(writes, [{ expectedRevision: 1, enabled: true }, { expectedRevision: 2, enabled: false }]);
+});
+
 it("waits for explicit cost confirmation and a canonical save before enabling automatic sheets", async () => {
 	const f = fixture();
 	let saved: StudyPreferences = { revision: 4, automaticGeneration: false };
@@ -264,6 +290,7 @@ it("keeps study and reminder settings in General and uses existing model/provide
 		const target = String(input);
 		if (target === "/api/settings") return Response.json({ settings: { version: 1, models: {} } });
 		if (target === "/api/study/preferences") return Response.json({ revision: 0, automaticGeneration: false });
+		if (target === "/api/study/micro-preferences") return Response.json({ revision: 1, enabled: false });
 		if (target === "/api/study/reminders") return Response.json({ availability: "account_unavailable", preferences: { enabled: false, timeZone: "Europe/Paris", timeHHmm: null, days: [1], quietHours: null, locale: "en", snoozedUntil: null }, preferencesRevision: 0, devices: [], pendingCount: 0, lastAcceptedAt: null });
 		if (target === "/api/models") return Response.json({ models: [], slots: {}, providers: [] });
 		if (target === "/api/keys") return Response.json({ keys: [], providers: [] });
@@ -274,6 +301,7 @@ it("keeps study and reminder settings in General and uses existing model/provide
 	await f.render(<SettingsDialogBody onClose={() => {}} initialSection="general" />);
 	assert(element("[data-testid='section-general']"));
 	assert(element("[data-testid='study-generation-settings']"));
+	assert(element("[data-testid='micro-review-settings']"));
 	assert.match(document.body.textContent!, /Review reminders/);
 	const chooseModels = Array.from(document.querySelectorAll("button")).find(button => button.textContent === "Choose models")!;
 	await f.click(chooseModels);

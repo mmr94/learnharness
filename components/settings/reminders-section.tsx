@@ -4,9 +4,10 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState, type FormEven
 import { HostDialog } from "@/components/host-dialog";
 import { useLocale, useTranslate } from "@/components/i18n";
 import { Button } from "@/components/ui/button";
+import { shortReviewApi, type ShortReviewApi } from "@/components/review/api";
 import { SettingsGroup, SettingsRow, Toggle } from "./controls";
 import {
-	DEFAULT_STUDY_REMINDER_PREFERENCES, parseStudyReminderPreferences,
+	DEFAULT_STUDY_REMINDER_PREFERENCES, parseStudyReminderPreferences, suggestedReminderTime,
 	type StudyReminderDevice, type StudyReminderPreferences, type StudyReminderStatus,
 } from "@/src/core";
 import {
@@ -22,6 +23,7 @@ const DAY_ORDER = [1, 2, 3, 4, 5, 6, 0];
 
 interface ReminderDraft {
 	enabled: boolean;
+	showConcept?: boolean;
 	timeZone: string;
 	timeHHmm: string;
 	days: number[];
@@ -32,13 +34,13 @@ interface ReminderDraft {
 	snoozedUntil: string | null;
 }
 const toDraft = (preferences: StudyReminderPreferences): ReminderDraft => ({
-	...preferences, days: [...preferences.days], timeHHmm: preferences.timeHHmm ?? "",
+	...preferences, showConcept: preferences.showConcept === true, days: [...preferences.days], timeHHmm: preferences.timeHHmm ?? "",
 	quiet: preferences.quietHours !== null, quietStart: preferences.quietHours?.start ?? "", quietEnd: preferences.quietHours?.end ?? "",
 });
 
 export function reminderDraftPreferences(draft: ReminderDraft): StudyReminderPreferences {
 	return parseStudyReminderPreferences({
-		enabled: draft.enabled, timeZone: draft.timeZone.trim(), timeHHmm: draft.timeHHmm || null,
+		enabled: draft.enabled, showConcept: draft.showConcept === true, timeZone: draft.timeZone.trim(), timeHHmm: draft.timeHHmm || null,
 		days: [...draft.days].sort((a, b) => a - b), quietHours: draft.quiet ? { start: draft.quietStart, end: draft.quietEnd } : null,
 		locale: draft.locale, snoozedUntil: draft.snoozedUntil,
 	});
@@ -77,6 +79,7 @@ export function reminderDate(value: string | null, locale: "fr" | "en", timeZone
 
 export interface RemindersSectionRuntime {
 	api?: StudyPushApi;
+	reviews?: Pick<ShortReviewApi, "list">;
 	browser?: StudyPushRuntime;
 	now?: () => number;
 }
@@ -118,6 +121,21 @@ export function RemindersSection({ runtime }: { runtime?: RemindersSectionRuntim
 	const dirty = JSON.stringify(draft) !== JSON.stringify(baseline);
 	dirtyRef.current = dirty;
 	const available = statusTrusted && status?.availability === "available";
+	const reviews = runtime ? runtime.reviews : shortReviewApi;
+	const [starts, setStarts] = useState<number[]>([]);
+	useEffect(() => {
+		if (!open || !available || !reviews) return;
+		const controller = new AbortController();
+		void reviews.list({ limit: 50, signal: controller.signal }).then(page => {
+			const times = page.items.filter(item => item.counts.reviewed > 0).map(item => Date.parse(item.createdAt));
+			if (!controller.signal.aborted) setStarts(times);
+		}).catch(() => { /* An optional suggestion must never prevent manual scheduling. */ });
+		return () => { controller.abort(); setStarts([]); };
+	}, [open, available, reviews]);
+	const suggested = starts.length ? suggestedReminderTime(starts, now(), {
+		days: draft.days, timeZone: draft.timeZone.trim(),
+		quietHours: draft.quiet ? { start: draft.quietStart, end: draft.quietEnd } : null,
+	}) : null;
 	const current = deviceState?.device ?? null;
 	const support = deviceState?.support ?? browser.support();
 	const linked = Boolean(current && !current.needsRenewal && deviceState?.subscriptionPresent && support.permission === "granted");
@@ -287,7 +305,7 @@ export function RemindersSection({ runtime }: { runtime?: RemindersSectionRuntim
 	const currentId = deviceState?.deviceId;
 
 	return <SettingsGroup label="Review reminders" testid="review-reminders">
-		<SettingsRow label="Review reminders" hint={loading ? tr("Loading reminder settings…") : status?.preferences.enabled ? tr("Enabled for the selected days and time") : tr("Optional notifications for due review cards")}>
+		<SettingsRow label="Review reminders" hint={loading ? tr("Loading reminder settings…") : status?.preferences.enabled ? tr("Enabled for the selected days and time") : tr("Optional reminders for exercises and cards")}>
 			<Button type="button" variant="outline" className={ACTION} onClick={() => { setOpen(true); setNotice(null); void refresh(); }}>{tr("Configure reminders")}</Button>
 		</SettingsRow>
 		{error && !open && <p role="alert" className="font-prose text-sm text-(--lh-error)">{tr(reminderErrorMessage(error.code))}</p>}
@@ -311,12 +329,16 @@ export function RemindersSection({ runtime }: { runtime?: RemindersSectionRuntim
 				{!status && !loading && <Button type="button" variant="outline" className={ACTION} onClick={() => void refresh(false, true)}>{tr("Retry")}</Button>}
 				<form id={`${id}-form`} ref={form} noValidate onSubmit={event => void save(event)}>
 					<fieldset disabled={!status || !available || busy !== null} className="space-y-4 disabled:opacity-60">
-						<SettingsRow label="Enable review reminders" hint="At most one scheduled reminder per device each day, only when cards are due.">
+						<SettingsRow label="Enable review reminders" hint="At most one reminder per device each day when exercises or cards are ready.">
 							<Toggle touchTarget disabled={!status || !available || busy !== null} checked={draft.enabled} label="Enable review reminders" onChange={value => change("enabled", value)} />
+						</SettingsRow>
+						<SettingsRow label="Show the concept on the lock screen" hint="Anyone who can see your notifications on a linked device may see the concept name.">
+							<Toggle touchTarget disabled={!status || !available || busy !== null} checked={draft.showConcept === true} label="Show the concept on the lock screen" onChange={value => change("showConcept", value)} />
 						</SettingsRow>
 						<div className="grid gap-4 sm:grid-cols-2">
 							<div><label htmlFor={`${id}-time`} className="mb-1 block font-prose text-sm">{tr("Reminder time")}</label>
 								<input id={`${id}-time`} name="timeHHmm" type="time" lang={locale} value={draft.timeHHmm} onChange={event => change("timeHHmm", event.target.value)} className={INPUT} aria-invalid={fieldError("timeHHmm") || undefined} aria-describedby={fieldDescription("timeHHmm")} />
+								{suggested && suggested !== draft.timeHHmm && <Button type="button" variant="ghost" className={ACTION} onClick={() => change("timeHHmm", suggested)}>{tr("Use my usual review time ({time})", { time: suggested })}</Button>}
 							</div>
 							<div><label htmlFor={`${id}-zone`} className="mb-1 block font-prose text-sm">{tr("Time zone")}</label>
 								<input id={`${id}-zone`} name="timeZone" type="text" spellCheck={false} value={draft.timeZone} onChange={event => change("timeZone", event.target.value)} className={INPUT} aria-invalid={fieldError("timeZone") || undefined} aria-describedby={fieldError("timeZone") ? `${id}-error` : `${id}-zone-help`} />
@@ -356,7 +378,7 @@ export function RemindersSection({ runtime }: { runtime?: RemindersSectionRuntim
 						{snoozed && <p className="font-prose text-sm">{tr("Reminders postponed until {date}", { date: snoozed })}</p>}
 						<Button type="button" variant="ghost" className={ACTION} disabled={busy !== null || !available || dirty} onClick={() => void postpone(snoozed ? null : new Date(now() + 24 * 60 * 60 * 1000).toISOString())}>{tr(snoozed ? "Resume reminders" : "Postpone for 24 hours")}</Button>
 					</div>}
-					<p className="mt-3 font-prose text-xs leading-relaxed text-muted-foreground">{tr("Notifications contain no lesson details. Delivery depends on your browser, device and network.")}</p>
+					<p className="mt-3 font-prose text-xs leading-relaxed text-muted-foreground">{tr("Reminders never include your answers or mistakes. Delivery depends on your browser, device and network.")}</p>
 				</div>
 				{Boolean(status?.devices.length) && <div className="mt-5 border-t border-border/60 pt-4">
 					<h3 className="font-prose text-base font-semibold">{tr("Enabled devices")}</h3>

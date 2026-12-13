@@ -10,6 +10,10 @@ export async function register() {
 		if (process.env.NEXT_PHASE !== "phase-production-build") {
 			try { await (await import("./src/server/study/runtime.ts")).initializeStudyRuntime(); }
 			catch { console.error("[study] Initialization failed; study pages will offer recovery."); }
+			try { await (await import("./src/server/study/micro-queue.ts")).startMicroReviews(); }
+			catch { console.error("[study] Automatic review recovery failed."); }
+			try { (await import("./src/server/study/coach-runtime.ts")).startCoach(); }
+			catch { console.error("[study] Exercise preparation recovery failed."); }
 		}
 	}
 }

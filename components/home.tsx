@@ -16,7 +16,8 @@ import { DictationBar, joinDictation, useDictation } from "@/components/dictatio
 import { useFieldCycle } from "@/components/field-cycle";
 import { useOptionalInteractionLayers } from "./interaction-layers";
 import { isInteractionScopeEligible } from "./plugin-input-focus";
-import { SidebarToggle } from "@/components/sidebar";
+import { SidebarToggle, useSidebar } from "@/components/sidebar";
+import { MobileToday, MobileTodayTitle } from "@/components/mobile-learning";
 import { StatsBar } from "@/components/stats-bar";
 import { OPENING_PROMPT_FAILURE } from "@/components/opening-prompt";
 import { PathInput } from "@/components/path-input";
@@ -33,8 +34,10 @@ import type { TurnUsage } from "@/src/core";
 export function Home({
 	initialConfigured,
 	rendering = true,
+	graphView = false,
 }: {
 	initialConfigured: boolean;
+	graphView?: boolean;
 	/** GRAPH RENDERING off (owner, 2026-10-06): the home's main view is
 	 * the chains view, not the canvas. Read server-side per navigation —
 	 * changing the setting applies on the next visit home. */
@@ -80,6 +83,12 @@ export function Home({
 	 * the keyboard from the stop. Falling edge only; this surface's only
 	 * dictation target IS this textarea, so no case-split is needed. */
 	const topicInputRef = useRef<HTMLDivElement>(null);
+	useEffect(() => {
+		// During hydration the sidebar still has its desktop default. Read
+		// the actual viewport before focusing or the keyboard hides Today.
+		if (!window.lh && window.matchMedia?.("(width < 928px)").matches) return;
+		if (document.activeElement === document.body) topicInputRef.current?.focus();
+	}, []);
 	// Tab navigates INTO the topic composer (owner, keyboard round
 	// 2026-10-06): the only text field on this surface — and home's
 	// composer is its OWN textarea, not the shared Composer component,
@@ -108,6 +117,27 @@ export function Home({
 	const [mode, setMode] = useState<"teach" | "practice">("teach");
 	const [practiceProps, setPracticeProps] = useState<{ id: string; name: string; statement: string }[]>([]);
 	const [chainSelectOpen, setChainSelectOpen] = useState(false);
+	const { mobile } = useSidebar();
+	const today = mobile && !graphView && !chainSelectOpen;
+	const todayPane = useRef<HTMLDivElement>(null);
+	useEffect(() => {
+		const pane = todayPane.current, field = topicInputRef.current;
+		if (!today || !pane || !field) return;
+		// During iOS keyboard animation the visual viewport can shrink after
+		// focus. Reveal the input inside Today, never scroll the outer shell.
+		const reveal = () => {
+			if (document.activeElement !== field || (window.visualViewport?.scale ?? 1) !== 1) return;
+			const view = pane.getBoundingClientRect();
+			const box = field.getBoundingClientRect();
+			if (box.bottom > view.bottom - 8) pane.scrollTop += box.bottom - view.bottom + 8;
+			else if (box.top < view.top + 8) pane.scrollTop += box.top - view.top - 8;
+		};
+		const observer = new ResizeObserver(reveal);
+		observer.observe(pane);
+		observer.observe(field);
+		field.addEventListener("focus", reveal);
+		return () => { observer.disconnect(); field.removeEventListener("focus", reveal); };
+	}, [today]);
 	// The chain table is CONTROLLED off this id set (the lifted pick).
 	const pickedIds = useMemo(() => new Set(practiceProps.map((p) => p.id)), [practiceProps]);
 
@@ -171,7 +201,7 @@ export function Home({
 	};
 
 	return (
-		<div className="lh-home-surface relative h-dvh">
+		<div className={today ? "lh-home-surface relative flex h-dvh flex-col" : "lh-home-surface relative h-dvh"}>
 			{/* Window-drag strip (merged chrome, owner 2026-09-17): a dedicated
 			    mask element, deliberately FIRST in the DOM. Electron's app-region
 			    mask resolves by DOM order — a no-drag element subtracts only drag
@@ -190,9 +220,9 @@ export function Home({
 			    MINIMAL HOME — a quiet knowledge-base summary + the graph
 			    chrome's survivors; data, extraction, and the pick flow are
 			    untouched, and the chain table stays behind its button. */}
-			<div ref={bodyRef} className="absolute inset-0">
-			<div className="absolute inset-0">
-				{rendering ? (
+			<div ref={bodyRef} className={today ? "relative min-h-0 flex-1" : "absolute inset-0"}>
+			<div ref={todayPane} className={today ? "absolute inset-0 overflow-y-auto overscroll-contain" : "absolute inset-0"}>
+				{today ? <MobileToday /> : rendering ? (
 					<GraphView
 						folderFilterSlot={folderFilterSlot}
 						chainSelectOpen={chainSelectOpen}
@@ -208,14 +238,11 @@ export function Home({
 						onChainSelectClose={() => setChainSelectOpen(false)}
 					/>
 				)}
-			</div>
-
-
-			{/* New session — same floating blob as the chat composer, docked
+			{/* Today scrolls the composer with the plan. On the graph it stays docked
 			    OVER the graph (no gradient: the graph runs clean under it to the
 			    bottom edge). Matches chat.tsx's DOCK geometry (max-w-[46rem]
 			    px-4) so nothing shifts when a session starts (owner). */}
-			<div className="lh-home-composer pointer-events-none absolute inset-x-0 bottom-0 pb-5">
+			<div className={today ? "lh-home-composer pointer-events-none" : "lh-home-composer pointer-events-none absolute inset-x-0 bottom-0 pb-5"}>
 				<div className="pointer-events-auto mx-auto w-full max-w-[46rem] px-4">
 					{/* The pick bar (owner vision, 2026-10-04): the chain
 					    table's selection is PERSISTENT — picked
@@ -280,7 +307,6 @@ export function Home({
 							}
 						}}
 						placeholder={tr(mode === "practice" ? "What do you want to practice?" : "What do you want to learn?")}
-						autoFocus
 						className="field-sizing-content lh-input max-h-48 min-h-10 flex-1 resize-none bg-transparent px-2.5 py-2 outline-none placeholder:text-muted-foreground"
 					/>
 					<AttachFilesButton editorRef={topicInputRef} />
@@ -326,19 +352,21 @@ export function Home({
 					/>
 				</div>
 			</div>
+			</div>
 
 			<SurfaceRegion target={surfaceTarget} />
 			</div>
 			{/* Floating host chrome stays outside page-content coverage, after
 			    the region at the same owned-surface rank. The drag mask remains
 			    first so later controls retain their Electron no-drag carve-outs. */}
-			<header style={chromeStyle} className="pointer-events-none absolute inset-x-0 top-0 flex items-center gap-2 px-3 py-2">
+			<header style={chromeStyle} className={today ? "relative order-first flex shrink-0 items-center gap-2 px-3 py-2" : "pointer-events-none absolute inset-x-0 top-0 flex items-center gap-2 px-3 py-2"}>
 				{/* `contents`: the toggle's own collapse margin (w-0 -mr-3 while
 				    the sidebar is open) must act in THIS row, so the next control
 				    sits the header's top gap from the left edge. */}
 				<div className="pointer-events-auto contents">
 					<SidebarToggle />
 				</div>
+				{today && <MobileTodayTitle />}
 				{/* The graph's folder filter portals here (view only; graph
 				    rendering on). Empty when GraphView renders no control. */}
 				<div ref={setFolderFilterSlot} data-testid="graph-folder-filter-slot" className="pointer-events-auto empty:hidden" />

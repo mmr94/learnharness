@@ -1,5 +1,6 @@
 /** Bounded same-origin transport. Account authorization remains at the gateway;
  * this layer cannot select another profile, upstream, directory or provider. */
+import { z } from "zod";
 import { StudyDomainError, type StudyListQuery } from "../../core/study.ts";
 import type { ShortReviewCommand, ShortReviewListInput, StartShortReviewInput } from "../../core/study-review.ts";
 import type { StudyChangeArea } from "../../core/events.ts";
@@ -10,6 +11,11 @@ const HEADERS = { "Cache-Control": "no-store", "Referrer-Policy": "no-referrer",
 const MAX_BODY = 1024 * 1024;
 const METHODS = new Set(["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"]);
 const SAFE_ID = /^[A-Za-z0-9_-]{1,180}$/;
+const coachAnswer = z.strictObject({
+	exerciseId: z.uuid(),
+	answer: z.string().max(4000).refine(text => text.trim().length > 0),
+	assisted: z.boolean(),
+});
 class HttpError extends Error {
 	constructor(readonly status: number, readonly code: string, message: string, readonly field?: string) { super(message); }
 }
@@ -148,6 +154,31 @@ export function createStudyHttpResponse(deps: StudyHttpDependencies) {
 					const value = await body(request); exact(value, ["expectedRevision", "automaticGeneration"]);
 					result = runtime.store.updatePreferences({ expectedRevision: integer(value.expectedRevision, "expectedRevision"), automaticGeneration: boolean(value.automaticGeneration, "automaticGeneration") });
 				} else throw new HttpError(405, "method_not_allowed", "Unsupported study method.");
+			} else if (family === "micro-preferences" && parts.length === 1) {
+				queryKeys(url.searchParams, []);
+				if (reads) result = runtime.microPreferences.read();
+				else if (request.method === "PUT") {
+					const value = await body(request); exact(value, ["expectedRevision", "enabled"]);
+					result = runtime.microPreferences.update(integer(value.expectedRevision, "expectedRevision"), boolean(value.enabled, "enabled"));
+				} else throw new HttpError(405, "method_not_allowed", "Unsupported study method.");
+			} else if (family === "coach") {
+				queryKeys(url.searchParams, []);
+				if (parts.length === 1 && reads) {
+					const plan = await runtime.getCoachPlan();
+					// Even a full exercise is structurally assignable to CoachTask.
+					// Only return the public fields until the learner has answered.
+					result = { ...plan, tasks: plan.tasks.map(({ id, cardId, notion, kind, prompt, choices, hint, createdAt, diagram }) =>
+						({ id, cardId, notion, kind, prompt, choices, hint, createdAt, diagram })) };
+				} else if (parts.length === 2 && item === "answer" && request.method === "POST") {
+					const parsed = coachAnswer.safeParse(await body(request));
+					if (!parsed.success) return reject(parsed.error.issues[0]?.path[0]?.toString());
+					result = await runtime.submitCoachAnswer(parsed.data);
+				} else if (parts.length === 1 || (parts.length === 2 && item === "answer")) {
+					throw new HttpError(405, "method_not_allowed", "Unsupported study method.");
+				} else throw new HttpError(404, "not_found", "This study route is unavailable.");
+			} else if (family === "notions" && reads && parts.length === 1) {
+				queryKeys(url.searchParams, ["offset", "limit"]);
+				result = await runtime.listConcepts(pagination(url.searchParams));
 			} else if (family === "sources" && reads) {
 				if (parts.length === 1) { queryKeys(url.searchParams, ["chatId"]); result = runtime.listSources(id(url.searchParams.get("chatId"), "chatId")); }
 				else if (parts.length === 3) { queryKeys(url.searchParams, []); result = runtime.captureSource(id(item, "chatId"), nodeId(operation)); }
@@ -238,7 +269,7 @@ export function createStudyHttpResponse(deps: StudyHttpDependencies) {
 			} else throw new HttpError(404, "not_found", "This study route is unavailable.");
 			// Activity heartbeats persist a private lease; they are not a list or
 			// knowledge change and must not make every window refetch its library.
-			if (!reads && notify) runtime.changed(undefined, family as StudyChangeArea);
+			if (!reads && notify) runtime.changed(undefined, family === "micro-preferences" ? "preferences" : family === "coach" ? "reviews" : family as StudyChangeArea);
 			return request.method === "HEAD" ? new Response(null, { headers: HEADERS }) : Response.json(result, { headers: HEADERS });
 		} catch (error) { return failure(error); }
 	};

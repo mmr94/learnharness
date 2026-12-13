@@ -4,6 +4,8 @@ export type ReminderLocale = "fr" | "en";
 export interface ReminderQuietHours { start: string; end: string }
 export interface StudyReminderPreferences {
 	enabled: boolean;
+	/** Missing in existing profiles. Naming a topic on a lock screen is opt-in. */
+	showConcept?: boolean;
 	timeZone: string;
 	/** No implicit sending time. Enabling reminders requires a chosen time. */
 	timeHHmm: string | null;
@@ -57,6 +59,7 @@ export interface StudyReminderReadiness {
 	duePropositions: number;
 	newAvailable: number;
 	nextDue: string | null;
+	concept?: string;
 }
 export type StudyReminderErrorCode = "invalid_preferences" | "invalid_subscription" | "device_limit" |
 	"not_found" | "storage_unavailable" | "authority_unavailable" | "source_unavailable" |
@@ -86,7 +89,8 @@ export function validReminderTimeZone(value: unknown): value is string {
 }
 export function parseStudyReminderPreferences(value: unknown): StudyReminderPreferences {
 	const fail = (field?: string): never => { throw new StudyReminderError("invalid_preferences", field); };
-	if (!record(value) || !exactKeys(value, ["enabled", "timeZone", "timeHHmm", "days", "quietHours", "locale", "snoozedUntil"])) return fail();
+	if (!record(value) || !exactKeys(value, ["enabled", "timeZone", "timeHHmm", "days", "quietHours", "locale", "snoozedUntil", "showConcept"])) return fail();
+	if (value.showConcept !== undefined && typeof value.showConcept !== "boolean") return fail("showConcept");
 	if (typeof value.enabled !== "boolean") return fail("enabled");
 	if (!validReminderTimeZone(value.timeZone)) return fail("timeZone");
 	if (value.timeHHmm !== null && (typeof value.timeHHmm !== "string" || reminderMinute(value.timeHHmm) === null)) return fail("timeHHmm");
@@ -101,7 +105,7 @@ export function parseStudyReminderPreferences(value: unknown): StudyReminderPref
 	if (value.enabled && typeof value.timeHHmm === "string" && isReminderQuietMinute(reminderMinute(value.timeHHmm)!, quietHours)) return fail("timeHHmm");
 	if (value.locale !== "fr" && value.locale !== "en") return fail("locale");
 	if (value.snoozedUntil !== null && (typeof value.snoozedUntil !== "string" || !Number.isFinite(Date.parse(value.snoozedUntil)) || new Date(value.snoozedUntil).toISOString() !== value.snoozedUntil)) return fail("snoozedUntil");
-	return { enabled: value.enabled, timeZone: value.timeZone, timeHHmm: value.timeHHmm as string | null,
+	return { enabled: value.enabled, ...(value.showConcept === true ? { showConcept: true } : {}), timeZone: value.timeZone, timeHHmm: value.timeHHmm as string | null,
 		days: [...value.days].sort((a, b) => a - b), quietHours, locale: value.locale, snoozedUntil: value.snoozedUntil as string | null };
 }
 
@@ -146,4 +150,26 @@ export function studyReminderLocalTime(now: number, timeZone: string): { date: s
 	const parts = Object.fromEntries(formatter.formatToParts(now).map(part => [part.type, part.value]));
 	const date = `${parts.year}-${parts.month}-${parts.day}`;
 	return { date, minute: Number(parts.hour) * 60 + Number(parts.minute), weekday: new Date(`${date}T12:00:00Z`).getUTCDay() };
+}
+
+/** Repeated sessions on the same day count once per half-hour. Require a
+ * recurring pattern rather than suggesting an hour after a single visit. */
+export function suggestedReminderTime(starts: readonly number[], now: number,
+	preferences: Pick<StudyReminderPreferences, "timeZone" | "quietHours" | "days">): string | null {
+	const { timeZone, quietHours, days } = preferences;
+	if (!validReminderTimeZone(timeZone)) return null;
+	const slots = new Map<number, Set<string>>();
+	for (const start of starts) {
+		if (!Number.isFinite(start) || start > now || start < now - 30 * 86400_000) continue;
+		const { date, minute, weekday } = studyReminderLocalTime(start, timeZone);
+		const slot = Math.floor(minute / 30) * 30;
+		if (!days.includes(weekday) || isReminderQuietMinute(slot, quietHours) || isReminderQuietMinute(minute, quietHours)) continue;
+		const dates = slots.get(slot) ?? new Set<string>();
+		dates.add(date);
+		slots.set(slot, dates);
+	}
+	const top = [...slots].sort((a, b) => b[1].size - a[1].size);
+	const best = top[0];
+	if (!best || best[1].size < 3 || best[1].size === top[1]?.[1].size) return null;
+	return [Math.floor(best[0] / 60), best[0] % 60].map(n => String(n).padStart(2, "0")).join(":");
 }

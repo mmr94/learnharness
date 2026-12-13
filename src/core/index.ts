@@ -115,3 +115,4 @@ export * from "./study-http.ts";
 export * from "./study-review.ts";
 export * from "./study-reminders.ts";
 export * from "./study-cards.ts";
+export type * from "./coach.ts";

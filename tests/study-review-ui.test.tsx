@@ -40,7 +40,7 @@ async function fixture(api: ShortReviewApi, run: (f: {
 	setLocale: (locale: "fr" | "en") => Promise<void>;
 	key: (key: string, extra?: Record<string, unknown>) => Promise<void>;
 	hide: () => Promise<void>;
-}) => Promise<void>, initialSessionId: string | null = "review-ui-fixture") {
+}) => Promise<void>, initialSessionId: string | null = "review-ui-fixture", quickStart = false) {
 	const dom = parseHTML("<html><body><div id='root'></div></body></html>");
 	let visibility = "visible";
 	Object.defineProperty(dom.document, "visibilityState", { configurable: true, get: () => visibility });
@@ -63,7 +63,8 @@ async function fixture(api: ShortReviewApi, run: (f: {
 		assert.ok(found, `missing button ${label}`); return found;
 	};
 	try {
-		await act(async () => root.render(<LocaleProvider initialLocale="en"><ServerEventsProvider connect={connect}><LocaleProbe /><ReviewWorkspace api={api} initialSessionId={initialSessionId ?? undefined} onSessionChange={onSessionChange} renderMarkdown={plain} /></ServerEventsProvider></LocaleProvider>));
+		const workspace = <LocaleProvider initialLocale="en"><ServerEventsProvider connect={connect}><LocaleProbe /><ReviewWorkspace api={api} initialSessionId={initialSessionId ?? undefined} quickStart={quickStart} onSessionChange={onSessionChange} renderMarkdown={plain} /></ServerEventsProvider></LocaleProvider>;
+		await act(async () => root.render(quickStart ? <React.StrictMode>{workspace}</React.StrictMode> : workspace));
 		await run({
 			document: dom.document as unknown as Document, window: dom.window as unknown as Window, button,
 			click: async label => { await act(async () => button(label).click()); },
@@ -76,6 +77,51 @@ async function fixture(api: ShortReviewApi, run: (f: {
 		for (const [key, descriptor] of saved) { if (descriptor) Object.defineProperty(globalThis, key, descriptor); else Reflect.deleteProperty(globalThis, key); }
 	}
 }
+
+test("the three-minute shortcut starts and selects exactly once across strict mode and locale changes", async () => {
+	const commands: string[] = [];
+	await fixture(fakeApi(session(), {
+		start: async input => { commands.push(`start-${input.budgetMinutes}`); return session({ current: null, budgetMinutes: 3 }); },
+		act: async (_id, command) => { commands.push(command.action); return session({ budgetMinutes: 3 }); },
+	}), async f => {
+		assert.ok(f.button("Reveal answerSpace"));
+		await f.setLocale("fr");
+		assert.deepEqual(commands, ["start-3", "next"]);
+	}, null, true);
+});
+
+test("the shortcut reopens an active or paused review without changing the learner's state", async () => {
+	for (const status of ["active", "paused"] as const) {
+		const existing = session({ status });
+		const calls: string[] = [];
+		await fixture(fakeApi(existing, {
+			list: async () => ({ items: [existing], total: 1, offset: 0, limit: 10 }),
+			get: async id => { calls.push(id); return existing; },
+			start: async () => { calls.push("start"); return existing; },
+			act: async (_id, command) => { calls.push(command.action); return existing; },
+		}), async f => {
+			assert.deepEqual(calls, [existing.id]);
+			assert.ok(f.button(status === "paused" ? "Resume review" : "Reveal answerSpace"));
+		}, null, true);
+	}
+});
+
+test("the shortcut never starts while history is uncertain or no cards are available", async () => {
+	for (const blocked of ["history", "empty"]) {
+		let starts = 0;
+		await fixture(fakeApi(session(), {
+			list: async () => {
+				if (blocked === "history") throw new Error("offline");
+				return { items: [], total: 0, offset: 0, limit: 10 };
+			},
+			readiness: async () => ({ duePropositions: blocked === "history" ? 1 : 0, newAvailable: 0, nextDue: null }),
+			start: async () => { starts++; return session(); },
+		}), async f => {
+			assert.equal(starts, 0);
+			assert.equal(f.document.querySelector<HTMLInputElement>('input[value="3"]')?.checked, true);
+		}, null, true);
+	}
+});
 
 test("quick review hides the answer until reveal and preserves the card when switching locale", async () => {
 	let gets = 0, reveals = 0;

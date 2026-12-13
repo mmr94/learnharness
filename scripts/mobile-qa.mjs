@@ -18,7 +18,7 @@ try {
 	if (mode === "serve") {
 		const port = process.env.LH_MOBILE_QA_PORT === undefined ? undefined : Number(process.env.LH_MOBILE_QA_PORT);
 		if (port !== undefined && (!Number.isInteger(port) || port < 1024 || port > 65535)) throw new Error("LH_MOBILE_QA_PORT must be an integer between 1024 and 65535.");
-		runtime = await createMobileQaRuntime({ ...prepared, port });
+		runtime = await createMobileQaRuntime({ ...prepared, port, coachDemo: process.env.LH_COACH_DEMO === "1" });
 		const manifestFile = path.join(prepared.taskRoot, "manual-manifest.json");
 		fs.writeFileSync(manifestFile, JSON.stringify({ origin: runtime.origin, manifest: runtime.manifest, artifactsDirectory: runtime.artifactsDirectory }, null, 2), { mode: 0o600 });
 		console.log(JSON.stringify({ mode, origin: runtime.origin, manifestFile, artifactsDirectory: runtime.artifactsDirectory }));

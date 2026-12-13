@@ -23,6 +23,20 @@ const reviewConfiguration = s => fingerprint({ retention: s.retention, learningS
 const fail = (message) => { throw new Error(message); };
 const reviewFail = (code, message) => { const error = new Error(message); error.code = `FLASHCARDS_REVIEW_${code}`; throw error; };
 function requiredText(value, label) { if (typeof value !== 'string' || !value.trim()) fail(`${label} must not be blank.`); return value; }
+function automaticText(value, label, max) {
+  if (requiredText(value, label).length > max) fail(`${label} is too long.`);
+  return value;
+}
+// Preserve indentation inside Markdown examples. Only trim unambiguous prose.
+function comparable(value) {
+  const text = value.replace(/\r\n?/g, '\n');
+  return /(?:^|\n)(?: {4}|\t| {0,3}(?:`{3,}|~{3,}))/.test(text) ? text.replace(/^\n+|\n+$/g, '') : text.trim();
+}
+function newLocalTarget(s, d, name) {
+  const p = { id: `manual:${randomUUID()}`, origin: 'manual', name, statement: '', cues: [], schedule: scheduler.createSchedule(), firstReviewedAt: null, learningCueId: null, version: 0 };
+  s.propositions[p.id] = p; d.propositionIds.push(p.id);
+  return p;
+}
 function validateSettings(patch, old) {
   const allowed = new Set(['retention', 'learningSteps', 'relearningSteps', 'dayStart', 'chunkBudget', 'modelOverride', 'thinkingOverride']);
   for (const key of Object.keys(patch)) if (!allowed.has(key)) fail(`Unsupported setting: ${key}`);
@@ -275,9 +289,7 @@ function activate(ctx) {
     const created = change(s => {
       let p;
       if (newTarget) {
-        const d = deck(s, destination.deckId);
-        p = { id: `manual:${randomUUID()}`, origin: 'manual', name: destination.name, statement: '', cues: [], schedule: scheduler.createSchedule(), firstReviewedAt: null, learningCueId: null, version: 0 };
-        s.propositions[p.id] = p; d.propositionIds.push(p.id);
+        p = newLocalTarget(s, deck(s, destination.deckId), destination.name);
       } else {
         p = prop(s, destination.propositionId);
         if (!isLocal(p) && !graphNow().propositions.some(node => node.id === p.id)) fail('The target is no longer in the graph.');
@@ -292,6 +304,47 @@ function activate(ctx) {
   }
   register('create-card', input => createManualCard(input, true));
   register('create-cue', input => createManualCard(input, false));
+  register('import-automatic-card', input => {
+    const id = automaticText(input.id, 'Card ID', 512);
+    const chatId = automaticText(input.chatId, 'Chat ID', 512);
+    const messageId = automaticText(input.messageId, 'Message ID', 512);
+    const name = automaticText(input.notion, 'Notion', 500).trim();
+    const question = automaticText(input.question, 'Question', 4000);
+    const answer = automaticText(input.answer, 'Answer', 8000);
+    const request = fingerprint(id);
+    const q = comparable(question), a = comparable(answer);
+    const content = fingerprint([q, a]);
+    const receipts = store.get().automaticReceipts ?? [];
+    const prior = receipts.find(r => r.request === request);
+    if (prior) {
+      // Another lesson can observe the same fact. Its new observation lives
+      // in the host, while the cue retains its original source and schedule.
+      if (prior.content !== content) fail('This request ID was already used for different work.');
+      return { id };
+    }
+    // Keep only hashes in receipts. Deleting the last cue removes the deck
+    // and source text, but a delayed replay must never bring the card back.
+    const duplicate = receipts.some(r => r.content === content) || Object.values(store.get().propositions).some(
+      p => p.cues.some(c => comparable(c.question) === q && comparable(c.answer) === a));
+    change(s => {
+      s.automaticReceipts ??= [];
+      s.automaticReceipts.push({ request, content });
+      if (duplicate) return;
+      // Link by identity, not display name. Respect learner renames and limits.
+      let d = s.decks.find(item => item.id === s.automaticDeckId);
+      if (!d) {
+        d = { id: randomUUID(), name: 'Révisions automatiques', newLimit: 20, propositionIds: [] };
+        s.automaticDeckId = d.id;
+        s.decks.push(d);
+      }
+      const p = newLocalTarget(s, d, name);
+      p.cues.push({ id: randomUUID(), question, answer, latestRating: null, automaticSource: { id, chatId, messageId } });
+      p.version++;
+    });
+    return { id };
+  });
+  register('list-automatic-cards', () => Object.values(store.get().propositions).flatMap(p =>
+    p.cues.filter(c => c.automaticSource && !c.deleted).map(c => ({ ...c.automaticSource, notion: p.name, question: c.question, answer: c.answer }))));
   register('save-deck', patch => {
     change(s => {
       const d = deck(s, patch.id);
@@ -531,7 +584,7 @@ function activate(ctx) {
       introduced.add(p.id);
       for (const id of memberships(s, p.id)) simulated[id]++;
     }
-    return { ...selection, used, candidates, ready, newAvailable: introduced.size };
+    return { ...selection, used, candidates, ready, newAvailable: introduced.size, firstNewId: introduced.values().next().value };
   }
   register('review-readiness', scope => {
     const s = store.get(), now = Date.now(), selection = reviewSelection(s, scope, now);
@@ -540,7 +593,9 @@ function activate(ctx) {
       const due = scheduler.dueAt(p.schedule, s.settings.dayStart);
       nextDue = nextDue === null ? due : Math.min(nextDue, due);
     }
+    const first = selection.ready[0] ?? (selection.firstNewId && s.propositions[selection.firstNewId]);
     return {
+      ...(scope.includeConcept === true && first?.name ? { concept: first.name } : {}),
       duePropositions: selection.ready.length,
       newAvailable: selection.newAvailable,
       nextDue: nextDue === null ? null : new Date(nextDue).toISOString(),

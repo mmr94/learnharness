@@ -41,15 +41,19 @@ async function stop(child) {
 	});
 }
 
-/** @returns {Promise<import("../tests/mobile-e2e/types.ts").MobileQaRuntime>} */
-export async function createMobileQaRuntime({ payload, taskRoot, port: selectedPort } = {}) {
+/**
+ * @param {{ payload?: string; taskRoot?: string; port?: number; coachDemo?: boolean }} [options]
+ * @returns {Promise<import("../tests/mobile-e2e/types.ts").MobileQaRuntime>}
+ */
+export async function createMobileQaRuntime({ payload, taskRoot, port: selectedPort, coachDemo = false } = {}) {
 	assert(payload && taskRoot, "Mobile QA needs a relocated payload and private task directory.");
 	const directory = fs.mkdtempSync(path.join(taskRoot, "case-")); fs.chmodSync(directory, 0o700);
 	const profile = path.join(directory, "profile");
 	const clean = probeEnv(process.env, profile);
 	for (const key of ["LH_ACCOUNT_ID", "LH_ACCOUNT_AUTHORITY_FILE", "LH_ACCOUNT_STATUS_DIR", "LH_DESKTOP_API_SECRET", "LH_DESKTOP_SERVER"]) delete clean[key];
-	const seedModule = pathToFileURL(path.join(repository, "tests/mobile-e2e/seed.ts")).href;
-	const seed = spawnSync(process.execPath, ["--import", "tsx", "--input-type=module", "-e", 'const seed=await import(' + JSON.stringify(seedModule) + '); console.log(JSON.stringify(await seed.seedMobileProfile(process.argv[1])));', profile], { cwd: repository, env: clean, encoding: "utf8", timeout: 30000, maxBuffer: 128 * 1024 });
+	const denied = path.join(directory, "network-denied.jsonl"), preload = path.join(directory, "network-fence.mjs"); networkFence(preload, denied);
+	const seedModule = pathToFileURL(path.join(repository, coachDemo ? "tests/mobile-e2e/coach-demo.ts" : "tests/mobile-e2e/seed.ts")).href;
+	const seed = spawnSync(process.execPath, [...(coachDemo ? ["--import", preload] : []), "--import", "tsx", "--input-type=module", "-e", 'const seed=await import(' + JSON.stringify(seedModule) + '); console.log(JSON.stringify(await seed.seedMobileProfile(process.argv[1])));', profile], { cwd: repository, env: clean, encoding: "utf8", timeout: 30000, maxBuffer: 128 * 1024 });
 	assert.equal(seed.status, 0, "Synthetic profile seed failed: " + (seed.stderr ?? ""));
 	const manifest = JSON.parse(seed.stdout.trim());
 	manifest.models = { strong: "qa-strong", cheap: "qa-cheap", vision: "qa-vision", alternative: "qa-alternative" }; manifest.decks = [];
@@ -58,7 +62,6 @@ export async function createMobileQaRuntime({ payload, taskRoot, port: selectedP
 	const authorityFile = path.join(profile, ".env.authority.json");
 	const refresh = () => { const at = Date.now(); privateFile(authorityFile + ".tmp", JSON.stringify({ schemaVersion: 1, id: "mobile-qa", authorityHash: "a".repeat(64), enabled: true, issuedAt: at, expiresAt: at + 30000 })); fs.renameSync(authorityFile + ".tmp", authorityFile); };
 	refresh(); const authorityTimer = setInterval(refresh, 5000);
-	const denied = path.join(directory, "network-denied.jsonl"), preload = path.join(directory, "network-fence.mjs"); networkFence(preload, denied);
 	let tail = ""; const log = fs.openSync(path.join(directory, "server.log"), "w", 0o600);
 	const child = spawn(process.execPath, ["--import", preload, path.join(payload, "server.js")], { cwd: payload, env: { ...clean, NEXT_TELEMETRY_DISABLED: "1", PORT: String(port), HOSTNAME: "127.0.0.1", LH_ALLOWED_HOSTS: "localhost,127.0.0.1", LH_ACCOUNT_ID: "mobile-qa", LH_ACCOUNT_AUTHORITY_FILE: authorityFile }, stdio: ["ignore", "pipe", "pipe"] });
 	for (const stream of [child.stdout, child.stderr]) stream.on("data", bytes => { fs.writeSync(log, bytes); tail = (tail + bytes.toString()).slice(-16000); });
@@ -89,7 +92,22 @@ export async function createMobileQaRuntime({ payload, taskRoot, port: selectedP
 		const custom = await request("/api/custom-provider"); const etag = custom.headers.get("etag"); assert(etag);
 		await request("/api/custom-provider", { method: "POST", headers: { "if-match": etag }, body: { baseUrl: modelServer.origin + "/v1", authMode: "keyless" } });
 		await request("/api/settings/models", { method: "PUT", body: Object.fromEntries(["strong", "cheap", "vision"].map(role => [role, { model: { provider: "custom", id: manifest.models[role] } }])) });
-		for (let deckIndex = 0; deckIndex < 3; deckIndex++) {
+		if (coachDemo) {
+			const plan = await (await request("/api/study/coach")).json();
+			assert(plan.tasks.length && plan.concepts.some(item => item.attempts > 0), "Expected live coach exercises and a previous attempt in the compiled app.");
+			const reminders = "/api/study/reminders";
+			const before = await (await request(reminders)).json();
+			await request(reminders + "/preferences", { method: "PUT", body: {
+				expectedRevision: before.preferencesRevision,
+				preferences: { ...before.preferences, enabled: false, showConcept: true },
+			} });
+			const saved = await (await request(reminders)).json();
+			assert.equal(saved.preferences.showConcept, true);
+			assert.equal(saved.preferences.enabled, false);
+			assert.equal(saved.devices.length, 0);
+			assert.equal(saved.pendingCount, 0);
+		}
+		for (let deckIndex = 0; !coachDemo && deckIndex < 3; deckIndex++) {
 			const name = "Validation mobile — paquet " + (deckIndex + 1) + " — Mesures électriques et raisonnement sur des circuits à plusieurs références";
 			const call = async (operation, input) => (await (await request("/api/plugins/flashcards/call", { method: "POST", body: { operation, input } })).json()).result;
 			const deck = await call("create-deck", { name, requestId: "qa_deck_" + deckIndex }); manifest.decks.push({ deckId: deck.deckId, name });

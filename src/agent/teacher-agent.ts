@@ -111,6 +111,8 @@ export type StepUsageCollector = (usage: Usage) => void;
 
 /** Per-request construction options (the handler wires all of these). */
 export interface AgentBuildOptions {
+	/** Ephemeral cross-course observations, never written to chat history. */
+	coachContext?: string;
 	/** Model + stream function — tests inject a scripted faux engine. */
 	engine?: PiEngine;
 	callPurpose?: { background: boolean };
@@ -215,7 +217,7 @@ function baseAgentOptions(kind: AgentKind, opts: AgentBuildOptions, tools: Agent
 	const composedPrompt = opts.promptSwitches
 		? composeInstructions(kind, opts.promptSwitches)
 		: composedInstructions[kind]!;
-	const workflowPrompt = extraInstructions ? `${composedPrompt}\n\n---\n\n${extraInstructions}` : composedPrompt;
+	const workflowPrompt = [composedPrompt, extraInstructions, opts.coachContext].filter(Boolean).join("\n\n---\n\n");
 	const builtinPrompt = narrationGuard ? `${workflowPrompt}\n\n---\n\n${SEND_TO_USER_DELIVERY_RULE}` : workflowPrompt;
 	// Bind native read and preserve the kind/model-aware Claude output gate
 	// before resolving additive plugins. Explicit registries remain caller-owned.

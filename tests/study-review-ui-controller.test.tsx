@@ -96,6 +96,24 @@ test("a response arriving after navigation cannot change the new page URL", asyn
 	assert.deepEqual(changes, []);
 });
 
+test("leaving during start pauses the accepted session without issuing another command", async () => {
+	const waiting = deferred<ShortReviewSession>();
+	const actions: Array<[string, boolean | undefined]> = [];
+	const controller = fixture({
+		start: () => waiting.promise,
+		act: async (_id, command, options) => {
+			actions.push([command.action, options?.keepalive]);
+			return session({ status: "paused" });
+		},
+	});
+	const start = controller.start(3);
+	controller.requestHiddenPause();
+	controller.deactivate();
+	waiting.resolve(session({ current: null }));
+	assert.equal((await start)?.status, "paused");
+	assert.deepEqual(actions, [["pause", true]]);
+});
+
 test("history loads bounded older pages without losing resumable sessions or double dispatch", async () => {
 	const older = deferred<{ items: ShortReviewSession[]; total: number; offset: number; limit: number }>();
 	const offsets: number[] = [];

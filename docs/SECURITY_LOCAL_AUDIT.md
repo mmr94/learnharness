@@ -345,7 +345,7 @@ Les séances de 3 / 5 / 10 minutes comptent le temps actif sous un bail serveur 
 
 Chaque compte conserve son origine et son runtime. L’identité/origine d’un compte ne doit jamais être recyclée pour une autre personne. Les nouvelles API de fiches, révisions et rappels ne permettent pas de choisir un profil ou upstream à partir d’une valeur client. La passerelle contrôle l’identité, l’origine et les flux comme pour les routes pédagogiques existantes.
 
-Le service push exige deux accords distincts : un calendrier explicitement choisi et l’activation du navigateur sur chaque appareil. Aucun horaire implicite n’autorise un envoi. Les rappels sont fondés uniquement sur les propositions déjà dues ; les cartes nouvelles ne suffisent pas. Ils ne font pas d’appel de modèle.
+Le service push exige deux accords distincts : un calendrier explicitement choisi et l’activation du navigateur sur chaque appareil. Aucun horaire implicite n’autorise un envoi. Lors de cet audit, seules les propositions déjà dues déclenchaient un rappel. Le service inclut désormais les nouvelles cartes disponibles dans la limite quotidienne du paquet. L’envoi des rappels ne fait pas appel à un modèle.
 
 La passerelle publie des leases de compte privés, montés en lecture seule dans le runtime, avec **30 secondes de validité maximum**. L’admission relit l’autorité immédiatement avant une tentative réseau ; une autorité absente, périmée, incohérente ou rattachée à un autre compte ferme l’accès. Les changements administratifs cessent le renouvellement ; un lease déjà publié n’est pas présenté comme une révocation rétroactive instantanée. Le contrat est dans [RUNTIME_AUTHORITY.md](RUNTIME_AUTHORITY.md).
 

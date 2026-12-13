@@ -6,7 +6,7 @@ import {
 	type StudyReminderReadiness, type StudyReminderStatus, type StudyReminderTestResult,
 } from "../../core/study-reminders.ts";
 import { createStudyReminderStore, type ReminderJob, type ReminderState, type StoredReminderDevice } from "./store.ts";
-import { createStudyPushSender, type StudyPushSender } from "./transport.ts";
+import { createStudyPushSender, reminderConcept, type StudyPushSender } from "./transport.ts";
 import { requireStudyReminderAuthority, validStudyReminderAuthority } from "./authority.ts";
 
 export { createStudyReminderAuthorityReader } from "./authority.ts";
@@ -30,6 +30,10 @@ function validReadiness(value: StudyReminderReadiness): boolean {
 		Number.isSafeInteger(value.newAvailable) && value.newAvailable >= 0 &&
 		(value.nextDue === null || typeof value.nextDue === "string" && Number.isFinite(Date.parse(value.nextDue)));
 }
+function hasReviewCards(ready: StudyReminderReadiness): boolean {
+	// Flashcards already applies the daily new-card allowance in newAvailable.
+	return ready.duePropositions > 0 || ready.newAvailable > 0;
+}
 function prune(state: ReminderState, now: number) {
 	// Operational receipts only. lastAcceptedDate survives pruning, and no
 	// course, review grade, FSRS interval or subscription is aged out here.
@@ -51,7 +55,9 @@ function scheduledWindow(preferences: StudyReminderPreferences, now: number) {
 export function createStudyReminderService(options: {
 	directory: string;
 	getAccountAuthority: () => StudyReminderAuthority | null | Promise<StudyReminderAuthority | null>;
-	readiness: () => Promise<StudyReminderReadiness>;
+	readiness: (includeConcept?: boolean) => Promise<StudyReminderReadiness>;
+	/** Read-only projection of already prepared tasks. Never generate on a push tick. */
+	coachReminder?: () => Promise<{ notion: string } | null>;
 	send?: StudyPushSender;
 	now?: () => number;
 	vapidSubject?: string;
@@ -72,12 +78,16 @@ export function createStudyReminderService(options: {
 			return validStudyReminderAuthority(value, now()) ? value : null;
 		} catch { return null; }
 	};
-	const readiness = async () => {
+	const readiness = async (includeConcept = false) => {
 		try {
-			const value = await options.readiness();
+			const value = await options.readiness(includeConcept);
 			if (!validReadiness(value)) throw new Error("Invalid readiness");
 			return value;
 		} catch { throw new StudyReminderError("source_unavailable"); }
+	};
+	const coachReminder = async () => {
+		try { return await options.coachReminder?.() ?? null; }
+		catch { return null; } // Prepared exercises are optional; preserve ordinary review reminders.
 	};
 	const getStatus = async (): Promise<StudyReminderStatus> => {
 		const account = await authority();
@@ -115,15 +125,20 @@ export function createStudyReminderService(options: {
 				if (target) target.needsRenewal = true;
 			}); return;
 		}
+		let coach: { notion: string } | null = null;
+		let concept: string | undefined;
 		if (job.kind === "scheduled") {
+			if (!scheduledWindow(state.preferences, now()).ready) return;
 			let ready: StudyReminderReadiness;
-			try { ready = await readiness(); } catch { return; }
+			try { ready = await readiness(state.preferences.showConcept === true); } catch { return; }
+			coach = await coachReminder();
+			if (state.preferences.showConcept) concept = reminderConcept(coach ? coach.notion : ready.concept);
 			// Reload after asynchronous readiness: preference/device revocation
 			// during that call must take effect before reserving the send.
 			state = store.read(); job = state.jobs.find(item => item.id === id); device = job && state.devices.find(item => item.id === job?.deviceId);
 			if (!job || job.state !== "pending" || !device) return;
 			const window = scheduledWindow(state.preferences, now());
-			if (!ready.duePropositions || !window.allowed) { store.mutate(data => { const item = data.jobs.find(item => item.id === id); if (item?.state === "pending") item.state = "cancelled"; }); return; }
+			if ((!coach && !hasReviewCards(ready)) || !window.allowed) { store.mutate(data => { const item = data.jobs.find(item => item.id === id); if (item?.state === "pending") item.state = "cancelled"; }); return; }
 			if (window.date !== job.localDate) { store.mutate(data => { const item = data.jobs.find(item => item.id === id); if (item?.state === "pending") item.state = "expired"; }); return; }
 			if (!window.ready) return;
 		}
@@ -156,7 +171,8 @@ export function createStudyReminderService(options: {
 			let result: Awaited<ReturnType<StudyPushSender>> | null = null;
 			try {
 				result = await sender({ subscription: device.subscription, keys,
-					message: { kind: job.kind === "test" ? "study-reminder-test" : "study-reminder", locale: state.preferences.locale },
+					message: { kind: job.kind === "test" ? "study-reminder-test" : coach ? "coach-reminder" : "study-reminder", locale: state.preferences.locale,
+						...(state.preferences.showConcept && concept ? { concept } : {}) },
 					ttlSeconds: Math.max(0, Math.floor((Date.parse(job.expiresAt) - now()) / 1000)), topic: sha(job.id).slice(0, 32), signal: controller.signal });
 			} catch { /* Ambiguous acceptance: no automatic resend after a network failure. */ }
 			store.mutate(data => {
@@ -195,12 +211,21 @@ export function createStudyReminderService(options: {
 		if (!account || stopped) return;
 		let ready: StudyReminderReadiness | null = null;
 		try { ready = await readiness(); } catch { /* Explicit transport tests do not depend on Flashcards. */ }
+		// Avoid reading any course sources outside a chosen slot, after all
+		// devices have received today's reminder, or when cards already qualify.
+		const windowAtRead = scheduledWindow(initial.preferences, now());
+		const checkCoach = ready && !hasReviewCards(ready) && windowAtRead.ready &&
+			initial.devices.some(device => matchingAuthority(device, account) && !device.needsRenewal && device.lastAcceptedDate !== windowAtRead.date);
+		const coach = checkCoach && await coachReminder();
 		if (stopped) return;
 		if (ready) store.mutate(state => {
 			const window = scheduledWindow(state.preferences, now());
 			for (const device of state.devices) if (!matchingAuthority(device, account)) device.needsRenewal = true;
-			if (!ready.duePropositions || !state.preferences.enabled) for (const job of state.jobs) if (job.kind === "scheduled" && job.state === "pending") job.state = "cancelled";
-			if (!ready.duePropositions || !window.ready) return;
+			if ((!coach && !hasReviewCards(ready) && window.ready) || !state.preferences.enabled) {
+				for (const job of state.jobs) if (job.kind === "scheduled" && job.state === "pending") job.state = "cancelled";
+				return;
+			}
+			if (!window.ready) return;
 			for (const device of state.devices) {
 				if (device.needsRenewal || !matchingAuthority(device, account) || device.lastAcceptedDate === window.date) continue;
 				const id = sha(`scheduled:${device.id}:${window.date}`), existing = state.jobs.find(job => job.id === id);
@@ -223,13 +248,17 @@ export function createStudyReminderService(options: {
 			const preferences = parseStudyReminderPreferences(input);
 			if (!Number.isSafeInteger(expectedRevision) || expectedRevision < 0) throw new StudyReminderError("invalid_preferences", "expectedRevision");
 			if (preferences.enabled) requireStudyReminderAuthority(await authority(), now());
-			store.mutate(state => {
+			const hidePreviews = store.mutate(state => {
 				if (state.preferencesRevision !== expectedRevision) throw new StudyReminderError("revision_conflict");
+				const wasShowing = state.preferences.showConcept;
 				state.preferences = preferences;
 				state.preferencesRevision++;
 				for (const job of state.jobs) if (job.state === "pending" && (job.kind === "scheduled" || !preferences.enabled)) job.state = "cancelled";
+				return wasShowing && !preferences.showConcept;
 			});
-			if (!preferences.enabled) for (const controller of active.values()) controller.abort();
+			if (!preferences.enabled || hidePreviews) {
+				for (const controller of active.values()) controller.abort();
+			}
 			return getStatus();
 		},
 		async registerDevice(input: { subscription: unknown; label?: string }): Promise<StudyReminderDevice> {

@@ -6,7 +6,7 @@ import { createECDH } from "node:crypto";
 import { test } from "node:test";
 import {
 	DEFAULT_STUDY_REMINDER_PREFERENCES, allowedStudyPushEndpoint, parseStudyReminderPreferences,
-	parseStudyPushSubscription, studyReminderLocalTime, StudyReminderError,
+	parseStudyPushSubscription, studyReminderLocalTime, StudyReminderError, suggestedReminderTime,
 	type StudyReminderAuthority, type StudyReminderPreferences,
 } from "../src/core/study-reminders.ts";
 import { createStudyReminderService } from "../src/server/study-reminders/index.ts";
@@ -19,13 +19,16 @@ function fixture(at = "2026-11-29T18:00:00.000Z") {
 	const directory = fs.mkdtempSync(path.join(os.tmpdir(), "lh-study-reminders-"));
 	let current = Date.parse(at), version = "a".repeat(64), enabled = true, stale = false, due = 1, newAvailable = 0;
 	let onReady: (() => Promise<void>) | undefined;
+	let coach: () => Promise<{ notion: string } | null> = async () => null;
 	let send: (input: StudyPushSendInput) => Promise<{ statusCode: number; retryAfterSeconds?: number }> = async () => ({ statusCode: 201 });
 	const calls: StudyPushSendInput[] = [];
 	const authority = (): StudyReminderAuthority | null => enabled ? { accountId: "owner", authorityHash: version, enabled: true,
 		issuedAt: current - 1000, expiresAt: stale ? current - 1 : current + 29_000 } : null;
 	const options = {
 		directory, now: () => current, getAccountAuthority: authority,
-		readiness: async () => { await onReady?.(); return { duePropositions: due, newAvailable, nextDue: null }; },
+		coachReminder: () => coach(),
+		readiness: async (show?: boolean) => { await onReady?.(); return { duePropositions: due, newAvailable, nextDue: null,
+			...(show && (due || newAvailable) ? { concept: "Kirchhoff" } : {}) }; },
 		send: async (input: StudyPushSendInput) => { calls.push(input); return send(input); },
 	};
 	const service = createStudyReminderService(options), store = createStudyReminderStore({ directory });
@@ -47,12 +50,25 @@ function fixture(at = "2026-11-29T18:00:00.000Z") {
 		due: (value: number) => { due = value; },
 		new: (value: number) => { newAvailable = value; },
 		onReady: (callback?: () => Promise<void>) => { onReady = callback; },
+		coach: (callback: typeof coach) => { coach = callback; },
 		sender: (callback: typeof send) => { send = callback; },
 		cleanup: () => { service.stop(); fs.rmSync(directory, { recursive: true, force: true }); },
 	};
 }
 const hasCode = (code: string) => (error: unknown) => error instanceof StudyReminderError && error.code === code;
 
+test("suggestions require a unique recurring local time on separate recent days and respect quiet hours", () => {
+	const now = Date.parse("2026-11-29T19:00:00Z");
+	const recent = [21, 22, 23].map(day => Date.parse(`2026-11-${day}T18:12:00Z`));
+	const prefs = DEFAULT_STUDY_REMINDER_PREFERENCES;
+	assert.equal(suggestedReminderTime(recent, now, prefs), "19:00");
+	assert.equal(suggestedReminderTime(recent, now, { ...prefs, timeZone: "UTC" }), "18:00");
+	assert.equal(suggestedReminderTime(recent, now, { ...prefs, timeZone: "Invalid" }), null);
+	assert.equal(suggestedReminderTime(recent, now, { ...prefs, days: [1, 2, 3] }), null);
+	assert.equal(suggestedReminderTime(recent, now, { ...prefs, quietHours: { start: "19:00", end: "08:00" } }), null);
+	assert.equal(suggestedReminderTime([recent[0]!, ...recent.slice(0, 2), Date.parse("2026-10-12T17:10:00Z")], now, prefs), null);
+	assert.equal(suggestedReminderTime([...recent, ...recent.map(t => t + 3600000)], now, prefs), null);
+});
 test("reminder preferences require a chosen slot and validate quiet hours, days and zone", () => {
 	assert.equal(DEFAULT_STUDY_REMINDER_PREFERENCES.enabled, false);
 	assert.equal(DEFAULT_STUDY_REMINDER_PREFERENCES.timeHHmm, null);
@@ -102,11 +118,82 @@ test("one due reminder per device/local date persists across service restart", a
 		f.advance(86400_000); await restarted.tick(); assert.equal(f.calls.length, 2);
 	} finally { restarted?.stop(); f.cleanup(); }
 });
-test("new cards alone never trigger a due reminder, and completed reviews cancel pending jobs", async () => {
+test("available new cards can prompt a first review within the chosen slot, once even if due cards appear", async () => {
+	const f = fixture("2026-11-29T17:59:00Z");
+	try {
+		f.due(0); f.new(20); await f.register();
+		await f.service.tick(); assert.equal(f.calls.length, 0);
+		await f.enable(); await f.service.tick(); assert.equal(f.calls.length, 0);
+		f.advance(60_000); await f.service.tick();
+		assert.equal(f.calls.length, 1);
+		assert.deepEqual(f.calls[0]!.message, { kind: "study-reminder", locale: "fr" });
+		f.due(1); await f.service.tick(); assert.equal(f.calls.length, 1);
+	} finally { f.cleanup(); }
+});
+test("a prepared coach session shares the daily allowance and only reads the plan inside the chosen slot", async () => {
+	const f = fixture("2026-11-29T17:59:00Z");
+	try {
+		let reads = 0;
+		f.due(0); f.coach(async () => { reads++; return { notion: "Personal concept" }; });
+		await f.register(); await f.service.tick(); await f.enable(); await f.service.tick();
+		assert.equal(reads, 0); assert.equal(f.calls.length, 0);
+		f.advance(60_000); await f.service.tick();
+		assert.deepEqual(f.calls[0]!.message, { kind: "coach-reminder", locale: "fr" });
+		assert.doesNotMatch(JSON.stringify(f.store.read()), /Personal concept/);
+		const before = reads;
+		await f.service.tick(); f.due(1); await f.service.tick();
+		assert.equal(f.calls.length, 1); assert.equal(reads, before);
+	} finally { f.cleanup(); }
+});
+test("a profile can opt into bounded coach and FSRS previews, then revoke without storing labels in jobs", async () => {
 	const f = fixture();
 	try {
-		await f.register(); await f.enable(); f.due(0); f.new(20); await f.service.tick(); assert.equal(f.calls.length, 0);
-		f.due(1); let reads = 0;
+		await f.register();
+		await assert.rejects(f.service.updatePreferences({ ...f.preferences(), showConcept: "yes" }, 0), hasCode("invalid_preferences"));
+		await f.enable({ showConcept: true }); await f.service.tick();
+		assert.deepEqual(f.calls[0]?.message, { kind: "study-reminder", locale: "fr", concept: "Kirchhoff" });
+		f.advance(86400_000); f.coach(async () => ({ notion: "Voltage".repeat(22), answer: "not for preview" })); await f.service.tick();
+		assert.deepEqual(f.calls[1]?.message, { kind: "coach-reminder", locale: "fr", concept: "Voltage".repeat(9) + "…" });
+		assert.doesNotMatch(JSON.stringify(f.store.read()), /Voltage|Kirchhoff|not for preview/);
+		f.advance(86400_000); f.coach(async () => ({ notion: "Invalid\nLabel" })); await f.service.tick();
+		assert.equal(f.calls[2]?.message.concept, undefined);
+		f.advance(86400_000); await f.enable({ showConcept: false }); f.coach(async () => ({ notion: "Private" })); await f.service.tick();
+		assert.deepEqual(f.calls[3]?.message, { kind: "coach-reminder", locale: "fr" });
+	} finally { f.cleanup(); }
+});
+test("a completed coach task is rechecked before delivery and cards provide a fallback if the coach is unavailable", async () => {
+	const f = fixture();
+	try {
+		let reads = 0;
+		f.due(0); f.coach(async () => ++reads === 1 ? { notion: "Voltage" } : null);
+		await f.register(); await f.enable(); await f.service.tick();
+		assert.equal(f.calls.length, 0); assert.equal(f.store.read().jobs[0]?.state, "cancelled");
+		f.due(1); f.coach(async () => { throw Error("not available"); }); await f.service.tick();
+		assert.deepEqual(f.calls[0]!.message, { kind: "study-reminder", locale: "fr" });
+	} finally { f.cleanup(); }
+});
+test("a revoked authority while a coach session is being read prevents delivery", async () => {
+	const f = fixture();
+	try {
+		await f.register(); await f.enable();
+		f.coach(async () => { f.revoke(); return { notion: "Current" }; });
+		await f.service.tick(); assert.equal(f.calls.length, 0);
+	} finally { f.cleanup(); }
+});
+test("a new-card reminder is cancelled if the daily allowance runs out before dispatch", async () => {
+	const f = fixture();
+	try {
+		await f.register(); await f.enable(); f.due(0);
+		await f.service.tick(); assert.equal(f.store.read().jobs.length, 0);
+		f.new(1); let reads = 0;
+		f.onReady(async () => { if (++reads === 2) f.new(0); });
+		await f.service.tick(); assert.equal(f.calls.length, 0); assert.equal(f.store.read().jobs[0]!.state, "cancelled");
+	} finally { f.cleanup(); }
+});
+test("completed reviews cancel pending jobs when there are no new cards available", async () => {
+	const f = fixture();
+	try {
+		await f.register(); await f.enable(); let reads = 0;
 		f.onReady(async () => { if (++reads === 2) f.due(0); });
 		await f.service.tick(); assert.equal(f.calls.length, 0); assert.equal(f.store.read().jobs[0]!.state, "cancelled");
 	} finally { f.cleanup(); }

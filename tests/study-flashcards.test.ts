@@ -60,6 +60,8 @@ test("study adapter uses the native backend for replay-safe deck/card creation a
 	assert.equal((await a.adapter.getState()).propositions[0]!.schedule.reps, 0);
 	assert.equal((await a.adapter.getState()).decks[0]!.propositionIds.length, 1);
 	assert.deepEqual(await a.adapter.readiness(), { duePropositions: 0, newAvailable: 1, nextDue: null });
+	assert.deepEqual(await a.adapter.readiness({}, true), { duePropositions: 0, newAvailable: 1, nextDue: null, concept: "Voltage" });
+	assert.equal((await b.adapter.readiness({}, true)).concept, undefined);
 });
 
 test("a lost rating response is never retried implicitly and the same durable request reconciles after native restart", async t => {

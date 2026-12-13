@@ -165,6 +165,8 @@ export function createShortReviewController({ api, selection = {}, now = Date.no
 		act,
 		retry() { return state.pending && !state.busy ? submit(state.pending) : Promise.resolve(null); },
 		requestHiddenPause() {
+			// A user may leave while the server is reserving a new session.
+			if (state.busy === "start") { hiddenPauseWanted = true; return; }
 			if (state.session?.status !== "active") return;
 			hiddenPauseWanted = true;
 			if (!state.busy && !state.pending) { hiddenPauseWanted = false; void act("pause", { reason: "hidden" }, true); }

@@ -9,6 +9,7 @@ export interface FlashcardsReviewScope {
 export type FlashcardsRating = 1 | 2 | 3 | 4;
 
 export interface FlashcardsReadiness {
+	concept?: string;
 	/** Unique, introduced propositions ready for review now. */
 	duePropositions: number;
 	/** Unique new propositions admitted by the native per-deck daily limits. */
@@ -154,13 +155,14 @@ export function createFlashcardsAdapter({ getHost = async () => (await import(".
 	};
 	return {
 		async getState(): Promise<FlashcardsState> { return state(await call("get-state")); },
-		async readiness(scope: FlashcardsReviewScope = {}): Promise<FlashcardsReadiness> {
-			const value = await call("review-readiness", scope);
+		async readiness(scope: FlashcardsReviewScope = {}, includeConcept = false): Promise<FlashcardsReadiness> {
+			const value = await call("review-readiness", includeConcept ? { ...scope, includeConcept } : scope);
 			if (!record(value) || !count(value.duePropositions) || !count(value.newAvailable)
 				|| !(value.nextDue === null || typeof value.nextDue === "string" && Number.isFinite(Date.parse(value.nextDue)) && new Date(value.nextDue).toISOString() === value.nextDue)) {
 				throw new Error("Flashcards returned invalid review readiness.");
 			}
-			return { duePropositions: value.duePropositions, newAvailable: value.newAvailable, nextDue: value.nextDue };
+			return { duePropositions: value.duePropositions, newAvailable: value.newAvailable, nextDue: value.nextDue,
+				...(includeConcept && text(value.concept) ? { concept: value.concept } : {}) };
 		},
 		async createDeck(input: { name: string; requestId: string }): Promise<{ deckId: string; state: FlashcardsState }> {
 			const value = await call("create-deck", input);

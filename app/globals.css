@@ -10,6 +10,15 @@
 @media (width < 928px) {
 	.lh-app-shell { position: fixed; top: var(--lh-mobile-top, 0px); left: 0; width: 100%; overflow: clip; padding-inline: env(safe-area-inset-left, 0px) env(safe-area-inset-right, 0px); }
 	.lh-app-shell, .lh-home-surface, [data-session-surface], .lh-mobile-navigation { height: var(--lh-mobile-height, 100dvh); }
+	/* Keep the tabs in flow. The reading pane, dock and review controls
+	   share the remaining visual viewport, even with a nonzero inset. */
+	.lh-app-shell:has(> .lh-mobile-tabs) { flex-direction: column; padding-top: env(safe-area-inset-top, 0px); }
+	.lh-app-shell:has(> .lh-mobile-tabs) > main > .h-dvh { height: 100%; }
+	.lh-mobile-tabs { padding-bottom: max(4px, var(--lh-safe-bottom)); }
+	:root[data-lh-keyboard] .lh-mobile-tabs { display: none; }
+	@media (height < 480px) {
+		.lh-mobile-tabs[data-lesson] { display: none; }
+	}
 	.lh-app-shell > :last-child { min-width: 0; }
 	.lh-mobile-navigation [data-lh-sidebar], .lh-mobile-navigation [data-lh-sidebar] > div { width: 100%; }
 	.lh-mobile-navigation { top: var(--lh-mobile-top, 0px); bottom: auto; left: env(safe-area-inset-left, 0px); max-width: calc(100vw - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px) - 2rem); padding-top: env(safe-area-inset-top, 0px); padding-bottom: var(--lh-safe-bottom); }

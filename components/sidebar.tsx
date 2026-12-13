@@ -9,7 +9,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { MenuShell } from "@/components/menu-shell";
 import { DeleteFolderDialog, DeleteSessionDialog, folderDeleteCopy, type DeleteDialogCopy } from "@/components/delete-session-dialog";
 import type { ChatDeleteMode, ThemeMode } from "@/src/core";
-import { BookOpenIcon, DumbbellIcon, FolderPlusIcon, PanelLeftCloseIcon, PanelLeftOpenIcon, PlusIcon, SearchIcon, SettingsIcon, TimerIcon, XIcon } from "lucide-react";
+import { BookOpenIcon, CalendarDaysIcon, DumbbellIcon, FolderPlusIcon, NetworkIcon, PanelLeftCloseIcon, PanelLeftOpenIcon, PlusIcon, SearchIcon, SettingsIcon, TimerIcon, XIcon } from "lucide-react";
 import { ActivitySection } from "@/components/activity-dock";
 import { CoverageMenuBlock } from "@/components/extraction-coverage";
 import { LhMark } from "@/components/lh-mark";
@@ -39,6 +39,7 @@ import { InteractionLayersProvider, useInteractionLayers, useOptionalInteraction
 import { StartupMessage, type StartupMessageOffer } from "@/components/startup-message";
 import { HostDialog } from "@/components/host-dialog";
 import { AccountAccess } from "@/components/account-access";
+import { MobileTabs, SessionListProvider, useSessionList } from "@/components/mobile-learning";
 
 /**
  * Toggleable sidebar — NOT a modal drawer: no backdrop, no focus theft. It
@@ -150,6 +151,7 @@ export function SidebarProvider({ children }: { children: React.ReactNode }) {
 			if (!viewport || viewport.scale !== 1) return;
 			document.documentElement.style.setProperty("--lh-mobile-height", `${viewport.height}px`);
 			document.documentElement.style.setProperty("--lh-mobile-top", `${viewport.offsetTop}px`);
+			document.documentElement.toggleAttribute("data-lh-keyboard", window.innerHeight - viewport.height > 120);
 		};
 		update();
 		viewport?.addEventListener("resize", update);
@@ -159,6 +161,7 @@ export function SidebarProvider({ children }: { children: React.ReactNode }) {
 			viewport?.removeEventListener("scroll", update);
 			document.documentElement.style.removeProperty("--lh-mobile-height");
 			document.documentElement.style.removeProperty("--lh-mobile-top");
+			document.documentElement.removeAttribute("data-lh-keyboard");
 		};
 	}, [mobile]);
 
@@ -462,14 +465,17 @@ const KIND_FILTER_KEY = "lh:session-kind-filter";
 
 /** Study destinations use the existing route and mobile-close authority. */
 export function StudyNavigationLink({ destination, pathname, onNavigate }: {
-	destination: "sheets" | "review";
+	destination: "sheets" | "review" | "coach" | "notions";
 	pathname: string | null;
 	onNavigate: () => void;
 }) {
 	const tr = useTranslate();
-	const href = destination === "sheets" ? "/study" : "/review";
-	const label = destination === "sheets" ? "Practical sheets" : "Quick review";
-	const Icon = destination === "sheets" ? BookOpenIcon : TimerIcon;
+	const { href, label, Icon } = {
+		sheets: { href: "/study", label: "Practical sheets", Icon: BookOpenIcon },
+		review: { href: "/review", label: "Quick review", Icon: TimerIcon },
+		coach: { href: "/coach", label: "Daily session", Icon: CalendarDaysIcon },
+		notions: { href: "/notions", label: "Concepts", Icon: NetworkIcon },
+	}[destination];
 	const active = pathname === href || pathname?.startsWith(`${href}/`);
 	return <Link href={href} onClick={onNavigate} aria-current={active ? "page" : undefined}
 		title={tr(label)} data-testid={`study-nav-${destination}`}
@@ -485,7 +491,7 @@ function SessionsSidebar() {
 	const { appearance: { compactSessionList } } = useAppearance();
 	const interactions = useInteractionLayers();
 	const { open, toggle, mobile, close } = useSidebar();
-	const [chats, setChats] = useState<ChatListItem[] | null>(null);
+	const [chats, setChats] = useSessionList();
 	const [query, setQuery] = useState("");
 	const [kindFilter, setKindFilter] = useState<SessionKindFilter>("all");
 	useEffect(() => {
@@ -746,11 +752,13 @@ function SessionsSidebar() {
 	}, [kbdId]);
 
 	useEffect(() => {
-		if (!open) return;
+		// Today uses the same latest lesson even when the drawer has
+		// never been opened, including on a fresh PWA launch.
+		if (!open && !(mobile && pathname === "/") && pathname !== "/coach") return;
 		void refresh();
 		// Opening + navigation refetch; while open, the events channel owns
 		// freshness (S6) — no interval, nothing standing.
-	}, [open, pathname, refresh]);
+	}, [open, mobile, pathname, refresh]);
 
 	/* ── Folders (approved plan): drag to move, right-click a folder for
 	   Rename / New subfolder / Delete. ── */
@@ -1029,6 +1037,8 @@ function SessionsSidebar() {
 					</button>
 					<StudyNavigationLink destination="sheets" pathname={pathname} onNavigate={close} />
 					<StudyNavigationLink destination="review" pathname={pathname} onNavigate={close} />
+					{(mobile ? [] : ["coach", "notions"] as const).map(destination =>
+						<StudyNavigationLink key={destination} destination={destination} pathname={pathname} onNavigate={close} />)}
 				</PluginSidebarActions>
 
 				<div className="mx-3 mb-2 flex items-center gap-2">
@@ -1263,12 +1273,16 @@ function SessionsSidebar() {
 export function AppShell({ children }: { children: React.ReactNode }) {
 	const [contentRoot, setContentRoot] = useState<HTMLElement | null>(null);
 	const pathname = usePathname();
+	const { mobile } = useSidebar();
 	return (
 		<HostRouteLifetimeProvider pathname={pathname}>
 		<HostContentRootContext.Provider value={contentRoot}>
 			<InteractionLayersProvider><SettingsDialogProvider>
-				<SessionsSidebar />
-				<FilePathDropZone className="relative isolate min-w-0 flex-1" onContentRoot={setContentRoot}>{children}</FilePathDropZone>
+				<SessionListProvider>
+					<SessionsSidebar />
+					<FilePathDropZone className="relative isolate min-h-0 min-w-0 flex-1" onContentRoot={setContentRoot}>{children}</FilePathDropZone>
+					{mobile && <MobileTabs pathname={pathname} />}
+				</SessionListProvider>
 				{/* The single document-level keydown listener (keyboard wave A) —
 				    after the content in the tree, but it's window-level so order only
 				    matters for the events it dispatches, never for DOM priority. */}

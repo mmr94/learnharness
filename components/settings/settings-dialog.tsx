@@ -442,6 +442,7 @@ export function SettingsDialogBody({
 									<LanguageSetting />
 									<InstallApp />
 									<StudyGenerationSettings models={record.models} onOpenModels={() => setActive("agent")} onOpenProviders={() => setActive("keys")} />
+									<StudyGenerationSettings kind="micro" />
 									<RemindersSection />
 									<UpdateSettings
 										autoUpdate={record.general?.autoUpdate ?? true}

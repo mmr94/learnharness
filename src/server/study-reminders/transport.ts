@@ -20,8 +20,18 @@ export function isPublicStudyPushAddress(address: string): boolean {
 }
 
 export interface StudyPushMessage {
-	kind: "study-reminder" | "study-reminder-test";
+	kind: "study-reminder" | "study-reminder-test" | "coach-reminder";
 	locale: "fr" | "en";
+	concept?: string;
+}
+/** Never send arbitrary Markdown, multiline content, direction controls,
+ * addresses or credentials as a lock-screen label. */
+export function reminderConcept(value: unknown): string | undefined {
+	if (typeof value !== "string" || /[\p{C}\p{Zl}\p{Zp}<>@]|:\/\/|www\.|\b(?:bearer\s+|sk-|gh[pousr]_|github_pat_)/iu.test(value)) return;
+	const clean = value.trim().replace(/\s+/gu, " ");
+	if (!clean) return;
+	const chars = Array.from(clean);
+	return chars.length > 64 ? chars.slice(0, 63).join("") + "…" : clean;
 }
 export interface StudyPushSendInput {
 	subscription: StudyPushSubscription;
@@ -64,8 +74,9 @@ export function createStudyPushSender(options: {
 } = {}): StudyPushSender {
 	return async input => {
 		if (!allowedStudyPushEndpoint(input.subscription.endpoint) || input.signal.aborted) throw new StudyReminderError("transport_unavailable");
-		const payload = JSON.stringify({ kind: input.message.kind, locale: input.message.locale });
-		if (Buffer.byteLength(payload) > 1024 || !/^[A-Za-z0-9_-]{1,32}$/.test(input.topic) || !["study-reminder", "study-reminder-test"].includes(input.message.kind) || !["fr", "en"].includes(input.message.locale)) throw new StudyReminderError("transport_unavailable");
+		const payload = JSON.stringify({ kind: input.message.kind, locale: input.message.locale,
+			concept: input.message.kind === "study-reminder-test" ? undefined : reminderConcept(input.message.concept) });
+		if (Buffer.byteLength(payload) > 1024 || !/^[A-Za-z0-9_-]{1,32}$/.test(input.topic) || !["study-reminder", "study-reminder-test", "coach-reminder"].includes(input.message.kind) || !["fr", "en"].includes(input.message.locale)) throw new StudyReminderError("transport_unavailable");
 		let details: ReturnType<typeof import("web-push").generateRequestDetails>;
 		try {
 			const build = options.buildRequest ?? (await import("web-push")).generateRequestDetails;

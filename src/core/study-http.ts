@@ -1,4 +1,14 @@
-import type { StudyCheckpoint, StudySheet } from "./study.ts";
+import type { StudyCheckpoint, StudySheet, StudyPage } from "./study.ts";
+
+type ConceptSource = { chatId: string; messageId: string };
+export type StudyConcept =
+	| { kind: "automatic"; id: string; name: string; question: string; answer: string; source: ConceptSource }
+	| { kind: "graph"; id: string; name: string; statement: string; source?: ConceptSource };
+export interface StudyConceptPage extends StudyPage<StudyConcept> {
+	pending: number;
+	failed: number;
+	cardsUnavailable: boolean;
+}
 
 /** Additional read projections computed from the current native session. */
 export interface StudySourceNodeView {

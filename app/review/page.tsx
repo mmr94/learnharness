@@ -10,9 +10,10 @@ export async function generateMetadata() {
 }
 
 export default async function ReviewPage({ searchParams }: {
-	searchParams: Promise<{ session?: string | string[]; sheetId?: string | string[] }>;
+	searchParams: Promise<{ session?: string | string[]; sheetId?: string | string[]; minutes?: string | string[] }>;
 }) {
 	const query = await searchParams;
 	const first = (value: string | string[] | undefined) => Array.isArray(value) ? value[0] : value;
-	return <ReviewWorkspace initialSessionId={first(query.session)} sheetId={first(query.sheetId)} />;
+	return <ReviewWorkspace initialSessionId={first(query.session)} sheetId={first(query.sheetId)}
+		quickStart={query.minutes === "3" && query.session === undefined && query.sheetId === undefined} />;
 }

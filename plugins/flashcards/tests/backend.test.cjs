@@ -127,6 +127,72 @@ function harness(t, initialGraph = graph('p1')) {
   return h;
 }
 
+test('automatic imports survive uncertain delivery, learner edits and permanent deletion without resetting FSRS', async t => {
+  const h = harness(t);
+  const card = { id: 'one', chatId: 'session', messageId: 'message', notion: 'Ohm', question: 'Unité de résistance ?', answer: 'Ohm (Ω)' };
+  const send = (patch = {}) => h.call('import-automatic-card', { ...card, ...patch });
+  assert.deepEqual(await send(), { id: card.id });
+  assert.equal(h.state().decks.length, 1);
+  const first = h.state().propositions[0];
+  assert.equal(first.name, card.notion);
+  assert.deepEqual(first.cues[0].automaticSource, { id: card.id, chatId: card.chatId, messageId: card.messageId });
+  assert.equal((await h.call('review-readiness')).newAvailable, 1);
+  await h.grade({}, 3);
+  const graded = h.state().propositions[0];
+  await h.call('save-cue', { propositionId: first.id, cueId: first.cues[0].id, question: 'Question corrigée', answer: 'Réponse corrigée', version: graded.version });
+  const afterEdit = h.disk();
+  h.activate();
+  await send();
+  await send({ chatId: 'session-two', messageId: 'message-two', notion: 'Résistance' });
+  assert.deepEqual(h.disk(), afterEdit);
+  await assert.rejects(send({ answer: 'Différente' }), /different work/);
+  await send({ id: 'two', messageId: 'another', answer: '  Ohm (Ω) ' });
+  assert.deepEqual(h.disk().propositions, afterEdit.propositions);
+  assert.deepEqual(h.disk().reviews, afterEdit.reviews);
+  assert.deepEqual(await h.call('list-automatic-cards'), [{ ...card, question: 'Question corrigée', answer: 'Réponse corrigée' }]);
+  await h.call('delete-deck', { id: h.state().decks[0].id });
+  h.activate();
+  await send();
+  await send({ id: 'three' });
+  assert.equal(h.state().decks.length, 0);
+  assert.equal(h.state().propositions.length, 0);
+  assert.deepEqual(await h.call('list-automatic-cards'), []);
+  assert.deepEqual(h.disk().reviews, afterEdit.reviews);
+  assert.ok(!JSON.stringify(h.disk()).includes(card.question));
+  assert.equal(h.workers.starts, 0);
+});
+
+test('one automatic deck respects renames, the shared daily limit and unrelated decks with the same name', async t => {
+  const h = harness(t);
+  const card = { id: 'one', chatId: 'session', messageId: 'message', notion: 'Voltage', question: 'Q', answer: 'A' };
+  await h.call('create-deck', { name: 'Révisions automatiques' });
+  await h.call('import-automatic-card', card);
+  const d = h.state().decks[1];
+  assert.equal(d.name, 'Révisions automatiques');
+  await h.call('save-deck', { id: d.id, name: 'Mon cours', newLimit: 1 });
+  h.activate();
+  await h.call('import-automatic-card', { ...card, id: 'two', notion: 'Current', question: 'Q2' });
+  assert.equal(h.state().decks.length, 2);
+  assert.equal(h.state().decks[0].propositionIds.length, 0);
+  assert.equal(h.state().decks[1].name, 'Mon cours');
+  assert.equal(h.state().decks[1].propositionIds.length, 2);
+  assert.equal((await h.call('review-readiness')).newAvailable, 1);
+});
+
+test('automatic cards reject broken sources and reuse identical native content without changing it', async t => {
+  const h = harness(t), card = { id: 'one', chatId: 'session', messageId: 'message', notion: 'Voltage', question: 'Q', answer: 'A' };
+  for (const patch of [{ messageId: '' }, { question: ' ' }, { answer: 'x'.repeat(8001) }, { chatId: null }, { id: [] }]) {
+    await assert.rejects(h.call('import-automatic-card', { ...card, ...patch }));
+  }
+  assert.equal(h.state().revision, 0);
+  const { deckId } = await h.call('create-deck', { name: 'Manual', requestId: 'manual-deck' });
+  await h.call('create-card', { deckId, requestId: 'manual', name: 'Manual', question: card.question, answer: card.answer });
+  const before = h.state();
+  await h.call('import-automatic-card', card);
+  assert.deepEqual(h.state().propositions, before.propositions);
+  assert.deepEqual(h.state().decks, before.decks);
+});
+
 test('content deletion is global and permanent, preserves surviving schedules and history, and cleans only affected empty decks', async t => {
   const h = harness(t, graph('p1', 'p2'));
   await h.generate(cards('p1', 'Remove one', 'Remove two'), cards('p2', 'Keep'));
@@ -1142,6 +1208,8 @@ test('readiness deduplicates shared notions and simulates the native admission l
   assert.deepEqual(await h.call('review-readiness'), { duePropositions: 0, newAvailable: 1, nextDue: null });
   assert.deepEqual(await h.call('review-readiness', { deckIds: [a.id, b.id], propositionIds: ['shared'] }), { duePropositions: 0, newAvailable: 1, nextDue: null });
   assert.deepEqual(await h.call('review-readiness', { cueIds: [] }), { duePropositions: 0, newAvailable: 0, nextDue: null });
+  assert.equal((await h.call('review-readiness', { includeConcept: true })).concept, 'Fact shared');
+  assert.equal((await h.call('review-readiness', { includeConcept: true, cueIds: [] })).concept, undefined);
   assert.equal(fs.readFileSync(path.join(h.directory, 'flashcards.json'), 'utf8'), bytes);
   assert.equal(h.workers.starts, starts); assert.equal(h.catalogReads, catalogReads);
   random.mock.restore();
@@ -1149,6 +1217,7 @@ test('readiness deduplicates shared notions and simulates the native admission l
   await h.call('save-deck', { id: a.id, newLimit: 2 }); await h.call('save-deck', { id: b.id, newLimit: 0 });
   assert.equal((await h.call('review-readiness')).newAvailable, 2, 'a zero limit elsewhere does not block the admitting deck');
   assert.equal((await h.call('review-readiness', { deckIds: [b.id] })).newAvailable, 0);
+  assert.equal((await h.call('review-readiness', { includeConcept: true, deckIds: [b.id] })).concept, undefined);
 });
 
 test('readiness keeps due obligations uncapped and excludes archives, future cards and unselected learning pins', async t => {

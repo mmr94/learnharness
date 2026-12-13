@@ -35,7 +35,7 @@ Une connexion au serveur est nécessaire pour les conversations, les cartes et l
 
 Le code phase 2 inclut **un seul service worker de confiance**, servi directement par la passerelle au chemin exact `/learning-sw.js`. Il ne provient pas d’un runtime ou d’un plugin. La passerelle continue de refuser les autres enregistrements de service worker et ne transmet pas une autorisation arbitraire de scope issue du backend.
 
-Ce worker reçoit les messages push et affiche un texte générique français/anglais. Il n’intercepte pas les requêtes `fetch`, ne met en cache ni leçons, conversations, clés, réponses d’API ou payloads push, et n’exécute pas de synchronisation pédagogique silencieuse. La présence de ce script dans la distribution ne lui donne aucune souscription : l’utilisateur doit activer explicitement l’appareil.
+Ce worker reçoit les messages push et affiche par défaut un texte générique français/anglais. Il n’intercepte pas les requêtes `fetch`, ne met en cache ni leçons, conversations, clés, réponses d’API ou payloads push, et n’exécute pas de synchronisation pédagogique silencieuse. La présence de ce script dans la distribution ne lui donne aucune souscription : l’utilisateur doit activer explicitement l’appareil.
 
 L’origine du compte est une identité de sécurité durable ; elle ne doit jamais être réattribuée à une autre personne. Le login et le handoff de connexion utilisent `Clear-Site-Data: "cache"` afin de purger les réponses obsolètes sans supprimer automatiquement le worker et sa souscription. La **déconnexion explicite** purge cache et stockage (`"cache", "storage"`). Après déconnexion, vérifier l’état de l’appareil et le réactiver si le navigateur a supprimé son enregistrement. L’autorité côté serveur reste obligatoire même si un navigateur conserve un ancien worker.
 
@@ -62,7 +62,9 @@ Cette section décrit le **service de phase 2 déployé**, dont les contrôles H
 
 Accepter le calendrier n’autorise pas tous les appareils. Accepter la permission du navigateur ne remplace pas le calendrier enregistré. Un refus ou une révocation laisse les leçons et la liste de révisions utilisables. Les réglages peuvent désactiver les rappels ou retirer un appareil sans supprimer les cartes ni modifier FSRS. Il n’y a pas de demande automatique à l’ouverture du site.
 
-Le serveur ne programme un rappel que s’il existe des **propositions déjà dues**. La présence de nouvelles cartes disponibles ne suffit pas à provoquer une notification. La préparation et l’envoi n’appellent pas de modèle IA.
+Dans la refonte locale, un exercice déjà préparé par le coach, une carte à réviser ou une nouvelle carte disponible suffit à déclencher le rappel. Les trois cas partagent la limite d’un rappel programmé par appareil et par jour. Une première séance peut être proposée avant toute notation, dans la limite quotidienne du paquet. Le rappel ne déclenche aucun appel IA.
+
+À l’ouverture des réglages, LearnHarness peut proposer un horaire à partir des 50 dernières séances de révision avec au moins une carte notée, dans les 30 derniers jours. Il faut une demi-heure de départ plus fréquente que les autres sur trois jours distincts au minimum, dans le fuseau et les jours choisis, hors des heures calmes. Sélectionner la suggestion modifie seulement le brouillon. Il faut enregistrer pour changer le calendrier.
 
 ### Conditions sur les appareils
 
@@ -85,9 +87,11 @@ Les `PushSubscription` (endpoints et clés de chiffrement) et les clés VAPID pr
 
 L’envoi est limité à la fenêtre prévue, avec une durée de vie de transport **d’au plus deux heures**. Les réponses temporaires explicites peuvent être retentées de façon bornée ; une erreur réseau laissant l’acceptation incertaine n’est pas suivie d’un renvoi aveugle. Un redémarrage ne transforme pas une tentative `sending` non résolue en permission de doublon. Les abonnements expirés sont retirés et les tâches encore en attente réévaluées.
 
-Le service revalide les éléments dus avant l’envoi et annule un rappel devenu inutile. Un message déjà confié au transport peut néanmoins arriver après une révision faite sur un autre appareil : ne pas promettre son effacement. Une réponse HTTP 201 prouve l’acceptation par le service push, **pas sa livraison, son affichage ou une révision effectuée**. [RFC 8030 : fiabilité et expiration](https://datatracker.ietf.org/doc/html/rfc8030#section-7.4).
+Le service revérifie la disponibilité des cartes avant l’envoi et annule un rappel devenu inutile. Un message déjà confié au transport peut néanmoins arriver après une révision faite sur un autre appareil : ne pas promettre son effacement. Une réponse HTTP 201 prouve l’acceptation par le service push, **pas sa livraison, son affichage ou une révision effectuée**. [RFC 8030 : fiabilité et expiration](https://datatracker.ietf.org/doc/html/rfc8030#section-7.4).
 
-Le texte affiché ne contient ni titre personnel, erreur, réponse, leçon ou secret. Le clic ouvre le chemin fixe `/review` de la même origine ; aucune URL ou autorisation provenant du payload ne décide de la destination. Si la session a expiré, le login puis le handoff retrouvent cette destination interne après contrôle d’identité. L’état dû est rechargé, sans écraser le brouillon d’une autre leçon déjà ouverte.
+Dans la refonte locale, **Afficher la notion sur l’écran verrouillé** permet d’inclure le nom de la notion (64 caractères maximum) d’un exercice prêt ou, à défaut, d’une carte disponible. Ce choix concerne tous les appareils inscrits du profil. Les autres comptes et les anciens réglages restent discrets par défaut. Aucune réponse ou erreur n’est transmise. Les notifications de test restent génériques.
+
+Le clic ouvre `/coach` pour une séance préparée ou `/review` pour les cartes et les tests. Le worker n’accepte aucune URL du message. Si la session a expiré, le login puis le handoff retrouvent cette destination interne après contrôle d’identité. L’état dû est rechargé, sans écraser le brouillon d’une autre leçon déjà ouverte.
 
 Web Push n’est pas une alarme à la seconde. Le système, le réseau ou les permissions peuvent retarder ou empêcher l’affichage. Safari exige une notification visible ; le worker ne doit pas recevoir de push silencieux pour lancer FSRS ou un modèle. [Apple : envoi Web Push](https://developer.apple.com/documentation/usernotifications/sending-web-push-notifications-in-web-apps-and-browsers).
 

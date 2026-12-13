@@ -4,7 +4,7 @@ import vm from "node:vm";
 import { it } from "node:test";
 
 const source = fs.readFileSync(new URL("../public/learning-sw.js", import.meta.url), "utf8");
-function worker(windows: Array<{ url: string; focus?: () => Promise<unknown> }> = []) {
+function worker(windows: Array<{ url: string; postMessage?: (data: unknown) => void; focus?: () => Promise<unknown> }> = []) {
 	const handlers = new Map<string, (event: Record<string, unknown>) => void>();
 	const notifications: Array<{ title: string; options: Record<string, unknown> }> = [];
 	const opened: string[] = [];
@@ -56,6 +56,33 @@ it("only locale and known kind affect generic copy; all supplied content and URL
 	assert.equal(notification.options.tag, "learnharness-review-test");
 	assert.equal(notification.options.icon, "/icons/icon-192.png");
 	assert.doesNotMatch(JSON.stringify(notification), /PRIVATE|attacker|token/);
+});
+
+it("prepared sessions open only the fixed coach route and ignore foreign windows, URLs and bodies", async () => {
+	const w = worker([{ url: "https://bob.learning.example/coach", focus: async () => { throw Error("foreign account"); } }]);
+	await w.dispatch("push", { data: { json: () => ({ kind: "coach-reminder", href: "https://attacker.invalid", body: "PRIVATE" }) } });
+	const options = w.notifications[0]!.options;
+	assert.doesNotMatch(JSON.stringify(options), /attacker|PRIVATE/);
+	await w.dispatch("notificationclick", { notification: { close() {}, data: options.data } });
+	assert.deepEqual(w.opened, ["https://alice.learning.example/coach"]);
+});
+
+it("signals an existing coach without navigating away or forwarding private content", async () => {
+	const events: unknown[] = [];
+	const w = worker([{ url: "https://alice.learning.example/coach", focus: async () => events.push("focus"), postMessage: value => events.push(value) }]);
+	await w.dispatch("notificationclick", { notification: { close() {}, data: { coach: true, concept: "PRIVATE" } } });
+	assert.deepEqual(events, ["focus", "coach-reminder"]);
+	assert.deepEqual(w.opened, []);
+});
+
+it("lock-screen previews are plain bounded labels, never custom URLs, test content or private answers", async () => {
+	const w = worker();
+	for (const concept of ["Loi d’Ohm", "https://attacker.invalid", "Line\nBreak", "a".repeat(65)]) {
+		await w.dispatch("push", { data: { json: () => ({ kind: "study-reminder", concept, answer: "PRIVATE", href: "https://attacker.invalid" }) } });
+	}
+	await w.dispatch("push", { data: { json: () => ({ kind: "study-reminder-test", concept: "Private name" }) } });
+	assert.match(String(w.notifications[0]?.options.body), /Loi d’Ohm/);
+	assert.doesNotMatch(JSON.stringify(w.notifications), /PRIVATE|attacker|Line|aaaaaa|Private name/);
 });
 
 it("clicks open only the fixed same-origin review page and preserve an open lesson", async () => {

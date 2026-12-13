@@ -297,6 +297,21 @@ it("an invalid enabled schedule keeps the dialog and input intact instead of sav
 	assert.match(document.querySelector("[role='alert']")!.textContent!, /Check the reminder time/);
 }));
 
+it("lock-screen previews are a separate profile opt-in and do not enroll this device or enable the schedule", async () => settingsFixture(async f => {
+	await f.click("Configure reminders");
+	const preview = document.querySelector<HTMLButtonElement>("[aria-label='Show the concept on the lock screen']")!;
+	assert.equal(preview.getAttribute("aria-checked"), "false");
+	await act(async () => preview.click());
+	assert.equal((await f.api.status()).preferences.showConcept, undefined);
+	await f.submit();
+	const saved = (await f.api.status()).preferences;
+	assert.equal(saved.showConcept, true);
+	assert.equal(saved.enabled, false);
+	assert.equal(saved.timeHHmm, null);
+	assert.equal(f.calls.includes("permission"), false);
+	assert.equal(f.calls.includes("register-device"), false);
+}));
+
 it("saving a valid schedule uses its revision and only a separate explicit device action asks permission", async () => settingsFixture(async f => {
 	await f.click("Configure reminders");
 	await act(async () => document.querySelector<HTMLButtonElement>("[role='switch']")!.click());

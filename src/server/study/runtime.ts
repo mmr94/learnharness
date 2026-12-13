@@ -12,6 +12,9 @@ import { createStudyCardImportService } from "./card-import.ts";
 import { createStudyCheckpointCoordinator } from "./checkpoints.ts";
 import { createStudyCheckpointConfirmation } from "./confirmation.ts";
 import { createFlashcardsAdapter } from "./flashcards.ts";
+import { microPreferences } from "./micro-preferences.ts";
+import { listConcepts } from "./notions.ts";
+import type { submitCoachAnswer } from "./coach-runtime.ts";
 import { createStudyGenerationService } from "./generation.ts";
 import { createShortReviewService } from "./review.ts";
 import { buildStudySourceSnapshot, captureStudySource, inspectStudySource, listStudySourceNodes } from "./sources.ts";
@@ -32,7 +35,8 @@ export function createStudyRuntime() {
 	const reminders = createStudyReminderService({
 		directory: path.dirname(/* turbopackIgnore: true */ AUTH_FILE),
 		getAccountAuthority: createStudyReminderAuthorityReader(),
-		readiness: () => flashcards.readiness(),
+		readiness: includeConcept => flashcards.readiness({}, includeConcept),
+		coachReminder: async () => (await import("./coach-runtime.ts")).getCoachReminder(),
 	});
 	const checkpoints = createStudyCheckpointCoordinator({
 		directory: path.join(/* turbopackIgnore: true */ directory, "checkpoints"), chatStore, studyStore: store,
@@ -44,6 +48,12 @@ export function createStudyRuntime() {
 	let started = false;
 	let unsubscribe: (() => void) | undefined;
 	const runtime = {
+		async getCoachPlan() { return (await import("./coach-runtime.ts")).getCoachPlan(); },
+		async submitCoachAnswer(input: Parameters<typeof submitCoachAnswer>[0]) {
+			return (await import("./coach-runtime.ts")).submitCoachAnswer(input);
+		},
+		listConcepts,
+		microPreferences,
 		store, cards, reviews, reminders, generations, changed, validateSheetContent: validateStudySheetContent,
 		captureSource,
 		listSources(chatId: string): StudySourceList {

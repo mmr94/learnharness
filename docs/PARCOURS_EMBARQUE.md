@@ -94,7 +94,7 @@ Dans le code de phase 2, le tuteur peut proposer un checkpoint lié à un nœud 
 
 Le cycle implémenté relie checkpoint avec preuves → fiche → cartes → séance courte ; il peut accompagner les chapitres du parcours sans inventer leur validation. L’import de cartes réutilise Flashcards/FSRS sans remise à zéro. Les séances de 3 / 5 / 10 minutes comptent le temps actif, permettent une pause/reprise et ne notent jamais une carte automatiquement ; un acquittement incertain doit être réconcilié avant la suite. Le retour sur les erreurs et l’exercice de transfert restent des moyens de vérifier ce que les cartes seules ne démontrent pas.
 
-Les rappels Web Push sont implémentés en phase 2 mais non activés sur un appareil réel par les tests : calendrier choisi et permission de chaque appareil sont deux accords séparés. Ils ouvrent la page de révision après authentification et ne notifient que les cartes déjà dues. Leur livraison physique n’est pas garantie ni encore vérifiée. La version web ne fournit pas de cache pédagogique hors ligne. Voir [PWA.md](PWA.md) et le bilan intégré [STUDY_VALIDATION.md](STUDY_VALIDATION.md).
+Les rappels Web Push sont implémentés en phase 2 mais non activés sur un appareil réel par les tests : calendrier choisi et permission de chaque appareil sont deux accords séparés. Ils ouvrent la page de révision après authentification et signalent les cartes à réviser ou les nouvelles cartes disponibles dans la limite quotidienne du paquet. Leur livraison physique n’est pas garantie ni encore vérifiée. La version web ne fournit pas de cache pédagogique hors ligne. Voir [PWA.md](PWA.md) et le bilan intégré [STUDY_VALIDATION.md](STUDY_VALIDATION.md).
 
 ## Validation encore nécessaire
 
