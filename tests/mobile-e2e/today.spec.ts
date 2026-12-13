@@ -31,6 +31,35 @@ for (const locale of ["fr", "en"] as const) {
 			await expect(page.getByRole("heading", { name: tr("Today"), level: 1, exact: true })).toBeVisible();
 		});
 
+		test("keeps a manual scroll towards Today when the keyboard resizes", async ({ page }) => {
+			const pane = page.getByTestId("mobile-today").locator("..");
+			const editor = page.locator("[data-attachment-composer] [contenteditable=true]");
+			const keyboard = (height: number) => page.evaluate(height => {
+				const viewport = window.visualViewport!;
+				Object.defineProperty(viewport, "height", { configurable: true, value: height });
+				viewport.dispatchEvent(new Event("resize"));
+			}, height);
+			await editor.fill("1\n2\n3\n4\n5\n6");
+			await keyboard(320);
+			await expect.poll(() => pane.evaluate(el => el.clientHeight)).toBeLessThanOrEqual(320);
+			await expect.poll(() => pane.evaluate(el => el.scrollTop)).toBeGreaterThan(0);
+			// Playwright WebKit has no native swipe. Simulate the gesture and the
+			// scroll it produces without blurring the still-active composer.
+			await pane.evaluate(el => {
+				for (const type of ["touchstart", "touchmove"]) el.dispatchEvent(new Event(type, { bubbles: true }));
+				el.scrollTop = 0;
+				el.dispatchEvent(new Event("touchend", { bubbles: true }));
+			});
+			const before = await pane.evaluate(el => el.clientHeight);
+			await keyboard(290);
+			await expect.poll(() => pane.evaluate(el => el.clientHeight)).toBeLessThan(before);
+			await expect(editor).toBeFocused();
+			expect(await pane.evaluate(el => el.scrollTop)).toBe(0);
+			await editor.blur();
+			await editor.focus();
+			await expect.poll(() => pane.evaluate(el => el.scrollTop)).toBeGreaterThan(0);
+		});
+
 		test("starts a three-minute review and keeps reveal and all ratings in reach", async ({ page }) => {
 			const budgets: number[] = [];
 			page.on("request", request => {

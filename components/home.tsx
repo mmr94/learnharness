@@ -133,10 +133,26 @@ export function Home({
 			else if (box.top < view.top + 8) pane.scrollTop += box.top - view.top - 8;
 		};
 		const observer = new ResizeObserver(reveal);
-		observer.observe(pane);
-		observer.observe(field);
-		field.addEventListener("focus", reveal);
-		return () => { observer.disconnect(); field.removeEventListener("focus", reveal); };
+		const followKeyboard = () => {
+			observer.observe(pane);
+			observer.observe(field);
+			reveal();
+		};
+		// Safari can resize the viewport while a swipe dismisses the keyboard.
+		// Let the gesture own the scroll position until the next focus.
+		const stopFollowing = () => observer.disconnect();
+		if (document.activeElement === field) followKeyboard();
+		field.addEventListener("focus", followKeyboard);
+		field.addEventListener("blur", stopFollowing);
+		pane.addEventListener("touchmove", stopFollowing, { passive: true, capture: true });
+		pane.addEventListener("wheel", stopFollowing, { passive: true, capture: true });
+		return () => {
+			stopFollowing();
+			field.removeEventListener("focus", followKeyboard);
+			field.removeEventListener("blur", stopFollowing);
+			pane.removeEventListener("touchmove", stopFollowing, true);
+			pane.removeEventListener("wheel", stopFollowing, true);
+		};
 	}, [today]);
 	// The chain table is CONTROLLED off this id set (the lifted pick).
 	const pickedIds = useMemo(() => new Set(practiceProps.map((p) => p.id)), [practiceProps]);
