@@ -19,7 +19,7 @@ function fixture(cards = 4) {
 	const directory = path.join(root, "reviews");
 	let now = Date.UTC(2026, 10, 29, 12), serial = 0, calls = 0, reveals = 0, applied = 0;
 	let failure: "none" | "before" | "after" | "always" = "none";
-	const tickets = new Map<string, number>(), receipts = new Map<string, { ticketId: string; rating: number }>();
+	const tickets = new Map<string, number>(), receipts = new Map<string, { ticketId: string; rating: number; quizCorrect?: boolean }>();
 	const available = Array.from({ length: cards }, (_, i) => i + 1);
 	const flashcards = {
 		async next(scope: unknown) {
@@ -37,9 +37,9 @@ function fixture(cards = 4) {
 			if (!tickets.has(ticketId)) throw nativeError("FLASHCARDS_REVIEW_EXPIRED");
 			return { answer: `Answer ${tickets.get(ticketId)}`, intervals: { 1: 60_000, 2: 120_000, 3: 86_400_000, 4: 172_800_000 } };
 		},
-		async rate(input: { ticketId: string; rating: 1 | 2 | 3 | 4; requestId: string }) {
+		async rate(input: { ticketId: string; rating: 1 | 2 | 3 | 4; requestId: string; quizCorrect?: boolean }) {
 			const receipt = receipts.get(input.requestId);
-			if (receipt) { assert.equal(receipt.ticketId, input.ticketId); assert.equal(receipt.rating, input.rating); return { ok: true as const }; }
+			if (receipt) { assert.deepEqual(receipt, input); return { ok: true as const }; }
 			if (failure === "before" || failure === "always") { if (failure === "before") failure = "none"; throw new Error("secret provider detail must never be returned"); }
 			if (!tickets.has(input.ticketId)) throw nativeError("FLASHCARDS_REVIEW_EXPIRED");
 			applied++; receipts.set(input.requestId, input); tickets.delete(input.ticketId); available.shift();
@@ -55,7 +55,7 @@ function fixture(cards = 4) {
 	const act = (state: ShortReviewSession, command: ReviewAction, target = service) => target.act(state.id,
 		{ ...command, expectedRevision: state.revision, requestId: `request_${++request}` });
 	return {
-		root, directory, service, make, act, flashcards,
+		root, directory, service, make, act, flashcards, receipts,
 		advance(ms: number) { now += ms; },
 		clock: () => now,
 		fail(mode: typeof failure) { failure = mode; },
@@ -320,10 +320,12 @@ describe("mixed quiz and native short reviews", () => {
 		assert.equal(again.counts.reviewed, 0);
 		const rated = await f.act(again, { action: "rate", rating: 2 });
 		assert.equal(f.applied, 1);
+		assert.equal([...f.receipts.values()][0]?.quizCorrect, false);
 		assert.equal(rated.counts.hard, 1);
 		const classic = await f.act(rated, { action: "next" });
 		assert.equal(classic.current?.quiz, undefined);
 		await assert.rejects(f.act(classic, { action: "reveal", choice: 0 }), isError("invalid-input"));
+		await assert.rejects(f.act(classic, { action: "reveal", value: "4" }), isError("invalid-input"));
 		assert.equal((await f.act(classic, { action: "reveal" })).current?.answer, "Answer 2");
 	}));
 
@@ -335,7 +337,7 @@ describe("mixed quiz and native short reviews", () => {
 			body: JSON.stringify({ expectedRevision: state.revision, requestId: "answer", action: "reveal", ...payload }),
 		}));
 		for (const payload of [{}, { choice: null }, { choice: false }, { choice: "0" }, { choice: -1 }, { choice: 1.5 },
-			{ choice: 3 }, { choice: 4 }, { choice: 0, correctIndex: 0 }, { action: "heartbeat", choice: 1 }]) {
+			{ choice: 3 }, { choice: 4 }, { value: "4" }, { choice: 0, value: "4" }, { choice: 0, correctIndex: 0 }, { action: "heartbeat", choice: 1 }]) {
 			const rejected = await send(payload);
 			assert.equal(rejected.status, 400, JSON.stringify(payload));
 			assert.doesNotMatch(await rejected.text(), /correctIndex|positive divisors/);
@@ -404,6 +406,119 @@ describe("mixed quiz and native short reviews", () => {
 });
 
 const prepareInput = { budgetMinutes: 3 as const, requestId: "prepare", scope: { deckIds: ["deck_one"] } };
+
+const numeric: StoredReviewQuiz = {
+	kind: "numeric", level: "apply", prompt: "Potential at B?", hint: "Check the sign.", choices: [],
+	unit: "V", correctValue: "-1.2", explanation: "Subtract the reference potential.",
+};
+
+async function present(f: ReturnType<typeof fixture>, quiz: StoredReviewQuiz) {
+	const service = f.make("runtime_a", async () => ({ [firstCardHash]: quiz }));
+	return f.act(await service.start(prepareInput), { action: "next" }, service);
+}
+
+describe("adaptive short review answers", () => {
+	it("keeps the decimal key private, validates the HTTP payload, and replays the exact submission", () => withFixture(async f => {
+		const state = await present(f, numeric);
+		assert.deepEqual(state.current?.quiz, { kind: "numeric", level: "apply", prompt: numeric.prompt, choices: [], hint: numeric.hint, unit: "V" });
+		assert.doesNotMatch(JSON.stringify(state), /correctValue|enteredValue|isCorrect|explanation|Subtract|Question 1|Answer 1/);
+		const http = createStudyHttpResponse({ getRuntime: () => ({ reviews: f.service, changed() {} } as unknown as StudyRuntime) });
+		const send = (payload: object) => http(new Request(`http://localhost/api/study/reviews/${state.id}/actions`, {
+			method: "POST", headers: { Origin: "http://localhost", "x-learnharness-study": "1", "Content-Type": "application/json" },
+			body: JSON.stringify({ expectedRevision: state.revision, requestId: "answer", action: "reveal", ...payload }),
+		}));
+		for (const bad of [{}, { choice: 1 }, { value: 1 }, { value: null }, { value: "1 V" }, { value: "1e9" },
+			{ value: "2", choice: 0 }, { action: "pause", value: "2" }, { value: "2", isCorrect: true }, { value: "2", quizCorrect: true }]) {
+			assert.equal((await send(bad)).status, 400, JSON.stringify(bad));
+		}
+		assert.equal(f.reveals, 0);
+		const submitted = { value: "−1,20" };
+		const accepted = await send(submitted);
+		assert.equal(accepted.status, 200);
+		const answered = await accepted.json() as ShortReviewSession;
+		assert.deepEqual(answered.current?.quiz, { ...numeric, enteredValue: submitted.value, isCorrect: true });
+		assert.deepEqual(await (await send(submitted)).json(), answered);
+		assert.equal((await send({ value: "2" })).status, 409);
+		await assert.rejects(f.act(answered, { action: "reveal", value: "3" }), isError("request-conflict"));
+		const resumed = await f.act(await f.act(answered, { action: "pause" }), { action: "resume" });
+		assert.deepEqual(resumed.current, answered.current);
+		assert.equal(f.reveals, 1);
+		assert.equal(f.applied, 0);
+		await f.act(resumed, { action: "rate", rating: 2 });
+		assert.equal([...f.receipts.values()][0]?.quizCorrect, true);
+	}));
+
+	it("retains an incorrect result even when marked Easy and a lost acknowledgment requires reconciliation", () => withFixture(async f => {
+		const state = await present(f, numeric);
+		const answered = await f.act(state, { action: "reveal", value: "1,2" });
+		assert.equal(answered.current?.quiz?.isCorrect, false);
+		f.fail("after");
+		const pending = await f.act(answered, { action: "rate", rating: 4 });
+		assert.ok(pending.pendingRating?.uncertain);
+		assert.equal(f.receipts.get(pending.pendingRating.requestId)?.quizCorrect, false);
+		assert.equal(f.receipts.get(pending.pendingRating.requestId)?.rating, 4);
+		const fresh = f.make("runtime_b");
+		const result = await f.act(await fresh.get(state.id), { action: "reconcile" }, fresh);
+		assert.equal(result.counts.easy, 1);
+		assert.equal(f.applied, 1);
+	}));
+
+	it("retries pre-upgrade pending QCM ratings without changing the saved native request", () => withFixture(async f => {
+		const { state, quiz } = await startQuiz(f);
+		const answered = await f.act(state, { action: "reveal", choice: quiz.choices.indexOf("Five") });
+		f.fail("after");
+		const pending = await f.act(answered, { action: "rate", rating: 3 });
+		const receipt = f.receipts.get(pending.pendingRating!.requestId)!;
+		assert.equal(receipt.quizCorrect, true);
+		const file = path.join(f.directory, `${state.id}.json`);
+		const record = JSON.parse(fs.readFileSync(file, "utf8"));
+		record.pendingRating.quizCorrect = false;
+		fs.writeFileSync(file, JSON.stringify(record));
+		await assert.rejects(f.service.get(state.id), isError("storage-invalid"));
+		// Before adaptive quizzes neither the receipt nor pending request
+		// carried objective correctness. Native replay requires exact equality.
+		delete record.pendingRating.quizCorrect;
+		delete receipt.quizCorrect;
+		fs.writeFileSync(file, JSON.stringify(record));
+		const fresh = f.make("runtime_b");
+		const result = await f.act(await fresh.get(state.id), { action: "reconcile" }, fresh);
+		assert.equal(result.counts.good, 1);
+		assert.equal(f.applied, 1);
+	}));
+
+	it("reveals a self-comparison solution only on demand and records no invented correctness", () => withFixture(async f => {
+		const explain: StoredReviewQuiz = {
+			kind: "explain", level: "challenge", prompt: "Explain the reading.", choices: [], solution: "The switch is open.",
+			hint: "Follow the circuit.", explanation: "The path to ground is interrupted.",
+		};
+		const state = await present(f, explain);
+		assert.equal(state.current?.quiz?.kind, "explain");
+		assert.doesNotMatch(JSON.stringify(state), /solution|explanation|switch is open|ground|Answer 1/);
+		await assert.rejects(f.act(state, { action: "reveal", value: "5" }), isError("invalid-input"));
+		await assert.rejects(f.act(state, { action: "reveal", choice: 0 }), isError("invalid-input"));
+		const answered = await f.act(state, { action: "reveal" });
+		assert.deepEqual(answered.current?.quiz, explain);
+		assert.deepEqual((await f.service.get(state.id)).current, answered.current);
+		assert.equal(f.applied, 0);
+		await f.act(answered, { action: "rate", rating: 3 });
+		assert.equal(f.applied, 1);
+		assert.equal(Object.hasOwn([...f.receipts.values()][0]!, "quizCorrect"), false);
+	}));
+
+	it("rejects numeric submissions planted in a batch or inconsistent with a saved reveal", () => withFixture(async f => {
+		const rejected = await present(f, { ...numeric, enteredValue: "42" });
+		assert.equal(rejected.current?.quizUnavailable, true);
+		assert.equal(rejected.current?.quiz, undefined);
+		await f.act(rejected, { action: "finish" });
+		const { state } = await startQuiz(f);
+		const file = path.join(f.directory, `${state.id}.json`);
+		const record = JSON.parse(fs.readFileSync(file, "utf8"));
+		record.current.quiz = { ...numeric, enteredValue: "42" };
+		fs.writeFileSync(file, JSON.stringify(record));
+		await assert.rejects(f.service.get(state.id), isError("storage-invalid"));
+	}));
+});
+
 const verified = { [firstCardHash]: question, ["b".repeat(64)]: { ...question, prompt: "Unseen second question" } };
 function pendingBatch() {
 	let resolve!: (value: typeof verified) => void;

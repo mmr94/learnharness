@@ -34,7 +34,7 @@ const start = { budgetMinutes: 3, requestId: "quiz_start" } as const;
 
 function assertUnanswered(session: unknown) {
 	const publicView = JSON.stringify(session);
-	assert.doesNotMatch(publicView, /"correctIndex"|"selectedIndex"|"explanation"|"answer"|"contentHash"|"propositionName"/);
+	assert.doesNotMatch(publicView, /"correctIndex"|"selectedIndex"|"correctValue"|"enteredValue"|"isCorrect"|"solution"|"explanation"|"answer"|"contentHash"|"propositionName"/);
 	for (const text of [quiz.explanation, explanation, answer]) assert(!publicView.includes(text));
 }
 
@@ -65,11 +65,13 @@ async function nativeProfile(t: TestContext, root: string, enabled = true) {
 	const faux = createFauxCore({});
 	const { provider, id } = faux.getModel();
 	const prompts: string[] = [];
-	const results = [{ items: [{ source: 0, quiz }] }, { items: [{ source: 0, correct: quiz.correct, explanation }] }];
-	faux.setResponses(results.map(result => context => {
-		prompts.push(JSON.stringify(context.messages));
-		return fauxAssistantMessage([fauxToolCall("submit_result", result)], { stopReason: "toolUse" });
-	}));
+	function submissions(...results: Parameters<typeof fauxToolCall>[1][]) {
+		faux.setResponses(results.map(result => context => {
+			prompts.push(JSON.stringify(context.messages));
+			return fauxAssistantMessage([fauxToolCall("submit_result", result)], { stopReason: "toolUse" });
+		}));
+	}
+	submissions({ items: [{ source: 0, quiz }] }, { items: [{ source: 0, correct: quiz.correct, explanation }] });
 	const prepareQuizzes = t.mock.fn(createVariantPreparation({
 		directory, flashcards, enabled: () => enabled, authority: () => "local", backgroundAllowed: () => true,
 		inferenceDeps: {
@@ -85,19 +87,67 @@ async function nativeProfile(t: TestContext, root: string, enabled = true) {
 	}));
 	let now = Date.now();
 	const service = createShortReviewService({ directory: join(directory, "reviews"), flashcards, prepareQuizzes, now: () => now });
-	async function begin() {
-		const session = await service.start(start);
+	async function begin(prompt = quiz.prompt, requestId: string = start.requestId) {
+		const input = { ...start, requestId };
+		const index = prepareQuizzes.mock.callCount();
+		const session = await service.start(input);
 		assertUnanswered(session);
-		assert.equal((await service.start(start)).id, session.id);
-		assert.equal(prepareQuizzes.mock.callCount(), 1);
+		assert.equal((await service.start(input)).id, session.id);
+		assert.equal(prepareQuizzes.mock.callCount(), index + 1);
 		// Generation runs outside the service queue. Wait for this specific job,
 		// then read its durable session without relying on wall-clock delays.
-		const batch = await prepareQuizzes.mock.calls[0]!.result;
-		if (enabled) assert.equal(Object.values(batch ?? {})[0]?.prompt, quiz.prompt);
+		const batch = await prepareQuizzes.mock.calls[index]!.result;
+		if (enabled) assert.equal(Object.values(batch ?? {})[0]?.prompt, prompt);
 		return service.get(session.id);
 	}
-	return { flashcards, host, service, begin, prompts, calls: () => faux.state.callCount, advance: (ms: number) => { now += ms; } };
+	return { flashcards, host, service, begin, submissions, prompts, calls: () => faux.state.callCount, advance: (ms: number) => { now += ms; } };
 }
+
+test("a missed calculation followed by Easy keeps its native due date but prompts both passes to reinforce", async t => {
+	const { service, begin, submissions, flashcards, prompts, calls, advance } = await nativeProfile(t, join(profile, "adaptive"));
+	const numeric = { kind: "numeric", unit: "ms", prompt: "Une liaison prend 2 ms puis la suivante 3,5 ms. Quelle durée au total ?",
+		correct: "5.5", hint: "Les deux transmissions se suivent.", explanation: "Les deux durées se cumulent." };
+	const explain = { kind: "explain", prompt: "Pourquoi retenir le trajet le plus long ne suffit-il pas pour deux trajets successifs ?",
+		correct: "Le second ne commence qu’après le premier.", hint: "Trace la chronologie.", explanation: "Les trajets ne se recouvrent pas." };
+	const solution = "Il faut compter les deux étapes car elles se déroulent l’une après l’autre.";
+	submissions(
+		{ items: [{ source: 0, quiz: numeric }] },
+		{ items: [{ source: 0, correct: "5,50", explanation: "La somme de 2 ms et de 3,5 ms vaut 5,5 ms." }] },
+		{ items: [{ source: 0, quiz: explain }] },
+		{ items: [{ source: 0, correct: solution, explanation: "Les délais s’additionnent." }] },
+	);
+	let session = await begin(numeric.prompt);
+	session = await service.act(session.id, { action: "next", expectedRevision: session.revision, requestId: "numeric_next" });
+	assertUnanswered(session);
+	assert.equal(session.current?.quiz?.level, "apply");
+	assert.equal(session.current?.quiz?.kind, "numeric");
+	session = await service.act(session.id, { action: "reveal", value: "7,125", expectedRevision: session.revision, requestId: "numeric_reveal" });
+	assert.equal(session.current?.quiz?.isCorrect, false);
+	session = await service.act(session.id, { action: "rate", rating: 4, expectedRevision: session.revision, requestId: "numeric_easy" });
+	assert.equal(session.counts.easy, 1);
+	await service.act(session.id, { action: "finish", expectedRevision: session.revision, requestId: "numeric_finish" });
+	const { schedule } = (await flashcards.getState()).propositions[0]!;
+	assert.equal(schedule.reps, 1);
+	assert.deepEqual(await flashcards.previewQuizSources(), []);
+	advance(schedule.due - Date.now());
+	t.mock.method(Date, "now", () => schedule.due);
+	session = await begin(explain.prompt, "reinforce_start");
+	session = await service.act(session.id, { action: "next", expectedRevision: session.revision, requestId: "reinforce_next" });
+	assertUnanswered(session);
+	assert.equal(session.current?.quiz?.level, "reinforce");
+	assert.equal(session.current?.quiz?.kind, "explain");
+	session = await service.act(session.id, { action: "reveal", expectedRevision: session.revision, requestId: "reinforce_reveal" });
+	assert.equal(session.current?.quiz?.solution, solution);
+	assert.equal(session.current?.quiz?.isCorrect, undefined);
+	assert.deepEqual((await flashcards.getState()).propositions[0]!.schedule, schedule);
+	assert.equal(calls(), 4);
+	for (const [index, prompt] of prompts.entries()) {
+		assert.ok(prompt.includes(index < 2 ? "apply" : "reinforce"));
+		if (index >= 2) assert.ok(prompt.includes(numeric.prompt), "the previous question remains available for deduplication");
+		assert.doesNotMatch(prompt, /7,125|quizCorrect|rating|schedule|contentHash|numeric_easy/);
+	}
+	assert.ok(!prompts[1]!.includes(numeric.correct) && !prompts[3]!.includes(explain.correct), "the verifier solves both tasks blind");
+});
 
 test("on-demand practice shows only checked choices, preserves them across pause and requires an explicit native rating", async t => {
 	const { service, begin, prompts, calls, flashcards, advance } = await nativeProfile(t, data);

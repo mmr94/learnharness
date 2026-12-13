@@ -1,4 +1,5 @@
 import type { ShortReviewCommand, ShortReviewMinutes, ShortReviewSession, ShortReviewSummary, StartShortReviewInput } from "@/src/core";
+import { isReviewNumber } from "@/src/core";
 import type { ReviewReadiness, ReviewSelection, ShortReviewApi } from "./api";
 
 type ReviewAction = ShortReviewCommand["action"];
@@ -141,21 +142,24 @@ export function createShortReviewController({ api, selection = {}, now = Date.no
 		}
 	}
 
-	async function act(action: ReviewAction, fields: { rating?: 1 | 2 | 3 | 4; reason?: "user" | "hidden"; choice?: number } = {}, keepalive = false) {
+	async function act(action: ReviewAction, fields: { rating?: 1 | 2 | 3 | 4; reason?: "user" | "hidden"; choice?: number; value?: string } = {}, keepalive = false) {
 		if (state.busy || state.pending || !state.session) return null;
 		if (action === "reveal") {
 			const card = state.session.current;
 			if (!card || card.revealed || card.needsRefresh || state.session.status !== "active" || state.session.pendingRating) return null;
-			const { choice } = fields;
-			if (card.quiz) {
-				if (choice === undefined || !Number.isInteger(choice) || choice < 0 || choice >= card.quiz.choices.length) return null;
-			} else if (choice !== undefined) return null;
+			const { choice, value } = fields;
+			if (card.quiz?.kind === "numeric") {
+				if (choice !== undefined || !isReviewNumber(value)) return null;
+			} else if (card.quiz && card.quiz.kind !== "explain") {
+				if (value !== undefined || choice === undefined || !Number.isInteger(choice) || choice < 0 || choice >= card.quiz.choices.length) return null;
+			} else if (choice !== undefined || value !== undefined) return null;
 		}
 		const base = { expectedRevision: state.session.revision, requestId: requestId() };
 		const command: ShortReviewCommand = action === "rate" ? { ...base, action, rating: fields.rating! }
 			: action === "pause" ? { ...base, action, reason: fields.reason }
 				: action === "reveal" && fields.choice !== undefined ? { ...base, action, choice: fields.choice }
-					: { ...base, action };
+					: action === "reveal" && fields.value !== undefined ? { ...base, action, value: fields.value }
+						: { ...base, action };
 		return submit({ kind: "act", id: state.session.id, command }, keepalive);
 	}
 

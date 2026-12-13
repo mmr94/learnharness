@@ -33,21 +33,86 @@ export interface ReviewDiagram {
 	labels: [number, number, string][];
 }
 
-interface ReviewQuiz {
+export type ReviewLevel = "reinforce" | "apply" | "challenge";
+
+interface ReviewQuizBase {
 	prompt: string;
 	choices: string[];
 	hint: string;
 	diagram?: ReviewDiagram;
-	/** Zero-based. These fields are absent until the learner answers. */
-	selectedIndex?: number;
-	correctIndex?: number;
+	level?: ReviewLevel;
 	explanation?: string;
 }
 
-/** Private snapshot of the shuffled choices, including the answer key. */
-export interface StoredReviewQuiz extends ReviewQuiz {
-	correctIndex: number;
-	explanation: string;
+interface ChoiceQuiz extends ReviewQuizBase {
+	/** Legacy sessions and hand-authored quizzes have no discriminator. */
+	kind?: "choice";
+	selectedIndex?: number;
+	correctIndex?: number;
+	unit?: never;
+	correctValue?: never;
+	enteredValue?: never;
+	isCorrect?: never;
+	solution?: never;
+}
+
+interface NumericQuiz extends ReviewQuizBase {
+	kind: "numeric";
+	unit: string;
+	correctValue?: string;
+	enteredValue?: string;
+	isCorrect?: boolean;
+	selectedIndex?: never;
+	correctIndex?: never;
+	solution?: never;
+}
+
+interface ExplanationQuiz extends ReviewQuizBase {
+	kind: "explain";
+	solution?: string;
+	selectedIndex?: never;
+	correctIndex?: never;
+	unit?: never;
+	correctValue?: never;
+	enteredValue?: never;
+	isCorrect?: never;
+}
+
+/** Public answers, solutions and explanations are absent until reveal. */
+export type ReviewQuiz = ChoiceQuiz | NumericQuiz | ExplanationQuiz;
+
+/** Private snapshot with the answer key. Numeric correctness is derived at reveal. */
+export type StoredReviewQuiz = { explanation: string } & (
+	| (ChoiceQuiz & { correctIndex: number })
+	| (NumericQuiz & { correctValue: string; isCorrect?: never })
+	| (ExplanationQuiz & { solution: string })
+);
+
+export const isReviewNumber = (value: unknown): value is string =>
+	typeof value === "string" && value.length <= 32 && /^[+−-]?(?:\d+|\d*[.,]\d+)$/u.test(value);
+
+/** Compare decimal strings exactly, even beyond IEEE 754 precision. */
+function canonicalDecimal(value: string) {
+	const [whole, fraction = ""] = value.replace(/^[+−-]/u, "").split(/[.,]/u);
+	const integer = whole!.replace(/^0+/, "") || "0";
+	const digits = fraction.replace(/0+$/, "");
+	const negative = /^[−-]/u.test(value) && (integer !== "0" || digits !== "");
+	return (negative ? "-" : "") + integer + "." + digits;
+}
+
+export function sameReviewNumber(a: string, b: string): boolean {
+	return isReviewNumber(a) && isReviewNumber(b) && canonicalDecimal(a) === canonicalDecimal(b);
+}
+
+/** An explanation is self-assessed. Only submitted choices or values have a score. */
+export function reviewQuizCorrect(quiz: StoredReviewQuiz | undefined): boolean | undefined {
+	if (!quiz || quiz.kind === "explain") return;
+	if (quiz.kind === "numeric") {
+		if (quiz.enteredValue === undefined) return;
+		return sameReviewNumber(quiz.enteredValue, quiz.correctValue);
+	}
+	if (quiz.selectedIndex === undefined) return;
+	return quiz.selectedIndex === quiz.correctIndex;
 }
 
 export const isShortReviewChoice = (value: unknown): value is number =>
@@ -76,11 +141,25 @@ function isDiagram(value: unknown): value is ReviewDiagram {
 }
 
 export function isStoredReviewQuiz(value: unknown): value is StoredReviewQuiz {
-	if (!onlyKeys(value, ["prompt", "choices", "hint", "diagram", "correctIndex", "explanation", "selectedIndex"])
+	if (typeof value !== "object" || value === null) return false;
+	const kind = "kind" in value ? value.kind : undefined;
+	const fields = kind === "numeric" ? ["unit", "correctValue", "enteredValue"]
+		: kind === "explain" ? ["solution"] : ["correctIndex", "selectedIndex"];
+	if (!onlyKeys(value, ["kind", "level", "prompt", "choices", "hint", "diagram", "explanation", ...fields])
 		|| !text(value.prompt, 500) || !text(value.hint, 500) || !text(value.explanation, 1200)
+		|| (value.level !== undefined && value.level !== "reinforce" && value.level !== "apply" && value.level !== "challenge")
+		|| !Array.isArray(value.choices)
 		|| (value.diagram !== undefined && !isDiagram(value.diagram))) return false;
+	if (kind === "numeric") {
+		return value.choices.length === 0 && isReviewNumber(value.correctValue)
+			&& (value.enteredValue === undefined || isReviewNumber(value.enteredValue))
+			&& typeof value.unit === "string" && value.unit.length <= 24 && value.unit === value.unit.trim()
+			&& !/[\p{C}\p{Zl}\p{Zp}<>`]/u.test(value.unit);
+	}
+	if (kind === "explain") return value.choices.length === 0 && text(value.solution, 1200);
+	if (kind !== undefined && kind !== "choice") return false;
 	const { choices, correctIndex, selectedIndex } = value;
-	if (!Array.isArray(choices) || choices.length < 2 || choices.length > 4
+	if (choices.length < 2 || choices.length > 4
 		|| !isShortReviewChoice(correctIndex) || correctIndex >= choices.length
 		|| (selectedIndex !== undefined && (!isShortReviewChoice(selectedIndex) || selectedIndex >= choices.length))) return false;
 	const distinct = new Set<string>();
@@ -162,7 +241,7 @@ export type ShortReviewCommand = ShortReviewCommandBase & (
 	| { action: "pause"; reason?: "user" | "hidden" }
 	| { action: "resume" }
 	| { action: "next" }
-	| { action: "reveal"; choice?: number }
+	| { action: "reveal"; choice?: number; value?: string }
 	| { action: "rate"; rating: ShortReviewRating }
 	| { action: "reconcile" }
 	| { action: "finish" }

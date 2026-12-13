@@ -111,3 +111,84 @@ test("no approval on abstention, disagreement, duplicate verdicts, untrusted met
 	]) assert.deepEqual(readQuizCheck({ items }, drafts), []);
 	assert.deepEqual(readQuizCheck({ items: [check], approved: true }, drafts), []);
 });
+
+const numeric = {
+	kind: "numeric", correct: "2.5", unit: "V",
+	prompt: "Quelle tension mesure-t-on en A par rapport à la masse ?",
+	diagram: { kind: "divider", labels: ["fr", "5 V", "10 kΩ", "10 kΩ"] },
+	hint: "Compare les deux résistances.", explanation: "Le montage divise la tension par deux.",
+};
+const explain = {
+	kind: "explain", correct: "Le rappel fixe le potentiel de la broche.",
+	prompt: "Pourquoi cette entrée change-t-elle de comportement si tu enlèves la résistance ?",
+	diagram: { kind: "pull-up", labels: ["fr", "3,3 V", "10 kΩ", "open"] },
+	hint: "Cherche un chemin vers un potentiel défini.", explanation: "Le bouton est ouvert.",
+};
+
+test("the mixed batch preserves server levels and circuit information, without leaking either solution", () => {
+	const cards = [
+		{ ...card, level: "reinforce" as const },
+		{ notion: "Pont diviseur", question: "Comment déterminer la sortie ?", answer: "Appliquer la loi du diviseur.", previous: [], level: "apply" as const },
+		{ notion: "GPIO", question: "Que fait un rappel au positif ?", answer: "Il fixe le niveau haut.", previous: [], level: "challenge" as const },
+	];
+	const items = [{ source: 0, quiz: { ...quiz, kind: "choice" } }, { source: 1, quiz: numeric }, { source: 2, quiz: explain }];
+	const draftContext = quizDraftContext(cards);
+	assert.ok(checkPluginSchema(draftContext.tools[0]!.parameters, { items }));
+	const drafts = readQuizDraft({ items }, cards);
+	assert.deepEqual(drafts.map(draft => draft.quiz.kind), ["choice", "numeric", "explain"]);
+	assert.deepEqual(drafts.map(draft => draft.quiz.level), cards.map(c => c.level));
+	const verifier = quizCheckContext(cards, drafts);
+	for (const context of [draftContext, verifier]) {
+		const parsed = JSON.parse(context.messages[0]!.content).items;
+		for (const [source, c] of cards.entries()) assert.equal(parsed[source].level, c.level);
+	}
+	const input = verifier.messages[0]!.content;
+	for (const text of [numeric.correct, numeric.explanation, explain.correct, explain.explanation]) assert(!input.includes(text));
+	assert.doesNotMatch(input, /"correctIndex"|"solution"|"correctValue"|"explanation"/);
+	const parsed = JSON.parse(input).items;
+	assert.equal(parsed[1].unit, "V");
+	assert.match(parsed[1].diagram.alt, /10 kΩ/);
+	assert.match(parsed[2].diagram.alt, /ouvert/);
+	const solution = "Sans résistance et bouton ouvert, le potentiel de la broche devient indéfini.";
+	const verdicts = [
+		{ source: 2, correct: solution, explanation: "L’entrée à haute impédance n’est plus reliée à une référence." },
+		check, { source: 1, correct: "+02,50", explanation: "Les résistances égales partagent les 5 V en deux." },
+	];
+	const approved = readQuizCheck({ items: verdicts }, drafts);
+	assert.equal(approved.length, 3);
+	assert.equal(approved[1]?.quiz.correctValue, "2.5");
+	assert.equal(approved[2]?.quiz.solution, solution);
+	assert.equal(drafts[2]?.quiz.solution, explain.correct);
+	assert.equal(approved[2]?.quiz.explanation, verdicts[0]!.explanation);
+});
+
+test("numeric checking requires an exact independent result and an unambiguous unit", () => {
+	const read = (patch: object) => readQuizDraft({ items: [{ source: 0, quiz: { ...numeric, ...patch } }] }, [card]);
+	for (const bad of [
+		{ level: "challenge" }, { kind: "choice" }, { distractors: ["1", "3"] },
+		{ unit: undefined }, { unit: "<b>V</b>" }, { unit: "2,50 V" }, { unit: "V = 2.5" },
+		{ correct: "2.5 V" }, { correct: "2e5" },
+		{ hint: "Essaie +2,50 V" }, { prompt: "Réponse = 02.500 V." },
+		{ diagram: { kind: "divider", labels: ["fr", "5 V", "10 kΩ", "0 Ω"] } },
+	]) assert.deepEqual(read(bad), [], JSON.stringify(bad));
+	const drafts = read({});
+	assert.equal(drafts.length, 1);
+	for (const correct of ["−2.50", "2,5000000000000001", "2,5 V", "2.5e0", ""]) {
+		assert.deepEqual(readQuizCheck({ items: [{ ...check, correct }] }, drafts), []);
+	}
+	assert.equal(read({ ...numeric, diagram: { kind: "wire", labels: ["fr", "−1,25 V"] },
+		correct: "−1,25", hint: "Vérifie le sens de la mesure.", prompt: "Que lit le voltmètre en B ?" }).length, 1);
+});
+
+test("self-explanations cannot reuse the prompt or receive a proposed solution through the blind check", () => {
+	const read = (patch: object) => readQuizDraft({ items: [{ source: 0, quiz: { ...explain, ...patch } }] }, [card]);
+	for (const bad of [
+		{ unit: "" }, { distractors: ["faux", "vrai"] }, { correct: explain.prompt },
+		{ kind: "unknown" }, { hint: explain.correct }, { correct: " " },
+	]) assert.deepEqual(read(bad), []);
+	const drafts = read({});
+	assert.equal(drafts.length, 1);
+	for (const correct of ["", explain.hint, explain.prompt, "<script>alert(1)</script>"]) {
+		assert.deepEqual(readQuizCheck({ items: [{ ...check, correct }] }, drafts), []);
+	}
+});

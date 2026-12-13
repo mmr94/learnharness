@@ -11,21 +11,43 @@ Guide de la version locale. Le cours peut continuer pendant que le serveur prép
 
 Sur l’accueil mobile **Aujourd’hui**, le **Programme du jour** affiche les cartes arrivées à échéance, les nouvelles cartes disponibles et les notions à consolider. Sa durée est une estimation globale. Les deux activités se lancent séparément.
 
-- **Réviser 3 min** (`/review?minutes=3`) ouvre les cartes disponibles, tous paquets confondus, ou retrouve la séance en cours. Au démarrage, le serveur peut préparer des QCM à la demande. Sur une carte classique, cherche la réponse puis révèle-la. Dans les deux cas, évalue ensuite ton rappel pour que FSRS recalcule la prochaine échéance.
+- **Réviser 3 min** (`/review?minutes=3`) ouvre les cartes disponibles, tous paquets confondus, ou reprend une séance existante. Pour obtenir de nouveaux exercices si une séance est en pause, choisis **Réviser → Démarrer la révision**.
 - **Commencer ma séance** (`/coach`) apparaît quand des exercices sont prêts. Jusqu’à trois notions sont proposées, en priorité celles à retravailler dont l’échéance est atteinte. Utilise **Voir un indice** si nécessaire. **Vérifier ma réponse** affiche le résultat, la solution et l’explication. Le bilan distingue les réponses aidées. Une prochaine leçon peut être suggérée.
 
-Le calcul prévoit trois minutes pour les cartes s’il y en a, QCM de révision compris. Pour le Coach, il ajoute une minute par QCM ou texte à trous et deux minutes par autre exercice. Le Coach peut aussi demander d’expliquer une notion, de répondre librement, de résoudre un problème pratique, d’analyser une situation, de trouver une erreur de code ou de compléter un schéma. Dans le Coach, code et schémas sont du texte, sans exécution.
+Le calcul prévoit trois minutes pour les cartes s’il y en a, exercices de révision compris. Pour le Coach, il ajoute une minute par QCM ou texte à trous et deux minutes par autre exercice. Le Coach peut aussi demander d’expliquer une notion, de répondre librement, de résoudre un problème pratique, d’analyser une situation, de trouver une erreur de code ou de compléter un schéma. Dans le Coach, code et schémas sont du texte, sans exécution.
 
-## QCM à la demande dans Réviser
+## Exercices adaptatifs dans Réviser
 
-Au début de chaque nouvelle séance courte (`/review`), le serveur peut préparer des QCM pour **jusqu’à trois cartes automatiques** de ton profil. Il faut avoir activé **Préparer mes révisions automatiquement** et autorisé le modèle **Économique**. Seules les cartes admissibles dans Flashcards sont concernées. Flashcards choisit les cartes à présenter, donc le nombre de QCM peut varier. **Le chronomètre démarre après la préparation.** Reprendre une séance ne déclenche aucun nouvel appel au modèle.
+Au début de chaque nouvelle séance courte (`/review`), le serveur peut préparer des exercices pour **jusqu’à trois cartes automatiques** parmi celles que Flashcards propose de réviser. Il faut avoir activé **Préparer mes révisions automatiquement** et autorisé le modèle **Économique**. **Le chronomètre démarre après la préparation.**
 
-La [préparation](../src/agent/review-variants.ts) utilise jusqu’à deux appels au modèle Économique par lot. Ils peuvent consommer du quota chez ton fournisseur ou entraîner des frais. Les plafonds du Coach sont séparés.
+Une pause conserve la question en cours et sa correction si tu l’as déjà affichée. La reprise d’une séance, même ancienne, ne relance pas l’IA. Après un redémarrage du serveur, l’application peut te demander de **Recharger la carte**. La question peut alors changer, sans ajout automatique de note.
 
-1. Le modèle reçoit la notion, la question et la réponse de chaque carte. Pour éviter les répétitions, il reçoit aussi les [énoncés récents](../src/store/review-variants.ts) conservés pour la même empreinte (les six derniers au maximum) et la question de la banque privée si elle existe. Il propose un nouvel énoncé, trois choix, un indice et une explication. Quand un visuel aide à répondre, l’application dessine une [chronologie, un flux ou une comparaison](../src/agent/review-diagram.ts) à partir des libellés proposés.
-2. Le même modèle résout chaque QCM retenu à l’aveugle. Il reçoit la carte source, l’énoncé, les choix mélangés, l’indice et le schéma éventuel, sans la clé de correction ni l’explication proposées. Si la question est rejetée ou que les réponses divergent, la carte revient au rappel classique. Ce contrôle ne garantit pas l’exactitude du contenu.
+### Comment répondre
 
-Tu peux consulter l’indice ou toucher le schéma pour l’agrandir et zoomer. Les choix gardent leur ordre quand tu reprends la carte en cours. Sélectionne une réponse pour voir la correction locale et l’explication. **Seule ton auto-évaluation suivante met à jour l’échéance FSRS.** Le Coach (`/coach`) garde ses propres exercices et son suivi des notions.
+| Format | Geste | Correction |
+| --- | --- | --- |
+| QCM de diagnostic | Choisis une seule réponse. | La bonne réponse et son explication apparaissent aussitôt. |
+| Calcul | Saisis le nombre seul dans l’unité indiquée. Utilise **±** pour changer de signe, puis **Vérifier ma réponse**. | Le serveur compare les valeurs exactement. `3,30` et `3.3` sont équivalents. |
+| Explication libre | Formule ton raisonnement de tête ou à voix haute, puis choisis **Comparer avec la solution**. | Compare toi-même les étapes. Aucun texte à envoyer, aucune note automatique. |
+
+Le format dépend de la notion. Une séance peut contenir un seul format ou plusieurs. Tu peux demander un indice ou toucher un schéma pour l’agrandir. Sur une carte classique, cherche la réponse puis révèle-la.
+
+### Comment la difficulté évolue
+
+**Seule ta note après la correction met à jour l’échéance FSRS.** [Flashcards](../plugins/flashcards/src/backend.cjs) utilise aussi cette note et, pour les QCM et les calculs, la justesse de la réponse pour adapter les prochains exercices de cette carte.
+
+- **Consolidation** après une note **À revoir** ou **Difficile**, ou pendant le réapprentissage. Une réponse fausse déclenche aussi ce niveau, même si tu as choisi **Facile**.
+- **Mise en pratique** pour une carte neuve ou quand les résultats sont encore partagés. Tu appliques la notion dans une situation concrète.
+- **Défi** après deux rappels notés **Bien** ou **Facile** sur deux jours d’étude distincts, sans erreur ni difficulté entre les deux. L’exercice peut alors combiner des notions du lot.
+
+Seuls les résultats associés à la même question et à la même réponse comptent pour cette progression. Les anciennes notes dont la version de carte est inconnue conservent leur effet sur le calendrier. Le suivi des notions du Coach (`/coach`) reste indépendant.
+
+### Préparation et contrôle
+
+La [préparation](../src/agent/review-variants.ts) utilise jusqu’à deux appels au modèle Économique par lot. Ils peuvent consommer ton quota ou entraîner des frais. Les plafonds du Coach sont séparés.
+
+1. Le modèle reçoit la notion, la question, la réponse et le niveau de chaque carte. Pour limiter les répétitions, il reçoit aussi jusqu’à six [énoncés récents](../src/store/review-variants.ts) par carte et la question de la banque privée si elle existe. Quand un visuel aide à répondre, LearnHarness trace le [schéma](../src/agent/review-diagram.ts) à partir de paramètres contrôlés. En électronique, des [gabarits](../src/agent/review-circuit.ts) représentent un fil idéal, une résistance de tirage avec bouton ou un diviseur de tension. Ces dessins ne simulent pas le circuit.
+2. Le même modèle résout les exercices à l’aveugle, sans le corrigé proposé. Il vérifie la cohérence du lot et des schémas. Pour un QCM ou un calcul, les deux réponses doivent concorder. Pour une explication libre, la seconde passe rédige la solution de référence. Une question rejetée laisse place au rappel classique. Ce contrôle ne garantit pas l’exactitude du contenu.
 
 ### Banque privée facultative
 
@@ -82,7 +104,7 @@ Les notions de même nom sont regroupées entre cours du même profil, en ignora
 - [La file](../src/server/study/micro-queue.ts) reprend après redémarrage. Chaque lot accepte jusqu’à 64 messages et 128 Kio, avec trois tentatives au maximum. [L’analyse](../src/agent/micro-review.ts) prépare de zéro à six cartes sourcées. L’import conserve les échéances en cas de reprise. Des reformulations d’une même idée peuvent encore donner plusieurs cartes.
 - [Le coach](../src/server/study/coach-runtime.ts) utilise les cartes automatiques actives dont la source reste valide. Il prépare une variante après une difficulté, ou à partir de la veille de la prochaine échéance après une réussite. Une seconde requête au même modèle vérifie les exercices proposés et la suggestion de leçon. Cette vérification ne garantit pas l’exactitude pédagogique.
 - Par profil et par jour UTC, le coach réserve au maximum **quatre lots de trois notions** et **douze corrections IA**. Une réservation compte même en cas d’échec. Ces plafonds excluent l’analyse initiale des cartes, le chat et les fiches pratiques. Chaque appel peut consommer du quota ou entraîner des frais.
-- Les QCM sont corrigés localement. Les autres réponses écrites peuvent être envoyées au modèle pour correction. Si le quota est épuisé ou la correction indisponible, la solution préparée reste consultable avec la mention **Réponse non évaluée**.
+- Dans **Réviser**, la correction ne déclenche aucun appel IA. Dans le **Coach**, les QCM sont corrigés localement et les autres réponses écrites peuvent être envoyées au modèle pour correction. Si le quota est épuisé ou la correction indisponible, la solution préparée reste consultable avec la mention **Réponse non évaluée**.
 - Désactiver la préparation automatique interrompt les travaux IA concernés et la transmission d’indications entre cours. Les cartes déjà importées sont conservées. Modifier ou retirer une carte peut rendre ses anciens exercices et résultats inapplicables.
 
 ## Rappels facultatifs

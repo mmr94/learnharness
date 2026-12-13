@@ -1,6 +1,6 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { isShortReviewNativeId, isStoredReviewQuiz } from "../core/study-review.ts";
+import { isShortReviewNativeId, isStoredReviewQuiz, reviewQuizCorrect } from "../core/study-review.ts";
 import type {
 	ShortReviewCompletionReason, ShortReviewCounts, ShortReviewIssue, ShortReviewMinutes,
 	ShortReviewPauseReason, ShortReviewRating, ShortReviewScope, ShortReviewStatus, StoredReviewQuiz,
@@ -27,6 +27,8 @@ export interface StoredShortReviewPending {
 	fingerprint: string;
 	ticketId: string;
 	rating: ShortReviewRating;
+	/** Preserve the original native request, including absence on pre-upgrade retries. */
+	quizCorrect?: boolean;
 	submittedAt: string;
 	uncertain: boolean;
 }
@@ -97,7 +99,7 @@ function validate(value: unknown, id: string): StoredShortReview {
 	if (value.preparingQuizzes !== undefined && (value.preparingQuizzes !== true || value.status === "completed" || value.current !== null)) return bad();
 	if (value.preparedQuizzes !== undefined && (!object(value.preparedQuizzes) || value.status === "completed"
 		|| !Object.entries(value.preparedQuizzes).every(([hash, quiz]) => fingerprint(hash)
-			&& (quiz === null || quiz === "used" || isStoredReviewQuiz(quiz) && quiz.selectedIndex === undefined)))) return bad();
+			&& (quiz === null || quiz === "used" || isStoredReviewQuiz(quiz) && quiz.selectedIndex === undefined && quiz.enteredValue === undefined)))) return bad();
 	if (!object(value.scope) || Object.keys(value.scope).some(key => !["deckIds", "propositionIds", "cueIds"].includes(key))) return bad();
 	for (const entries of Object.values(value.scope)) if (!Array.isArray(entries) || entries.length > 1000 || !entries.every(isShortReviewNativeId) || new Set(entries).size !== entries.length) return bad();
 	if (value.current !== null) {
@@ -105,8 +107,12 @@ function validate(value: unknown, id: string): StoredShortReview {
 		if (!object(current) || !isShortReviewId(current.presentationId) || !["ticketId", "propositionId", "cueId"].every(key => isShortReviewNativeId(current[key]))
 			|| !text(current.question, 128 * 1024) || !text(current.propositionName, 128 * 1024)
 			|| typeof current.revealed !== "boolean" || typeof current.needsRefresh !== "boolean") return bad();
-		if (current.quiz !== undefined && (!isStoredReviewQuiz(current.quiz)
-			|| (current.quiz.selectedIndex !== undefined) !== current.revealed)) return bad();
+		if (current.quiz !== undefined) {
+			if (!isStoredReviewQuiz(current.quiz)) return bad();
+			// Self-explanation has no objectively graded input. For both other
+			// formats an answer must exist precisely when the card is revealed.
+			if (current.quiz.kind !== "explain" && (reviewQuizCorrect(current.quiz) !== undefined) !== current.revealed) return bad();
+		}
 		if (current.quizUnavailable !== undefined && (current.quizUnavailable !== true || current.quiz !== undefined)) return bad();
 		if (current.revealed) {
 			if (!text(current.answer, 256 * 1024) || !object(current.intervals) || ![1, 2, 3, 4].every(key => finite((current.intervals as Record<number, unknown>)[key]))) return bad();
@@ -117,6 +123,8 @@ function validate(value: unknown, id: string): StoredShortReview {
 		if (!object(pending) || !isShortReviewRequestId(pending.requestId) || !fingerprint(pending.fingerprint)
 			|| !isShortReviewNativeId(pending.ticketId) || !oneOf(pending.rating, [1, 2, 3, 4]) || !iso(pending.submittedAt) || typeof pending.uncertain !== "boolean"
 			|| !object(value.current) || !value.current.revealed || pending.ticketId !== value.current.ticketId) return bad();
+		if (pending.quizCorrect !== undefined && (!isStoredReviewQuiz(value.current.quiz)
+			|| pending.quizCorrect !== reviewQuizCorrect(value.current.quiz))) return bad();
 	}
 	if (value.issue !== null && (!object(value.issue) || !oneOf(value.issue.code, ["flashcards-unavailable", "rating-uncertain", "rating-not-recorded", "card-refresh-required"]))) return bad();
 	if (!(value.nextDue === null || iso(value.nextDue))) return bad();

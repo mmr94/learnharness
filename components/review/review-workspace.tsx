@@ -94,7 +94,7 @@ export function ReviewWorkspace({ initialSessionId, sheetId, quickStart = false,
 	const card = current?.current;
 	const isQuiz = Boolean(card?.quiz);
 	const preparing = Boolean(current?.preparingQuizzes && canSelectCard(current));
-	const pendingChoice = state.pending?.kind === "act" && state.pending.command.action === "reveal" ? state.pending.command.choice : undefined;
+	const pendingReveal = state.pending?.kind === "act" && state.pending.command.action === "reveal" ? state.pending.command : undefined;
 	const loadingRef = useRef(false);
 	const markdown = (text: string) => renderMarkdown ? renderMarkdown(text) : <HostMarkdown text={text} />;
 	const number = useMemo(() => new Intl.NumberFormat(localeTag(locale)), [locale]);
@@ -338,7 +338,7 @@ export function ReviewWorkspace({ initialSessionId, sheetId, quickStart = false,
 							<Button type="button" variant={resume ? "outline" : "default"} className={mobile ? `${touchButton} h-auto w-full rounded-xl text-base font-semibold` : touchButton} disabled={locked || !state.readiness || state.readiness.duePropositions + state.readiness.newAvailable === 0} onClick={() => { void start(budget); }}><Play className="size-4" aria-hidden="true" /><span className="grid"><span className="invisible col-start-1 row-start-1" aria-hidden="true">{tr("Start review")}</span><span className="invisible col-start-1 row-start-1" aria-hidden="true">{tr("Starting…")}</span><span className="col-start-1 row-start-1">{tr(state.busy === "start" ? "Starting…" : "Start review")}</span></span></Button>
 							<p className="text-sm text-muted-foreground">{tr(sheetId
 								? "Reviewing this sheet’s cards does not call an AI model."
-								: "If enabled, AI prepares and checks quiz questions at the start of your review. This may use your plan quota or incur provider charges.")}</p>
+								: "If enabled, AI prepares and checks exercises at the start of your review. This may use your plan quota or incur provider charges.")}</p>
 							{mobile && <details className="border-t border-border">
 								<summary className="min-h-11 cursor-pointer py-3 font-medium">{tr("A few minutes to remember")}</summary>
 								<p className="text-sm text-muted-foreground">{tr("Try to recall each answer before revealing it. Choose a short session and stop whenever you need to.")}</p>
@@ -368,13 +368,13 @@ export function ReviewWorkspace({ initialSessionId, sheetId, quickStart = false,
 									<span aria-hidden="true" className="mt-1.5"><BrailleSpinner label="Loading review" /></span>
 									<div className="space-y-1">
 										<h3 className="font-semibold">{tr("Preparing your review…")}</h3>
-										{!current.sheetId && <p className="text-sm">{tr("If enabled, AI generates and checks questions for eligible cards.")}</p>}
+										{!current.sheetId && <p className="text-sm">{tr("If enabled, AI generates and checks exercises for eligible cards.")}</p>}
 										<p className="text-sm text-muted-foreground">{tr("The timer starts when the first card appears.")}</p>
 									</div>
 								</section>
 								: card?.quiz && !card.needsRefresh ? <article ref={question} className="space-y-3" aria-label={tr("Review card")}>
 									<ReviewQuiz key={card.presentationId} card={card} quiz={card.quiz} disabled={!canWork}
-										pendingChoice={pendingChoice} onChoose={choice => { void run("reveal", { choice }); }}
+										pending={pendingReveal} onAnswer={fields => { void run("reveal", fields); }}
 										markdown={markdown} feedbackRef={answer} />
 									{card.revealed && <>
 										{!mobile && quizRatings}
@@ -382,7 +382,7 @@ export function ReviewWorkspace({ initialSessionId, sheetId, quickStart = false,
 									</>}
 								</article>
 								: current.current ? <article ref={question} className="space-y-5" aria-label={tr("Review card")}>
-									{current.current.quizUnavailable && <p role="status" className="text-sm text-muted-foreground" data-testid="review-quiz-unavailable">{tr("The quiz is unavailable for this card. You can review it as usual.")}</p>}
+									{current.current.quizUnavailable && <p role="status" className="text-sm text-muted-foreground" data-testid="review-quiz-unavailable">{tr("The exercise is unavailable for this card. You can review it as usual.")}</p>}
 									{current.current.propositionName && <h3 className="break-words font-title text-2xl">{current.current.propositionName}</h3>}
 									<div className="min-w-0 rounded-lg border border-border bg-card px-4 py-5 text-[1.0625rem] leading-relaxed sm:px-6">{markdown(current.current.question)}</div>
 									{current.current.needsRefresh ? <div className="space-y-3"><p>{tr("Load this card again to continue. No new rating will be added.")}</p>{!mobile && reloadButton}</div>

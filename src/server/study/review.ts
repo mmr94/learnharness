@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
-import { isShortReviewChoice, isShortReviewNativeId } from "../../core/study-review.ts";
+import { isReviewNumber, isShortReviewChoice, isShortReviewNativeId, reviewQuizCorrect } from "../../core/study-review.ts";
 import type {
-	ShortReviewCommand, ShortReviewCompletionReason, ShortReviewErrorCode, ShortReviewList,
+	ReviewQuiz, ShortReviewCommand, ShortReviewCompletionReason, ShortReviewErrorCode, ShortReviewList,
 	ShortReviewListInput, ShortReviewService, ShortReviewSession, ShortReviewScope,
 	ShortReviewSummary, StartShortReviewInput, StoredReviewQuiz,
 } from "../../core/study-review.ts";
@@ -70,9 +70,10 @@ function commandOf(input: ShortReviewCommand): ShortReviewCommand {
 	const allowed = ["action", "expectedRevision", "requestId"];
 	if (input.action === "pause") allowed.push("reason");
 	if (input.action === "rate") allowed.push("rating");
-	if (input.action === "reveal") allowed.push("choice");
+	if (input.action === "reveal") allowed.push("choice", "value");
 	if (Object.keys(input).some(key => !allowed.includes(key))) throw inputError();
 	if (input.action === "reveal" && input.choice !== undefined && !isShortReviewChoice(input.choice)) throw inputError();
+	if (input.action === "reveal" && input.value !== undefined && (input.choice !== undefined || !isReviewNumber(input.value))) throw inputError();
 	if (input.action === "rate" && ![1, 2, 3, 4].includes(input.rating)) throw inputError();
 	if (input.action === "pause" && input.reason !== undefined && !["user", "hidden"].includes(input.reason)) throw inputError();
 	return structuredClone(input);
@@ -81,6 +82,7 @@ function commandOf(input: ShortReviewCommand): ShortReviewCommand {
 function commandFingerprint(command: ShortReviewCommand) {
 	return digest({ action: command.action, expectedRevision: command.expectedRevision,
 		...(command.action === "reveal" && command.choice !== undefined ? { choice: command.choice } : {}),
+		...(command.action === "reveal" && command.value !== undefined ? { value: command.value } : {}),
 		...(command.action === "rate" ? { rating: command.rating } : {}),
 		...(command.action === "pause" ? { reason: command.reason ?? "user" } : {}) });
 }
@@ -121,6 +123,28 @@ function summary(record: StoredShortReview): ShortReviewSummary {
 	};
 }
 
+/** Only explicitly public fields cross the response boundary before reveal. */
+function quizView(quiz: StoredReviewQuiz, revealed: boolean): ReviewQuiz {
+	const prompt = {
+		prompt: quiz.prompt, hint: quiz.hint,
+		...(quiz.diagram ? { diagram: quiz.diagram } : {}),
+		...(quiz.level ? { level: quiz.level } : {}),
+	};
+	if (quiz.kind === "numeric") return {
+		...prompt, kind: quiz.kind, choices: [], unit: quiz.unit,
+		...(revealed ? { enteredValue: quiz.enteredValue!, correctValue: quiz.correctValue,
+			isCorrect: reviewQuizCorrect(quiz)!, explanation: quiz.explanation } : {}),
+	};
+	if (quiz.kind === "explain") return {
+		...prompt, kind: quiz.kind, choices: [],
+		...(revealed ? { solution: quiz.solution, explanation: quiz.explanation } : {}),
+	};
+	return {
+		...prompt, ...(quiz.kind ? { kind: quiz.kind } : {}), choices: quiz.choices,
+		...(revealed ? { selectedIndex: quiz.selectedIndex!, correctIndex: quiz.correctIndex, explanation: quiz.explanation } : {}),
+	};
+}
+
 function view(record: StoredShortReview, now: number): ShortReviewSession {
 	const effective = structuredClone(record);
 	charge(effective, now, false);
@@ -133,11 +157,7 @@ function view(record: StoredShortReview, now: number): ShortReviewSession {
 			presentationId: current.presentationId, propositionId: current.propositionId, cueId: current.cueId,
 			question: quiz && !current.revealed ? quiz.prompt : current.question, revealed: current.revealed, needsRefresh: current.needsRefresh,
 			...(current.quizUnavailable ? { quizUnavailable: true } : {}),
-			...(quiz ? { quiz: {
-				prompt: quiz.prompt, choices: quiz.choices, hint: quiz.hint,
-				...(quiz.diagram ? { diagram: quiz.diagram } : {}),
-				...(current.revealed ? { selectedIndex: quiz.selectedIndex!, correctIndex: quiz.correctIndex, explanation: quiz.explanation } : {}),
-			} } : {}),
+			...(quiz ? { quiz: quizView(quiz, current.revealed) } : {}),
 			...(current.revealed ? { propositionName: current.propositionName, answer: current.answer!, intervals: current.intervals! } : {}),
 		} : null,
 		pendingRating: effective.pendingRating ? { requestId: effective.pendingRating.requestId, rating: effective.pendingRating.rating,
@@ -276,7 +296,10 @@ export function createShortReviewService({ directory, flashcards, prepareQuizzes
 		const pending = record.pendingRating;
 		if (!pending) return;
 		try {
-			await bounded(() => flashcards.rate({ ticketId: pending.ticketId, rating: pending.rating, requestId: pending.requestId }));
+			await bounded(() => flashcards.rate({
+				ticketId: pending.ticketId, rating: pending.rating, requestId: pending.requestId,
+				...(pending.quizCorrect !== undefined ? { quizCorrect: pending.quizCorrect } : {}),
+			}));
 			record.counts.reviewed++;
 			record.counts[(["again", "hard", "good", "easy"] as const)[pending.rating - 1]!]++;
 			record.current = null; record.pendingRating = null; record.issue = null;
@@ -395,14 +418,19 @@ export function createShortReviewService({ directory, flashcards, prepareQuizzes
 						requireActive(record); requireNoRating(record);
 						if (!record.current || record.current.needsRefresh) throw new ShortReviewError("card-refresh-required", "Load the current card again before continuing.", 409);
 						const quiz = record.current.quiz;
-						if (quiz) {
+						if (quiz?.kind === "numeric") {
+							if (command.value === undefined) throw inputError();
+						} else if (quiz && quiz.kind !== "explain") {
 							if (command.choice === undefined || command.choice >= quiz.choices.length) throw inputError();
-							if (record.current.revealed && command.choice !== quiz.selectedIndex) throw new ShortReviewError("request-conflict", "This question already has an answer.", 409);
-						} else if (command.choice !== undefined) throw inputError();
+						} else if (command.choice !== undefined || command.value !== undefined) throw inputError();
+						if (record.current.revealed && (command.choice !== quiz?.selectedIndex || command.value !== quiz?.enteredValue)) {
+							throw new ShortReviewError("request-conflict", "This question already has an answer.", 409);
+						}
 						if (!record.current.revealed) try {
 							const ticketId = record.current.ticketId;
 							const revealed = await bounded(() => flashcards.reveal(ticketId));
-							if (quiz) quiz.selectedIndex = command.choice;
+							if (quiz?.kind === "numeric") quiz.enteredValue = command.value;
+							else if (quiz && quiz.kind !== "explain") quiz.selectedIndex = command.choice;
 							record.current.revealed = true; record.current.answer = revealed.answer; record.current.intervals = revealed.intervals; record.issue = null;
 						} catch (error) {
 							if (classifyFlashcardsReviewError(error)) { record.current.needsRefresh = true; record.issue = { code: "card-refresh-required" }; }
@@ -415,7 +443,9 @@ export function createShortReviewService({ directory, flashcards, prepareQuizzes
 						requireActive(record); requireNoRating(record);
 						if (!record.current || record.current.needsRefresh) throw new ShortReviewError("card-refresh-required", "Load the current card again before continuing.", 409);
 						if (!record.current.revealed) throw new ShortReviewError("reveal-required", "Reveal the answer before rating.", 409);
+						const quizCorrect = reviewQuizCorrect(record.current.quiz);
 						record.pendingRating = { requestId: command.requestId, fingerprint, ticketId: record.current.ticketId,
+							...(quizCorrect !== undefined ? { quizCorrect } : {}),
 							rating: command.rating, submittedAt: new Date(time()).toISOString(), uncertain: false };
 						record.revision++; record.updatedAt = new Date(time()).toISOString(); save(record);
 						await settleRating(record);

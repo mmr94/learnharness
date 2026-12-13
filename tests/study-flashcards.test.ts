@@ -70,11 +70,16 @@ test("quiz sources are private to the selected profile and bound to the exact na
 	await a.host.call("flashcards", "import-automatic-card", { ...card, id: "one", chatId: "private", messageId: "private" });
 	const { ticket } = await a.adapter.next();
 	assert.ok(ticket?.contentHash);
-	assert.deepEqual(await a.adapter.previewQuizSources(), [{ ...card, contentHash: ticket.contentHash }]);
+	assert.deepEqual(await a.adapter.previewQuizSources(), [{ ...card, contentHash: ticket.contentHash, level: "apply" }]);
 	assert.deepEqual(await a.adapter.previewQuizSources({ cueIds: [] }), []);
 	assert.deepEqual(await b.adapter.previewQuizSources(), []);
 	const source = { ...card, contentHash: ticket.contentHash };
+	for (const entry of [source, ...["reinforce", "apply", "challenge"].map(level => ({ ...source, level }))]) {
+		const adapter = createFlashcardsAdapter({ getHost: () => ({ call: async () => [{ ...entry, reviews: ["private"] }] }) });
+		assert.deepEqual(await adapter.previewQuizSources(), [entry]);
+	}
 	for (const value of [null, {}, [null], Array(4).fill(source), [{ ...source, notion: " " }], [{ ...source, answer: "Edited" }],
+		[{ ...source, level: "easy" }], [{ ...source, level: null }], [{ ...source, level: 2 }],
 		[{ ...source, question: 1 }], [{ ...source, contentHash: "a".repeat(64) }]]) {
 		const adapter = createFlashcardsAdapter({ getHost: () => ({ call: async () => value }) });
 		await assert.rejects(adapter.previewQuizSources(), /invalid quiz sources/);
@@ -102,7 +107,7 @@ test("a lost rating response is never retried implicitly and the same durable re
 	await f.adapter.createCard({ deckId, name: "Fact", question: "Question", answer: "Answer", requestId: "card" });
 	const next = await f.adapter.next({ deckIds: [deckId] }); assert.ok(next.ticket);
 	assert.equal((await f.adapter.reveal(next.ticket.id)).answer, "Answer");
-	const input = { ticketId: next.ticket.id, rating: 3 as const, requestId: "durable-grade" };
+	const input = { ticketId: next.ticket.id, rating: 3 as const, requestId: "durable-grade", quizCorrect: true };
 	let ratingCalls = 0;
 	const lostResponse = createFlashcardsAdapter({ getHost: () => ({ async call(id, operation, value) {
 		const result = await f.host.call(id, operation, value);
@@ -111,6 +116,7 @@ test("a lost rating response is never retried implicitly and the same durable re
 	} }) });
 	await assert.rejects(lostResponse.rate(input), /connection lost/);
 	assert.equal(ratingCalls, 1); assert.equal(f.disk().reviews.length, 1);
+	assert.equal(f.disk().reviews[0].quizCorrect, true);
 	const committed = f.disk(); f.boot();
 	assert.deepEqual(await lostResponse.rate(input), { ok: true });
 	assert.deepEqual(f.disk(), committed, "receipt is resolved before checking the discarded in-memory ticket");

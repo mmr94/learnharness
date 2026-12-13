@@ -198,7 +198,7 @@ test("preparation selects immediately, then polls without overlap or heartbeat a
 		await advance(1);
 		assert.deepEqual(commands, ["start-3", "next", "next"]);
 		await f.setLocale("fr");
-		assert.match(waiting()!.textContent!, /Préparation de votre séance.*l’IA génère et vérifie les QCM/);
+		assert.match(waiting()!.textContent!, /Préparation de votre séance.*l’IA génère et vérifie les exercices/);
 		await advance(9000);
 		assert.equal(commands.length, 3);
 		assert.equal(f.document.querySelector('[role="timer"]')!.textContent, "3:00");
@@ -289,6 +289,59 @@ function quizSession(selectedIndex?: number, patch: Partial<ShortReviewSession> 
 			quiz: { ...quiz, selectedIndex, correctIndex: 1, explanation: "Two pairs make four." } },
 		...patch });
 }
+
+test("the mobile calculation offers a signed decimal field and restores the server's correction in French", async () => {
+	const numeric = { ...quiz, choices: [], kind: "numeric" as const, level: "apply" as const, unit: "V" };
+	const card = { ...session().current!, quiz: numeric };
+	const saved = { ...numeric, correctValue: "-1.2", enteredValue: "-1,4", isCorrect: false, explanation: "The reference is higher." };
+	await fixture(fakeApi(session({ current: card }), { act: async () => { throw new Error("No implicit reveal"); } }), async f => {
+		const input = f.document.querySelector<HTMLInputElement>('[data-testid="review-number"]')!;
+		assert.equal(input.getAttribute("inputMode") ?? input.getAttribute("inputmode"), "decimal");
+		assert.equal(f.button("Check my answer").disabled, true);
+		assert.equal(f.document.querySelector('[data-testid="review-level"]')!.textContent, "Application");
+		await f.click("±");
+		assert.equal(input.value, "-");
+		assert.equal(f.button("Check my answer").disabled, true);
+		await f.key(" ");
+		assert.equal(f.document.querySelector('[data-testid="review-feedback"]'), null);
+		assert.equal(f.document.querySelector('[data-testid="review-choice"]'), null);
+	}, "review-ui-fixture", false, true);
+	await fixture(fakeApi(session({ current: { ...card, revealed: true, quiz: saved } })), async f => {
+		await f.setLocale("fr");
+		assert.equal(f.document.querySelector('[data-testid="review-number"]'), null);
+		assert.match(f.document.querySelector('[data-testid="review-feedback"]')!.textContent!, /-1,4 V.*-1.2 V.*The reference is higher/);
+		assert.equal(f.document.querySelector('[data-testid="review-level"]')!.textContent, "Mise en pratique");
+	}, "review-ui-fixture", false, true);
+});
+
+test("self-explanation shows a comparison without grading or sending any learner text", async () => {
+	const exercise = { ...quiz, choices: [], kind: "explain" as const, level: "challenge" as const };
+	const card = { ...session().current!, quiz: exercise };
+	const commands: ShortReviewCommand[] = [];
+	await fixture(fakeApi(session({ current: card }), {
+		act: async (_id, command) => {
+			commands.push(command);
+			return session({ current: { ...card, revealed: true, quiz: { ...exercise, solution: "Four", explanation: "Two pairs." } } });
+		},
+	}), async f => {
+		assert.equal(f.document.querySelector('[data-testid="review-number"]'), null);
+		assert.equal(f.document.querySelector('[data-testid="review-choice"]'), null);
+		await f.key(" ");
+		await f.click("Show a hint");
+		assert.equal(commands.length, 0);
+		assert.doesNotMatch(f.document.body.textContent!, /Four|Two pairs/);
+		await f.click("Compare with the solution");
+		assert.deepEqual(commands.map(command => Object.keys(command).sort()), [["action", "expectedRevision", "requestId"]]);
+		assert.equal(commands[0]?.action, "reveal");
+		const feedback = f.document.querySelector('[data-testid="review-feedback"]')!;
+		assert.match(feedback.textContent!, /Example answer.*Four.*Two pairs/);
+		assert.doesNotMatch(feedback.textContent!, /Correct!|Not quite/);
+		await f.setLocale("fr");
+		assert.match(feedback.textContent!, /Exemple de réponse.*Four.*Two pairs/);
+		assert.equal(f.document.querySelector('[data-testid="review-level"]')!.textContent, "Défi");
+		assert.equal(commands.length, 1);
+	}, "review-ui-fixture", false, true);
+});
 
 test("the three-minute mobile quiz shows an optional hint, locks the first tap, then waits for an explicit rating", async () => {
 	const commands: ShortReviewCommand[] = [];

@@ -31,6 +31,7 @@ function readBank(directory: string): unknown {
 
 /** Keep the source immutable, even when it is a verified per-session variant. */
 export function shuffleReviewQuiz(quiz: StoredReviewQuiz): StoredReviewQuiz {
+	if (quiz.kind === "numeric" || quiz.kind === "explain") return structuredClone(quiz);
 	const choices = [...quiz.choices];
 	const correct = choices[quiz.correctIndex]!;
 	for (let i = choices.length - 1; i > 0; i--) {
@@ -48,7 +49,7 @@ export function loadReviewQuiz(directory: string, contentHash: string | undefine
 		if (!object(bank) || bank.version !== 1 || Object.keys(bank).length !== 2 || !object(bank.cards)
 			|| !Object.keys(bank.cards).every(key => HASH.test(key))) return;
 		const quiz = bank.cards[contentHash];
-		if (!isStoredReviewQuiz(quiz) || quiz.selectedIndex !== undefined) return;
+		if (!isStoredReviewQuiz(quiz) || quiz.selectedIndex !== undefined || quiz.enteredValue !== undefined) return;
 		return shuffleReviewQuiz(quiz);
 	} catch {
 		// Private and optional. A missing or unreadable bank leaves the native card intact.

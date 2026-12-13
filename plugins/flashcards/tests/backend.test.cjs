@@ -995,13 +995,92 @@ test('quiz preview respects learning pins, exports only automatic content and le
   const { ticket } = await h.call('next-review', { cueIds: [manual.cueId] });
   await h.call('reveal-review', { ticketId: ticket.id });
   const contentHash = createHash('sha256').update(JSON.stringify([card.question, card.answer])).digest('hex');
-  assert.deepEqual(await h.call('preview-quiz-sources'), [{ ...card, contentHash }]);
+  assert.deepEqual(await h.call('preview-quiz-sources'), [{ ...card, contentHash, level: 'apply' }]);
   assert.deepEqual(await h.call('preview-quiz-sources', { cueIds: [manual.cueId] }), []);
   await h.call('rate-review', { ticketId: ticket.id, rating: 1, requestId: 'pinned' });
   now = h.state().propositions[0].schedule.due;
   assert.deepEqual(await h.call('preview-quiz-sources'), []);
   assert.deepEqual(await h.call('preview-quiz-sources', { cueIds: [p.cues[0].id] }), []);
   assert.equal((await h.call('next-review')).ticket.cueId, manual.cueId);
+});
+
+test('adaptive level uses two successful study days, resets on an error and never changes the FSRS rating', async t => {
+  let now = +new Date(2026, 0, 2, 23, 55);
+  t.mock.method(Date, 'now', () => now);
+  const h = harness(t);
+  const card = { id: 'one', chatId: 'private', messageId: 'private', notion: 'Ohm', question: 'Unité de résistance ?', answer: 'Ohm (Ω)' };
+  await h.call('import-automatic-card', card);
+  const level = async () => (await h.call('preview-quiz-sources'))[0].level;
+  const due = () => { now = h.state().propositions[0].schedule.due; };
+  assert.equal(await level(), 'apply');
+  await h.grade({}, 3); due();
+  assert.equal(new Date(now).getDate(), 3);
+  await h.grade({}, 3); due();
+  assert.equal(await level(), 'apply', 'two successes across midnight still belong to one study day');
+  await h.grade({}, 4); due();
+  assert.equal(await level(), 'challenge');
+
+  const { ticket } = await h.call('next-review', { includeContentHash: true });
+  const { intervals } = await h.call('reveal-review', { ticketId: ticket.id });
+  const grade = { ticketId: ticket.id, rating: 4, requestId: 'wrong-but-easy', quizCorrect: false };
+  await assert.rejects(h.call('rate-review', { ...grade, quizCorrect: 'false' }), /Invalid quiz result/);
+  await h.call('rate-review', grade);
+  const committed = h.disk();
+  const receipt = committed.reviews.at(-1);
+  assert.equal(receipt.contentHash, ticket.contentHash);
+  assert.equal(receipt.quizCorrect, false);
+  assert.equal(receipt.rating, 4);
+  assert.equal(receipt.after.scheduled_days * 86400000, intervals[4]);
+  assert.equal('question' in receipt || 'answer' in receipt, false);
+  h.activate();
+  await h.call('rate-review', grade);
+  await assert.rejects(h.call('rate-review', { ...grade, quizCorrect: true }), /different work/);
+  await assert.rejects(h.call('rate-review', { ...grade, quizCorrect: undefined }), /different work/);
+  assert.deepEqual(h.disk(), committed);
+  due();
+  assert.equal(await level(), 'reinforce');
+  await h.grade({}, 3); due();
+  assert.equal(await level(), 'apply', 'no carry-over across an incorrect answer');
+  await h.grade({}, 4); due();
+  assert.equal(await level(), 'challenge');
+  await h.grade({}, 2); due();
+  assert.equal(await level(), 'reinforce');
+  await h.grade({}, 1); due();
+  assert.equal(h.state().propositions[0].schedule.state, 3);
+  assert.equal(await level(), 'reinforce');
+});
+
+test('adaptive signals are local to the exact cue, exclude legacy receipts and reset after an answer edit', async t => {
+  let now = +new Date(2026, 0, 2, 12);
+  t.mock.method(Date, 'now', () => now);
+  const h = harness(t);
+  const card = { id: 'one', chatId: 'private', messageId: 'private', notion: 'Voltage', question: 'Unit?', answer: 'Volt' };
+  await h.call('import-automatic-card', card);
+  const p = h.state().propositions[0], cue = p.cues[0];
+  const sibling = await h.call('create-cue', { propositionId: p.id, question: 'Symbol?', answer: 'V', requestId: 'sibling' });
+  const level = async () => (await h.call('preview-quiz-sources'))[0].level;
+  const success = async cueId => {
+    await h.grade({ cueIds: [cueId] }, 4);
+    now = h.state().propositions[0].schedule.due;
+  };
+  await success(sibling.cueId);
+  await success(cue.id);
+  assert.equal(await level(), 'apply');
+  await success(cue.id);
+  assert.equal(await level(), 'challenge');
+  const legacy = h.disk();
+  for (const r of legacy.reviews) delete r.contentHash;
+  fs.writeFileSync(path.join(h.directory, 'flashcards.json'), JSON.stringify(legacy));
+  h.activate();
+  assert.equal(await level(), 'apply');
+  await success(cue.id);
+  assert.equal(await level(), 'apply');
+  await success(cue.id);
+  assert.equal(await level(), 'challenge');
+  const current = h.state().propositions[0];
+  await h.call('save-cue', { propositionId: p.id, cueId: cue.id, version: current.version, question: card.question, answer: 'Volt (V)' });
+  assert.equal(await level(), 'apply');
+  assert.deepEqual(h.state().propositions[0].schedule, current.schedule);
 });
 
 test('next-review fingerprints only the selected cue on request and tracks answer-only edits without revealing it', async t => {

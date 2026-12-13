@@ -98,6 +98,46 @@ test("quiz reveal reserves one valid choice and retries it unchanged, including 
 	assert.equal(controller.getSnapshot().session?.counts.reviewed, 0);
 });
 
+test("numeric reveal validates the input and preserves its exact signed decimal across retries", async () => {
+	const quiz = { kind: "numeric" as const, unit: "V", prompt: "Voltage?", hint: "Check polarity", choices: [] };
+	const card = { ...session().current!, revealed: false, quiz };
+	const commands: ShortReviewCommand[] = [];
+	const controller = fixture({
+		get: async () => session({ current: card }),
+		act: async (_id, command) => {
+			commands.push(command);
+			if (commands.length === 1) throw new Error("offline");
+			return session({ current: { ...card, revealed: true, quiz: { ...quiz, enteredValue: "-1,2", correctValue: "-1.2", isCorrect: true } } });
+		},
+	});
+	await controller.load("review-fixture");
+	for (const fields of [{}, { value: "V" }, { value: "1.2.3" }, { choice: 1 }, { value: "2", choice: 0 }]) {
+		assert.equal(await controller.act("reveal", fields), null);
+	}
+	assert.equal(commands.length, 0);
+	await controller.act("reveal", { value: "-1,2" });
+	assert.equal(await controller.act("reveal", { value: "1" }), null);
+	await controller.retry();
+	assert.deepEqual(commands[0], { action: "reveal", expectedRevision: 1, requestId: "request-1", value: "-1,2" });
+	assert.deepEqual(commands, [commands[0], commands[0]]);
+	assert.equal(controller.getSnapshot().session?.counts.reviewed, 0);
+});
+
+test("an explanation accepts only a bare comparison command", async () => {
+	const quiz = { kind: "explain" as const, prompt: "How?", hint: "Trace the circuit", choices: [] };
+	const card = { ...session().current!, revealed: false, quiz };
+	const commands: ShortReviewCommand[] = [];
+	const controller = fixture({
+		get: async () => session({ current: card }),
+		act: async (_id, command) => { commands.push(command); return session(); },
+	});
+	await controller.load("review-fixture");
+	assert.equal(await controller.act("reveal", { value: "1" }), null);
+	assert.equal(await controller.act("reveal", { choice: 0 }), null);
+	await controller.act("reveal");
+	assert.deepEqual(commands, [{ action: "reveal", expectedRevision: 1, requestId: "request-1" }]);
+});
+
 test("late reads cannot replace a session changed by a newer command", async () => {
 	const old = deferred<ShortReviewSession>();
 	const controller = fixture({ get: () => old.promise, start: async () => session({ id: "new-session", revision: 3, current: null }) });

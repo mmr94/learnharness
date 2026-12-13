@@ -6,23 +6,27 @@ import { expect, test } from "./fixtures";
 import { translateUi } from "./i18n";
 import type { MobileQaRuntime } from "./types";
 
-async function seedAutomaticReview(qa: MobileQaRuntime) {
+const delayCard = {
+	id: "qa-delay", notion: "Durées successives",
+	question: "Comment obtenir la durée de deux étapes successives ?",
+	answer: "On additionne les durées des deux étapes.",
+};
+
+async function seedAutomaticReview(qa: MobileQaRuntime, cards = [delayCard]) {
 	const call = async (operation: string, input: unknown = {}) => {
 		const response = await qa.request("/api/plugins/flashcards/call", { method: "POST", body: { operation, input } });
 		const { result } = await response.json();
 		expect(result, operation).toBeDefined();
 		return result;
 	};
-	// Leave just the automatic card available to the ordinary Start review button.
+	// Leave just the automatic cards available to the ordinary Start review button.
 	const { decks } = await call("get-state");
 	for (const { id } of decks) await call("save-deck", { id, newLimit: 0 });
 	const preferences = "/api/study/micro-preferences";
 	const { revision } = await (await qa.request(preferences)).json();
 	await qa.request(preferences, { method: "PUT", body: { expectedRevision: revision, enabled: true } });
-	await call("import-automatic-card", {
-		id: "qa-delay", chatId: qa.manifest.chatId, messageId: "m_mobile_pending", notion: "Durées successives",
-		question: "Comment obtenir la durée de deux étapes successives ?",
-		answer: "On additionne les durées des deux étapes.",
+	for (const card of cards) await call("import-automatic-card", {
+		...card, chatId: qa.manifest.chatId, messageId: "m_mobile_pending",
 	});
 }
 
@@ -106,4 +110,117 @@ test("A fresh review prepares and checks a new quiz, resuming keeps the checked 
 	await expect(card).toContainText(second.prompt);
 	await expect(choices.filter({ hasText: second.correct })).toBeVisible();
 	expect(calls).toEqual([...pair, ...pair]);
+});
+
+test("Révision mixte · calcul sur un circuit puis explication libre, sans notation automatique", async ({ page, context, qa }, testInfo) => {
+	const capture = async (name: string) => {
+		const path = testInfo.outputPath(`${name}.png`);
+		await page.screenshot({ path, animations: "disabled" });
+		await testInfo.attach(name, { path, contentType: "image/png" });
+	};
+	await context.addCookies([{ name: "lh-locale", value: "fr", url: qa.origin }]);
+	await seedAutomaticReview(qa, [{
+		id: "qa-divider", notion: "Diviseur de tension",
+		question: "Quelle est la tension de sortie d’un pont diviseur à vide avec deux résistances identiques ?",
+		answer: "La tension au point milieu vaut la moitié de la tension d’alimentation.",
+	}, {
+		id: "qa-floating", notion: "Entrée flottante",
+		question: "Que fait une résistance de tirage vers l’alimentation sur une entrée GPIO à haute impédance ?",
+		answer: "Elle maintient un niveau haut lorsque le bouton vers la masse est ouvert. Sans elle, l’entrée flotte.",
+	}]);
+	const numeric = {
+		kind: "numeric", unit: "V", correct: "3.3",
+		prompt: "Le pont diviseur représenté est à vide. Quelle tension mesure-t-on en A par rapport à la masse ?",
+		hint: "Compare les valeurs des deux résistances.",
+		diagram: { kind: "divider", labels: ["fr", "6.6 V", "10 kΩ", "10 kΩ"] },
+		explanation: "Les résistances identiques divisent la tension par deux.",
+	};
+	const explain = {
+		kind: "explain", correct: "L’entrée flotte sans liaison à un potentiel défini.",
+		prompt: "Sur un montage à bouton vers la masse, on retire le tirage haut. Pourquoi la lecture devient-elle instable bouton ouvert ?",
+		hint: "Quels chemins électriques restent accessibles à la broche ?",
+		explanation: "Une entrée à haute impédance ne fixe pas elle-même son potentiel.",
+	};
+	const calculated = "Les deux résistances égales se partagent les 6,6 V à parts égales.";
+	const solution = "Le bouton ouvert et le tirage retiré laissent la broche flottante.";
+	const { modelOrigin } = JSON.parse(readFileSync(join(qa.artifactsDirectory, "manifest.json"), "utf8"));
+	const calls: string[] = [];
+	mockMobileSubmission(modelOrigin, async (model, input) => {
+		const { items } = input as { items: { prompt?: string; level?: string }[] };
+		calls.push(model);
+		if (items.length !== 2 || items.some(item => item.level !== "apply")) return { items: [] };
+		if (!items[0]!.prompt) return { items: [{ source: 0, quiz: numeric }, { source: 1, quiz: explain }] };
+		if (items.some(item => "correct" in item || "solution" in item || "explanation" in item)) return { items: [] };
+		return { items: [
+			{ source: 0, correct: "3,3", explanation: calculated },
+			{ source: 1, correct: solution, explanation: explain.explanation },
+		] };
+	});
+	const button = (label: string) => page.getByRole("button", { name: translateUi(label, "fr"), exact: true });
+	const card = page.getByTestId("review-quiz");
+	const feedback = card.getByTestId("review-feedback");
+	await page.goto("/review");
+	const started = page.waitForResponse(r => r.request().method() === "POST" && new URL(r.url()).pathname === "/api/study/reviews");
+	await button("Start review").tap();
+	const { id } = await (await started).json() as ShortReviewSession;
+	const read = async () => await (await qa.request(`/api/study/reviews/${id}`)).json() as ShortReviewSession;
+	await expect(card).toContainText(numeric.prompt);
+	await expect(card.getByTestId("review-level")).toContainText("Mise en pratique");
+	await expect(card.getByTestId("review-choice")).toHaveCount(0);
+	const question = (await read()).current!.quiz!;
+	expect(question).toMatchObject({ kind: "numeric", unit: "V" });
+	expect(question).not.toHaveProperty("correctValue");
+	expect(question).not.toHaveProperty("explanation");
+	await expect.poll(() => card.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+	const figure = card.getByTestId("review-figure");
+	await expect(figure).toContainText("6,6 V");
+	await expect(figure).toContainText("10 kΩ");
+	await capture("review-divider");
+	await figure.tap();
+	const dialog = page.getByRole("dialog", { name: translateUi("Figure", "fr") });
+	const diagram = dialog.getByRole("img", { name: question.diagram!.alt });
+	const width = () => diagram.evaluate(el => el.getBoundingClientRect().width);
+	const beforeZoom = await width();
+	await button("Zoom in").tap();
+	await expect.poll(width).toBeGreaterThan(beforeZoom);
+	await capture("review-divider-zoom");
+	await dialog.getByRole("button", { name: translateUi("Close", "fr"), exact: true }).tap();
+	await expect(dialog).toBeHidden();
+
+	const input = card.getByTestId("review-number");
+	await expect(input).toHaveAttribute("inputmode", "decimal");
+	await input.fill("3,30");
+	await card.getByTestId("review-sign").tap();
+	await expect(input).toHaveValue(/^[-−]3,30$/);
+	await card.getByTestId("review-sign").tap();
+	await expect(input).toHaveValue("3,30");
+	await card.getByTestId("review-check").tap();
+	await expect(feedback).toContainText(calculated);
+	const answered = await read();
+	expect(answered.current?.quiz).toMatchObject({ isCorrect: true });
+	expect(answered.counts.reviewed).toBe(0);
+	await button("Pause").tap();
+	await expect(button("Resume review")).toBeVisible();
+	await page.reload();
+	await button("Resume review").tap();
+	await expect(feedback).toContainText(calculated);
+	expect((await read()).current).toEqual(answered.current);
+	await button("Good").tap();
+
+	await expect(card).toContainText(explain.prompt);
+	await expect(input).toHaveCount(0);
+	await expect(button("Good")).toBeHidden();
+	expect((await read()).current?.quiz).not.toHaveProperty("solution");
+	await capture("review-explain");
+	await card.getByTestId("review-compare").tap();
+	await expect(feedback).toContainText(solution);
+	await expect(feedback).toContainText(explain.explanation);
+	await capture("review-explain-feedback");
+	const compared = await read();
+	expect(compared.current?.quiz).not.toHaveProperty("isCorrect");
+	expect(compared.counts).toMatchObject({ reviewed: 1, good: 1 });
+	await button("Hard").tap();
+	await expect(page.getByRole("heading", { name: translateUi("Time well spent", "fr") })).toBeVisible();
+	expect((await read()).counts).toMatchObject({ reviewed: 2, good: 1, hard: 1 });
+	expect(calls).toEqual([qa.manifest.models.cheap, qa.manifest.models.cheap]);
 });

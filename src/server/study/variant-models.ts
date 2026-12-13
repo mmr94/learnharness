@@ -28,6 +28,8 @@ function unsafe(text: string) {
 }
 
 function safeQuiz(quiz: StoredReviewQuiz) {
+	if (quiz.kind === "numeric" && (unsafe(quiz.correctValue) || (quiz.unit !== "" && unsafe(quiz.unit)))) return false;
+	if (quiz.kind === "explain" && unsafe(quiz.solution)) return false;
 	return ![quiz.prompt, quiz.hint, ...quiz.choices, quiz.explanation,
 		...(quiz.diagram ? [quiz.diagram.alt, ...quiz.diagram.labels.map(label => label[2])] : [])].some(unsafe);
 }
@@ -64,18 +66,18 @@ export function createVariantPreparation(deps: VariantDependencies) {
 			// even if the plugin stalls so the opt-out listener is always released.
 			const preview = await Promise.race([deps.flashcards.previewQuizSources(scope), aborted(combined, revoked)]);
 			if (!preview || !preview.length || preview.length > 3) return;
-			const sources = preview.map(({ notion, question, answer, contentHash }) => {
+			const sources = preview.map(({ notion, question, answer, contentHash, level }) => {
 				const hash = createHash("sha256").update(JSON.stringify([question, answer])).digest("hex");
 				rejected[hash] = null;
-				return { hash, notion, question, answer, contentHash };
+				return { hash, notion, question, answer, contentHash, level };
 			});
 			check();
 			const cards: (QuizSource & { hash: string })[] = [];
-			for (const { hash, notion, question, answer, contentHash } of sources) {
+			for (const { hash, notion, question, answer, contentHash, level } of sources) {
 				if (hash !== contentHash || notion.length > 500 || question.length > 4000 || answer.length > 8000
 					|| [notion, question, answer].some(unsafe) || cards.some(card => card.hash === hash)) continue;
 				const previous = previousPrompts(hash);
-				if (!previous.some(unsafe)) cards.push({ hash, notion, question, answer, previous });
+				if (!previous.some(unsafe)) cards.push({ hash, notion, question, answer, previous, level });
 			}
 			if (!cards.length) return rejected;
 			check();

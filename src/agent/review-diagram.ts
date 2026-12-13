@@ -1,4 +1,6 @@
 import type { ReviewDiagram } from "../core/study-review.ts";
+import { circuitKinds, reviewCircuit } from "./review-circuit.ts";
+export { circuitInstructions, circuitKinds } from "./review-circuit.ts";
 
 // Rounded-up width classes for ReviewFigure's 13px medium system-ui, checked
 // in WebKit and Chromium. Each layout also reserves a gutter for font variation.
@@ -101,7 +103,6 @@ export function reviewDiagram(input: unknown): ReviewDiagram | undefined {
 		|| Object.keys(input).some(key => key !== "kind" && key !== "labels")
 		|| !Object.hasOwn(input, "kind") || !Object.hasOwn(input, "labels")) return;
 	const { kind, labels } = input as Record<string, unknown>;
-	if (kind !== "flow" && kind !== "timeline" && kind !== "comparison") return;
 	if (!Array.isArray(labels) || (kind === "comparison" ? ![4, 6].includes(labels.length)
 		: labels.length < 2 || labels.length > 4)) return;
 	const clean: string[] = [];
@@ -109,6 +110,10 @@ export function reviewDiagram(input: unknown): ReviewDiagram | undefined {
 		if (typeof label !== "string" || label.length > 28 || !/[\p{L}\p{N}]/u.test(label)
 			|| /[\p{C}\p{Zl}\p{Zp}]|<[^>]*>/u.test(label)) return;
 		clean.push(label.trim().normalize("NFC").replace(/ +/g, " "));
+	}
+	if (kind !== "flow" && kind !== "timeline" && kind !== "comparison") {
+		const circuit = circuitKinds.find(item => item === kind);
+		return circuit && reviewCircuit(circuit, clean);
 	}
 	const keys = kind === "comparison" ? clean.filter((_, i) => i % 2 === 0) : clean;
 	if (new Set(keys).size !== keys.length) return;

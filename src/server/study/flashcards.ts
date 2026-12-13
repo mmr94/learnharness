@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import type { ReviewLevel } from "../../core/study-review.ts";
 
 /** Typed access to the native Flashcards backend. This adapter never owns a
  * second schedule or opens plugin files; the enabled plugin remains the writer. */
@@ -16,6 +17,8 @@ export interface FlashcardsQuizSource {
 	question: string;
 	answer: string;
 	contentHash: string;
+	/** Earlier Flashcards versions returned no adaptive level. */
+	level?: ReviewLevel;
 }
 
 export interface FlashcardsReadiness {
@@ -172,10 +175,12 @@ export function createFlashcardsAdapter({ getHost = async () => (await import(".
 			if (!Array.isArray(value) || value.length > 3) throw new Error("Flashcards returned invalid quiz sources.");
 			return Array.from(value, source => {
 				if (!record(source) || !text(source.notion) || !text(source.question) || !text(source.answer)
+					|| !(source.level === undefined || source.level === "reinforce" || source.level === "apply" || source.level === "challenge")
 					|| source.contentHash !== createHash("sha256").update(JSON.stringify([source.question, source.answer])).digest("hex")) {
 					throw new Error("Flashcards returned invalid quiz sources.");
 				}
-				return { notion: source.notion, question: source.question, answer: source.answer, contentHash: source.contentHash };
+				return { notion: source.notion, question: source.question, answer: source.answer, contentHash: source.contentHash,
+					...(source.level === undefined ? {} : { level: source.level }) };
 			});
 		},
 		async readiness(scope: FlashcardsReviewScope = {}, includeConcept = false): Promise<FlashcardsReadiness> {
@@ -223,7 +228,7 @@ export function createFlashcardsAdapter({ getHost = async () => (await import(".
 			if (![1, 2, 3, 4].every(rating => finite(intervals[rating]))) throw new Error("Flashcards returned an invalid revealed review.");
 			return value as unknown as FlashcardsRevealedReview;
 		},
-		async rate(input: { ticketId: string; rating: FlashcardsRating; requestId: string }): Promise<{ ok: true }> {
+		async rate(input: { ticketId: string; rating: FlashcardsRating; requestId: string; quizCorrect?: boolean }): Promise<{ ok: true }> {
 			const value = await call("rate-review", input);
 			if (!record(value) || value.ok !== true) throw new Error("Flashcards did not acknowledge the rating.");
 			return { ok: true };

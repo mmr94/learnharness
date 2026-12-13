@@ -18,6 +18,27 @@ const estimate = (input) => Math.ceil(Buffer.byteLength(instructions + JSON.stri
 const fingerprint = (input) => createHash('sha256').update(JSON.stringify(input)).digest('hex');
 // Study variants must match the exact saved cue, preserving case and whitespace.
 const cueContentHash = cue => fingerprint([cue.question, cue.answer]);
+// FSRS is shared by the proposition. Exercise difficulty belongs to one exact
+// cue, so a sibling's success or a grade from before an edit cannot promote it.
+function quizLevel(s, p, cue, contentHash) {
+  if (p.schedule.state === 3) return 'reinforce';
+  if (p.schedule.state === 0) return 'apply';
+  let latestSuccessDay;
+  for (let i = s.reviews.length - 1; i >= 0; i--) {
+    const r = s.reviews[i];
+    if (r.propositionId !== p.id || r.cueId !== cue.id) continue;
+    // Older receipts did not identify which version was answered.
+    if (r.contentHash !== contentHash) break;
+    if (r.rating === 1 || r.rating === 2 || r.quizCorrect === false) {
+      return latestSuccessDay === undefined ? 'reinforce' : 'apply';
+    }
+    if (![3, 4].includes(r.rating)) break;
+    const day = scheduler.studyDay(r.at, s.settings.dayStart);
+    if (latestSuccessDay !== undefined && day !== latestSuccessDay) return 'challenge';
+    latestSuccessDay = day;
+  }
+  return 'apply';
+}
 const activeBatch = (s) => s.batches.findLast(b => ['running', 'cancelling'].includes(b.status));
 const memberships = (s, id) => s.decks.filter(d => d.propositionIds.includes(id)).map(d => d.id);
 const isLocal = p => p.origin === 'file' || p.origin === 'manual';
@@ -600,7 +621,8 @@ function activate(ctx) {
       // Leave the actual weighted choice to next-review. Only its exact hash may use the quiz.
       const cue = pinnedCue(p, active) ?? active.find(c => c.automaticSource);
       if (!cue?.automaticSource) continue;
-      sources.push({ notion: p.name, question: cue.question, answer: cue.answer, contentHash: cueContentHash(cue) });
+      const contentHash = cueContentHash(cue);
+      sources.push({ notion: p.name, question: cue.question, answer: cue.answer, contentHash, level: quizLevel(s, p, cue, contentHash) });
       if (sources.length === 3) break;
     }
     return sources;
@@ -668,10 +690,14 @@ function activate(ctx) {
     const previews = scheduler.preview(p.schedule, now, s.settings);
     return { answer: c.answer, intervals: Object.fromEntries([1, 2, 3, 4].map(r => [r, previews[r].state === 2 ? previews[r].scheduled_days * 86400000 : previews[r].due - now])) };
   });
-  register('rate-review', ({ ticketId, rating, requestId }) => {
+  register('rate-review', ({ ticketId, rating, requestId, quizCorrect }) => {
     requiredText(requestId, 'Request ID');
+    if (quizCorrect !== undefined && typeof quizCorrect !== 'boolean') fail('Invalid quiz result.');
     const previous = store.get().reviews.find(r => r.requestId === requestId);
-    if (previous) { if (previous.ticketId !== ticketId || previous.rating !== rating) fail('This request ID was already used for different work.'); return { ok: true }; }
+    if (previous) {
+      if (previous.ticketId !== ticketId || previous.rating !== rating || previous.quizCorrect !== quizCorrect) fail('This request ID was already used for different work.');
+      return { ok: true };
+    }
     if (![1, 2, 3, 4].includes(rating)) fail('Invalid rating.');
     const now = Date.now(), { t } = validTicket(ticketId, true, now);
     change(s => {
@@ -680,7 +706,9 @@ function activate(ctx) {
       p.schedule = scheduler.rate(before, rating, now, s.settings);
       p.learningCueId = [1, 3].includes(p.schedule.state) ? c.id : null;
       p.firstReviewedAt ??= now; c.latestRating = rating; c.lastReviewedAt = now; p.version++;
-      s.reviews.push({ id: randomUUID(), requestId, ticketId, propositionId: p.id, cueId: c.id, rating, at: now, before, after: p.schedule, introduced, deckIds: introduced ? memberships(s, p.id) : [], settings: structuredClone(s.settings) });
+      s.reviews.push({ id: randomUUID(), requestId, ticketId, propositionId: p.id, cueId: c.id,
+        contentHash: cueContentHash(c), ...(quizCorrect === undefined ? {} : { quizCorrect }),
+        rating, at: now, before, after: p.schedule, introduced, deckIds: introduced ? memberships(s, p.id) : [], settings: structuredClone(s.settings) });
     });
     tickets.delete(ticketId); return { ok: true };
   });
