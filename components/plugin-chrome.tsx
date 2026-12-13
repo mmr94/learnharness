@@ -78,9 +78,16 @@ const TOP_BUTTON = "flex h-9 min-w-0 max-w-48 shrink-0 items-center gap-1.5 roun
 const OVERFLOW_TRIGGER = "flex size-9 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground max-[928px]:size-11";
 
 /** Core teaching/practice children lead the same row-major grid as placed actions. */
-export function PluginSidebarActions({ children }: { children: ReactNode }) {
+export function PluginSidebarActions({ children, mobile }: { children?: ReactNode; mobile?: { onRun: () => void } }) {
 	const { snapshot } = usePlugins();
 	const actions = placedPluginActions(snapshot.plugins, SIDEBAR_CONTEXT);
+	// The course menu owns scrolling and focus. Avoid nesting a second grid
+	// with its own height cap on short mobile screens.
+	if (mobile) return <>
+		{children}
+		{actions.map(item => <ActionButton key={item.key} item={item} context={SIDEBAR_CONTEXT} onRun={mobile.onRun}
+			className="flex min-h-11 w-full min-w-0 items-center gap-3 rounded-lg px-3 text-left hover:bg-accent active:bg-accent" />)}
+	</>;
 	const count = Children.count(children) + actions.length;
 	return <div data-testid="sidebar-actions" className={`lh-plugin-scroll mx-3 mb-2 grid max-h-[10.25rem] shrink-0 gap-1.5 overflow-y-auto ${count >= 6 ? "grid-cols-2" : "grid-cols-1"}`}>
 		{children}

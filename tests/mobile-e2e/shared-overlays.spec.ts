@@ -37,6 +37,7 @@ for (const locale of ["fr", "en"] as const) {
 				await opener.focus();
 				await expect(opener).toBeFocused();
 				await opener.press("Enter");
+				await page.getByTestId("mobile-course-more").click();
 			}
 			const navigation = page.locator('[role="dialog"]').filter({ has: page.locator(".lh-mobile-navigation") });
 			// These assertions exercise keyboard focus restoration. A Safari
@@ -77,7 +78,7 @@ for (const locale of ["fr", "en"] as const) {
 			if (mobile) {
 				await expect(navigation).toHaveAttribute("aria-modal", "true");
 				await expect(navigation).not.toHaveAttribute("inert");
-				await expect(page.getByTestId("settings-entry")).toBeFocused();
+				await expect(page.getByTestId("mobile-course-more")).toBeFocused();
 				await page.keyboard.press("Escape");
 				await expect(navigation).toHaveCount(0);
 				await expect(opener).toBeFocused();

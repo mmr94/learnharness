@@ -4,6 +4,7 @@ import { createContext, useContext, useState, type Dispatch, type ReactNode, typ
 import Link from "next/link";
 import { BookOpen, CalendarDays, ChevronRight, Network, Timer } from "lucide-react";
 import { useTranslate } from "@/components/i18n";
+import { cn } from "@/lib/utils";
 import type { ChatListItem, CoachPlan } from "@/src/core";
 import { useCoachPlan } from "@/components/notions/use-coach-plan";
 
@@ -79,18 +80,34 @@ export function MobileToday() {
 	</section>;
 }
 
-export function MobileTabs({ pathname }: { pathname: string }) {
+export function MobileTabs({ pathname, libraryOpen = false, onLearn, onNavigate, obscured = false }: {
+	pathname: string;
+	libraryOpen?: boolean;
+	onLearn?: () => void;
+	onNavigate?: () => void;
+	obscured?: boolean;
+}) {
 	const tr = useTranslate();
 	// Plugin workspaces own their full viewport, including canvas gestures.
-	if (pathname.startsWith("/plugins/")) return null;
+	if (!libraryOpen && pathname.startsWith("/plugins/")) return null;
 	const tabs = [
-		{ href: "/", title: tr("Today"), icon: CalendarDays, active: pathname === "/" },
-		{ href: "/chat/new", title: tr("Learn"), icon: BookOpen, active: pathname.startsWith("/chat/") },
-		{ href: "/review", title: tr("Review"), icon: Timer, active: pathname === "/review" || pathname === "/coach" },
-		{ href: "/notions", title: tr("Concepts"), icon: Network, active: pathname === "/notions" },
+		{ href: "/", title: tr("Today"), icon: CalendarDays, active: !libraryOpen && pathname === "/" },
+		{ href: "#my-courses", title: tr("Learn"), icon: BookOpen, library: true, active: libraryOpen || pathname.startsWith("/chat/") },
+		{ href: "/review", title: tr("Review"), icon: Timer, active: !libraryOpen && (pathname === "/review" || pathname === "/coach") },
+		{ href: "/notions", title: tr("Concepts"), icon: Network, active: !libraryOpen && pathname === "/notions" },
 	];
-	return <nav aria-label={tr("Main navigation")} data-testid="mobile-tabs" data-lesson={pathname.startsWith("/chat/") || undefined} className="lh-mobile-tabs grid shrink-0 grid-cols-4 border-t border-border bg-background pt-1 font-prose text-sm">
-		{tabs.map(({ href, title, icon: Icon, active }) => <Link key={href} href={href} prefetch={false}
+	// Retain the underlying page's height and focus target while the dialog
+	// provides the only interactive copy of the tabs.
+	return <nav aria-label={tr("Main navigation")} inert={obscured} aria-hidden={obscured || undefined}
+		data-testid={obscured ? undefined : "mobile-tabs"} data-lesson={(!libraryOpen && pathname.startsWith("/chat/")) || undefined}
+		className={cn("lh-mobile-tabs grid shrink-0 grid-cols-4 border-t border-border bg-background pt-1 font-prose text-sm", obscured && "invisible")}>
+		{tabs.map(({ href, title, icon: Icon, active, library }) => <Link key={href} href={href} prefetch={false}
+			onClick={library ? event => {
+				event.preventDefault();
+				if (!libraryOpen) onLearn?.();
+			} : undefined}
+			onNavigate={library ? undefined : onNavigate}
+			aria-haspopup={library && !libraryOpen ? "dialog" : undefined}
 			aria-current={active ? "page" : undefined}
 			className="flex min-h-12 min-w-0 flex-col items-center justify-center gap-1 rounded-lg text-muted-foreground active:bg-accent aria-[current=page]:bg-accent aria-[current=page]:font-semibold aria-[current=page]:text-foreground">
 			<Icon aria-hidden="true" className="size-5" /><span className="max-w-full break-words text-center leading-tight">{title}</span>

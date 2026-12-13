@@ -40,6 +40,7 @@ import { StartupMessage, type StartupMessageOffer } from "@/components/startup-m
 import { HostDialog } from "@/components/host-dialog";
 import { AccountAccess } from "@/components/account-access";
 import { MobileTabs, SessionListProvider, useSessionList } from "@/components/mobile-learning";
+import { MobileCourseActions } from "./mobile-course-actions";
 
 /**
  * Toggleable sidebar — NOT a modal drawer: no backdrop, no focus theft. It
@@ -338,12 +339,13 @@ export function timeAgo(iso: string, now = new Date(), locale: UiLocale = "en"):
  *  typography round 5): it informed no decision — clutter. messageCount
  *  still rides the API payload, so this is a one-line flip back if it's
  *  ever wanted. */
-function sessionMeta(chat: ChatListItem, locale: UiLocale): string {
+function sessionMeta(chat: ChatListItem, locale: UiLocale, mobile = false): string {
 	const updated = timeAgo(chat.updatedAt, new Date(), locale);
-	if (chat.compacting) return `${translateUi("Compacting context", locale)} · ${updated}`;
-	if (chat.pendingQuestion) return `${translateUi("Waiting for input", locale)} · ${updated}`;
+	const status = (text: string) => mobile ? text : `${text} · ${updated}`;
+	if (chat.compacting) return status(translateUi("Compacting context", locale));
+	if (chat.pendingQuestion) return status(translateUi(mobile ? "Your turn" : "Waiting for input", locale));
 	if ((chat.kind ?? "teach") === "practice" && chat.pendingProblem) {
-		return `${translateUi("Problem waiting", locale)} · ${updated}`;
+		return status(translateUi("Problem waiting", locale));
 	}
 	if (chat.busy) return translateUi("Working…", locale);
 	return updated;
@@ -362,9 +364,11 @@ export function SessionRow({
 	onContextMenu,
 	depth = 0,
 	compact = false,
+	mobile = false,
 }: {
 	chat: ChatListItem;
 	compact?: boolean;
+	mobile?: boolean;
 	active: boolean;
 	onOpen: () => void;
 	/** Folder depth in the sidebar tree (0 = unfiled). */
@@ -386,7 +390,7 @@ export function SessionRow({
 			data-session-id={chat.id}
 			className={cn(
 				"relative flex w-full items-center gap-2 pr-3 text-left hover:bg-accent",
-				compact ? SIDEBAR_COMPACT_ROW : "py-2",
+				mobile ? "py-3 font-prose" : compact ? SIDEBAR_COMPACT_ROW : "py-2",
 				active && "bg-accent",
 				kbdSelected && !active && "bg-accent/60 ring-1 ring-inset ring-border",
 			)}
@@ -394,13 +398,16 @@ export function SessionRow({
 		>
 			<SessionStatus busy={chat.busy || chat.compacting} />
 			<span className="min-w-0 flex-1">
-				<span className={cn("block truncate", sidebarNameFont(compact))}>{chat.title}</span>
-				{!compact && <span className="block text-xs text-muted-foreground">{sessionMeta(chat, locale)}</span>}
+				<span className={mobile ? "line-clamp-2 text-base font-medium leading-snug [overflow-wrap:anywhere]" : cn("block truncate", sidebarNameFont(compact))}>{chat.title}</span>
+				{(mobile || !compact) && <span className={cn("block text-muted-foreground", mobile ? "mt-1 truncate text-sm" : "text-xs")}>
+					{mobile && chat.kind === "practice" && <>{tr("Practice")} · </>}
+					{sessionMeta(chat, locale, mobile)}
+				</span>}
 			</span>
 			{/* The dumbbell rides the FAR RIGHT (owner round 6, 2026-10-05) —
 			    was left of the name; right-aligned keeps the titles flush with
 			    the teaching rows and reads cleaner. */}
-			{(chat.kind ?? "teach") === "practice" && (
+			{!mobile && (chat.kind ?? "teach") === "practice" && (
 				<DumbbellIcon className="size-3.5 shrink-0 text-muted-foreground/70" aria-label={tr("Practice session")} />
 			)}
 		</button>
@@ -498,14 +505,20 @@ function SessionsSidebar() {
 	const interactions = useInteractionLayers();
 	const { open, toggle, mobile, close } = useSidebar();
 	const [chats, setChats] = useSessionList();
-	const [query, setQuery] = useState("");
-	const [kindFilter, setKindFilter] = useState<SessionKindFilter>("all");
+	const [desktopQuery, setDesktopQuery] = useState("");
+	const [mobileQuery, setMobileQuery] = useState("");
+	const query = mobile ? mobileQuery : desktopQuery;
+	const setQuery = mobile ? setMobileQuery : setDesktopQuery;
+	const [desktopFilter, setDesktopFilter] = useState<SessionKindFilter>("all");
+	const [mobileFilter, setMobileFilter] = useState<SessionKindFilter>("all");
+	const kindFilter = mobile ? mobileFilter : desktopFilter;
+	const libraryHeading = useRef<HTMLHeadingElement>(null);
 	useEffect(() => {
 		const stored = window.localStorage.getItem(KIND_FILTER_KEY);
-		if (stored === "teach" || stored === "all" || stored === "practice") setKindFilter(stored);
+		if (stored === "teach" || stored === "all" || stored === "practice") setDesktopFilter(stored);
 	}, []);
 	const setFilter = useCallback((f: SessionKindFilter) => {
-		setKindFilter(f);
+		setDesktopFilter(f);
 		window.localStorage.setItem(KIND_FILTER_KEY, f);
 	}, []);
 	const pathname = usePathname();
@@ -663,6 +676,20 @@ function SessionsSidebar() {
 	const [kbdIndex, setKbdIndex] = useState<number | null>(null);
 	const searchRef = useRef<HTMLInputElement>(null);
 	const listRef = useRef<HTMLDivElement>(null);
+	// Opening the library always shows courses and practice together. Its
+	// temporary filters never replace the desktop search or saved preference.
+	useEffect(() => {
+		if (!mobile || !open) {
+			setMobileFilter("all");
+			setMobileQuery("");
+		}
+		if (mobile && !open) setKbdIndex(null);
+	}, [mobile, open]);
+	const filterLibrary = (value: SessionKindFilter) => {
+		setMobileFilter(value);
+		setKbdIndex(null);
+		listRef.current?.scrollTo({ top: 0 });
+	};
 
 	/* ── Wave 6 chunk A: context menu + inline rename + deletion ──
 	   Right-click a session row → MenuShell: the two management actions
@@ -851,13 +878,14 @@ function SessionsSidebar() {
 					) : (
 						<SessionRow
 							chat={c}
+							mobile={mobile}
 							depth={depth}
 							compact={compactSessionList}
 							active={pathname === `/chat/${c.id}`}
 							kbdSelected={kbdId === c.id}
 							onOpen={() => {
 								setKbdIndex(null);
-									close();
+								close();
 								router.push(`/chat/${c.id}`);
 							}}
 							onContextMenu={(e) => openContext(e, c)}
@@ -952,6 +980,7 @@ function SessionsSidebar() {
 						const target = shown![kbdIndex !== null && kbdIndex < n ? kbdIndex : 0];
 						if (!target) return;
 						e.preventDefault();
+						if (mobile) close();
 						router.push(`/chat/${target.id}`);
 						setKbdIndex(null);
 						e.currentTarget.blur();
@@ -959,140 +988,181 @@ function SessionsSidebar() {
 				}}
 				placeholder={tr("Search…")}
 				aria-label={tr("Search sessions")}
-				className={cn("h-6 rounded-sm border-border bg-background pl-6 text-xs placeholder:text-muted-foreground/60", mobile && "h-11", query && (mobile ? "pr-12" : "pr-7"))}
+				className={cn("h-6 rounded-sm border-border bg-background pl-6 text-xs placeholder:text-muted-foreground/60", mobile && "h-11 rounded-xl bg-muted/50 pl-10 font-prose text-base placeholder:text-muted-foreground", query && (mobile ? "pr-12" : "pr-7"))}
 			/>
-			<SearchIcon className="pointer-events-none absolute left-1.5 top-1/2 size-3 -translate-y-1/2 text-muted-foreground/70" />
+			<SearchIcon className={cn("pointer-events-none absolute left-1.5 top-1/2 size-3 -translate-y-1/2 text-muted-foreground/70", mobile && "left-3 size-4 text-muted-foreground")} />
 			{query && <button type="button" aria-label={tr("Clear session search")} data-testid="session-search-clear"
 				className={cn("absolute right-0 top-1/2 flex size-7 -translate-y-1/2 items-center justify-center rounded-sm text-muted-foreground hover:bg-accent", mobile && "size-11")}
 				onClick={() => { setQuery(""); setKbdIndex(null); searchRef.current?.focus(); }}><XIcon className="size-3.5" /></button>}
 		</span>
 	);
 
+	const navigationHeader = mobile ? (
+		<header className="shrink-0 px-4 pb-2 pt-2">
+			<div className="-mx-2 mb-2 flex min-h-11 items-center gap-1">
+				<Button type="button" variant="ghost" size="icon" aria-label={tr("Close sidebar")} onClick={close} className="size-11 shrink-0 rounded-full">
+					<XIcon className="size-5" />
+				</Button>
+				<h1 id="my-courses" ref={libraryHeading} tabIndex={-1} className="min-w-0 flex-1 font-prose text-xl font-semibold leading-tight outline-none">
+					{tr("My courses")}
+				</h1>
+				<MobileCourseActions
+					onNewCourse={newSession}
+					onNewPractice={() => { close(); router.push("/chat/new?mode=practice"); }}
+					onNewFolder={organization ? () => {
+						setMobileQuery("");
+						filterLibrary("all");
+						setCreatingFolder({ parentId: null });
+					} : undefined}
+					kindFilter={kindFilter}
+					onFilter={filterLibrary}
+					onSettings={() => openSettings()}
+					onNavigate={close}
+					pathname={pathname}
+				/>
+			</div>
+			<div className="flex items-center gap-2">
+				{sessionSearch}
+				{kindFilter !== "all" && (
+					<button type="button" onClick={() => filterLibrary("all")} data-testid="mobile-clear-filter"
+						className="flex min-h-11 max-w-[48%] items-center gap-1 rounded-xl bg-accent px-2 font-prose text-sm">
+						<span className="sr-only">{tr("Clear filter")} </span>
+						<span className="truncate">{tr(kindFilter === "teach" ? "Teaching" : "Practice")}</span>
+						<XIcon aria-hidden="true" className="size-4 shrink-0" />
+					</button>
+				)}
+			</div>
+		</header>
+	) : (
+		<>
+			{/* LH wordmark — the owner's header; close toggle sits at the edge.
+			    Merged chrome (2026-09-17): in Electron this band is the
+			    window's drag surface and starts after the traffic lights
+			    (.lh-lights-gutter); in the browser those classes are inert. */}
+			<div className="lh-drag lh-lights-gutter flex items-center justify-between px-4 py-3">
+				{/* The owner's mark (2026-09-17) replaces the "LH" text — still the
+				    home link, still vertically centered by the band's items-center.
+				    The 92px .lh-lights-gutter keeps it clear of the traffic lights
+				    with the lights' own edge-inset as the gap. */}
+				{/* Hover mirrors the ghost toggle buttons (owner ask, 2026-09-17):
+				    same size-9 chip geometry, same hover:bg-accent treatment. */}
+				<Hint
+					// Kept (owner, subtlety round 2026-09-25) but to the RIGHT
+					// of the logo, carrying its real shortcut: ⌘G jumps to
+					// the graph view (keyboard-shortcuts routes it to "/",
+					// the same destination as this logo).
+					label={tr("Home")}
+					action="jump-graph"
+					side="right"
+				>
+					<Link
+						href="/"
+						onClick={close}
+						aria-label={tr("Home")}
+						className="lh-no-drag flex size-9 shrink-0 items-center justify-center rounded-md transition-colors hover:bg-accent hover:text-accent-foreground dark:hover:bg-accent/50"
+					>
+						<LhMark className="size-6" />
+					</Link>
+				</Hint>
+				<Hint label={tr("Close sidebar")} action="toggle-sidebar">
+					<Button
+						variant="ghost"
+						size="icon"
+						aria-label={tr("Close sidebar")}
+						onClick={toggle}
+						className="lh-no-drag"
+					>
+						<PanelLeftCloseIcon className="size-4" />
+					</Button>
+				</Hint>
+			</div>
+
+			{/* Core doors always lead explicit plugin sidebar placements. */}
+			<PluginSidebarActions>
+				<button
+					type="button"
+					data-testid="new-session"
+					title={tr("Teaching")}
+					onClick={() => void newSession()}
+					className="flex min-w-0 w-full items-center gap-1.5 rounded-md px-2 py-1.5 text-xs uppercase tracking-wider text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+				>
+					<PlusIcon className="size-3 shrink-0" />
+					<span className="min-w-0 truncate"><UiText text={"Teaching"} /></span>
+					<span className="sr-only"><UiText text={"create a new teaching session"} /></span>
+				</button>
+				<button
+					type="button"
+					data-testid="new-session-practice"
+					title={tr("Practice")}
+					onClick={() => { close(); router.push("/chat/new?mode=practice"); }}
+					className="flex min-w-0 w-full items-center gap-1.5 rounded-md px-2 py-1.5 text-xs uppercase tracking-wider text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+				>
+					<DumbbellIcon className="size-3 shrink-0" />
+					<span className="min-w-0 truncate"><UiText text={"Practice"} /></span>
+					<span className="sr-only"><UiText text={"create a new practice session"} /></span>
+				</button>
+				<StudyNavigationLink destination="sheets" pathname={pathname} onNavigate={close} />
+				<StudyNavigationLink destination="review" pathname={pathname} onNavigate={close} />
+				{(["coach", "notions"] as const).map(destination =>
+					<StudyNavigationLink key={destination} destination={destination} pathname={pathname} onNavigate={close} />)}
+			</PluginSidebarActions>
+
+			<div className="mx-3 mb-2 flex items-center gap-2">
+				<span className="text-xs uppercase tracking-widest text-muted-foreground"><UiText text={"Sessions"} /></span>
+				<Hint label={tr("Search sessions")} action="sessions-search" side="bottom">{sessionSearch}</Hint>
+				{organization && (
+					<Hint label={tr("Add folder")} side="bottom">
+						<button
+							type="button"
+							aria-label={tr("Add folder")}
+							data-testid="sidebar-add-folder"
+							onClick={() => setCreatingFolder({ parentId: null })}
+							className="flex size-6 shrink-0 items-center justify-center rounded-sm text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+						>
+							<FolderPlusIcon className="size-3.5" />
+						</button>
+					</Hint>
+				)}
+			</div>
+
+			{/* The three-way filter, HEADING THE LIST (owner round 8b,
+			    2026-10-05 — moved below the search): it scopes what the
+			    list shows, so it sits directly above it as a caption row;
+			    search stays the top muscle-memory target. Order: Teaching /
+			    Practice / All — the real modes first, "All" as the escape
+			    hatch on the right, mirroring the create-buttons above.
+			    Persisted client-side. */}
+			<div data-testid="session-kind-filter-band" className="pb-2">
+			<div className="mx-3 flex items-center gap-0.5 rounded-md border border-border/60 bg-background p-0.5" data-testid="session-kind-filter">
+				{(["teach", "practice", "all"] as const).map((f) => (
+					<button
+						key={f}
+						type="button"
+						data-testid={`kind-filter-${f}`}
+						onClick={() => setFilter(f)}
+						className={cn(
+							"min-w-0 flex-auto rounded-sm px-1 py-1 text-[11px] uppercase tracking-normal transition-colors",
+							kindFilter === f
+								? "bg-accent text-foreground"
+								: "text-muted-foreground hover:text-foreground",
+						)}
+					>
+						{tr(f === "teach" ? "Teaching" : f === "all" ? "All" : "Practice")}
+					</button>
+				))}
+			</div>
+			</div>
+		</>
+	);
+
 	const navigation = (
 		<aside data-lh-sidebar="" inert={!open}
-			className={cn("sidebar-motion shrink-0 overflow-hidden duration-200", mobile && "h-full", open ? "w-72" : "w-0")}
+			className={mobile ? "min-h-0 flex-1 overflow-hidden" : cn("sidebar-motion shrink-0 overflow-hidden duration-200", open ? "w-72" : "w-0")}
 			aria-hidden={!open}
 		>
-			<div className="flex h-full w-72 flex-col border-r bg-background">
+			<div className={cn("flex h-full flex-col bg-background", !mobile && "w-72 border-r")}>
 				<div className={cn("lh-sidebar-content", mobile ? "flex min-h-0 flex-1 flex-col overflow-y-auto" : "contents")}>
-				{/* LH wordmark — the owner's header; close toggle sits at the edge.
-				    Merged chrome (2026-09-17): in Electron this band is the
-				    window's drag surface and starts after the traffic lights
-				    (.lh-lights-gutter); in the browser those classes are inert. */}
-				<div className="lh-drag lh-lights-gutter flex items-center justify-between px-4 py-3">
-					{/* The owner's mark (2026-09-17) replaces the "LH" text — still the
-					    home link, still vertically centered by the band's items-center.
-					    The 92px .lh-lights-gutter keeps it clear of the traffic lights
-					    with the lights' own edge-inset as the gap. */}
-					{/* Hover mirrors the ghost toggle buttons (owner ask, 2026-09-17):
-					    same size-9 chip geometry, same hover:bg-accent treatment. */}
-					<Hint
-						// Kept (owner, subtlety round 2026-09-25) but to the RIGHT
-						// of the logo, carrying its real shortcut: ⌘G jumps to
-						// the graph view (keyboard-shortcuts routes it to "/",
-						// the same destination as this logo).
-						label={tr("Home")}
-						action="jump-graph"
-						side="right"
-					>
-						<Link
-							href="/"
-							onClick={close}
-							aria-label={tr("Home")}
-							className={cn("lh-no-drag flex size-9 shrink-0 items-center justify-center rounded-md transition-colors hover:bg-accent hover:text-accent-foreground dark:hover:bg-accent/50", mobile && "size-11")}
-						>
-							<LhMark className="size-6" />
-						</Link>
-					</Hint>
-					<Hint label={tr("Close sidebar")} action="toggle-sidebar">
-						<Button
-							variant="ghost"
-							size="icon"
-							aria-label={tr("Close sidebar")}
-							onClick={toggle}
-							className={cn("lh-no-drag", mobile && "size-11")}
-						>
-							<PanelLeftCloseIcon className="size-4" />
-						</Button>
-					</Hint>
-				</div>
-
-				{/* Core doors always lead explicit plugin sidebar placements. */}
-				<PluginSidebarActions>
-					<button
-						type="button"
-						data-testid="new-session"
-						title={tr("Teaching")}
-						onClick={() => void newSession()}
-						className="flex min-w-0 w-full items-center gap-1.5 rounded-md px-2 py-1.5 text-xs uppercase tracking-wider text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
-					>
-						<PlusIcon className="size-3 shrink-0" />
-						<span className="min-w-0 truncate"><UiText text={"Teaching"} /></span>
-						<span className="sr-only"><UiText text={"create a new teaching session"} /></span>
-					</button>
-					<button
-						type="button"
-						data-testid="new-session-practice"
-						title={tr("Practice")}
-						onClick={() => { close(); router.push("/chat/new?mode=practice"); }}
-						className="flex min-w-0 w-full items-center gap-1.5 rounded-md px-2 py-1.5 text-xs uppercase tracking-wider text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
-					>
-						<DumbbellIcon className="size-3 shrink-0" />
-						<span className="min-w-0 truncate"><UiText text={"Practice"} /></span>
-						<span className="sr-only"><UiText text={"create a new practice session"} /></span>
-					</button>
-					<StudyNavigationLink destination="sheets" pathname={pathname} onNavigate={close} />
-					<StudyNavigationLink destination="review" pathname={pathname} onNavigate={close} />
-					{(mobile ? [] : ["coach", "notions"] as const).map(destination =>
-						<StudyNavigationLink key={destination} destination={destination} pathname={pathname} onNavigate={close} />)}
-				</PluginSidebarActions>
-
-				<div className="mx-3 mb-2 flex items-center gap-2">
-					<span className="text-xs uppercase tracking-widest text-muted-foreground"><UiText text={"Sessions"} /></span>
-					{mobile ? sessionSearch : <Hint label={tr("Search sessions")} action="sessions-search" side="bottom">{sessionSearch}</Hint>}
-					{organization && (
-						<Hint label={tr("Add folder")} side="bottom">
-							<button
-								type="button"
-								aria-label={tr("Add folder")}
-								data-testid="sidebar-add-folder"
-								onClick={() => setCreatingFolder({ parentId: null })}
-								className={cn("flex size-6 shrink-0 items-center justify-center rounded-sm text-muted-foreground transition-colors hover:bg-accent hover:text-foreground", mobile && "size-11")}
-							>
-								<FolderPlusIcon className="size-3.5" />
-							</button>
-						</Hint>
-					)}
-				</div>
-
-				{/* The three-way filter, HEADING THE LIST (owner round 8b,
-				    2026-10-05 — moved below the search): it scopes what the
-				    list shows, so it sits directly above it as a caption row;
-				    search stays the top muscle-memory target. Order: Teaching /
-				    Practice / All — the real modes first, "All" as the escape
-				    hatch on the right, mirroring the create-buttons above.
-				    Persisted client-side. */}
-				<div data-testid="session-kind-filter-band" className="pb-2">
-				<div className="mx-3 flex items-center gap-0.5 rounded-md border border-border/60 bg-background p-0.5" data-testid="session-kind-filter">
-					{(["teach", "practice", "all"] as const).map((f) => (
-						<button
-							key={f}
-							type="button"
-							data-testid={`kind-filter-${f}`}
-							onClick={() => setFilter(f)}
-							className={cn(
-								"min-w-0 flex-auto rounded-sm px-1 py-1 text-[11px] uppercase tracking-normal transition-colors",
-								kindFilter === f
-									? "bg-accent text-foreground"
-									: "text-muted-foreground hover:text-foreground",
-							)}
-						>
-							{tr(f === "teach" ? "Teaching" : f === "all" ? "All" : "Practice")}
-						</button>
-					))}
-				</div>
-				</div>
-
+				{navigationHeader}
 				{folderFailure && (
 					<div role="alert" data-testid="sidebar-folder-error" className="mx-3 mt-2 flex items-start gap-2 text-xs text-error">
 						<span className="min-w-0 flex-1">{tr(folderFailure)}</span>
@@ -1116,7 +1186,7 @@ function SessionsSidebar() {
 						<div className="px-4 py-4 text-xs text-muted-foreground"><UiText text={"Loading…"} /></div>
 					) : rows.length === 0 && (
 						<div className="px-4 py-4 text-xs text-muted-foreground">
-							{tr(query.trim() ? "No sessions match." : "No sessions yet.")}
+							{tr(query.trim() || (mobile && kindFilter !== "all") ? "No sessions match." : "No sessions yet.")}
 						</div>
 					)}
 					{/* Empty space below the list: drop here to move out of all folders. */}
@@ -1127,18 +1197,14 @@ function SessionsSidebar() {
 					)}
 				</OverlayScrollArea>
 
-					{/* Background agents (owner, sidebar round): the section is
-					    ALWAYS here — empty means empty (the header sits alone); it
-					    populates and grows when processes run. The session list is
-					    flex-1, so this pins to the bottom. Sidebar closed = the
-					    learner opted out (no ambient signal, user decision). */}
-					<ActivitySection />
+					{/* Keep the desktop heading pinned even when no agents are active. */}
+					<ActivitySection hideEmpty={mobile} />
 				</div>
 
 					{/* Settings entry (settings-app wave): same row language as
 					    New session — quiet, bottom-pinned, opens the centered
 					    dialog (also mod+, in the keyboard registry). */}
-					<div className="px-3 pb-3 pt-1">
+					{!mobile && <div className="px-3 pb-3 pt-1">
 						<Hint label={tr("Settings")} action="open-settings" side="right">
 							<button
 								type="button"
@@ -1149,7 +1215,7 @@ function SessionsSidebar() {
 								<SettingsIcon className="size-3" /><UiText text={"Settings"} /></button>
 						</Hint>
 						<AccountAccess className="w-full" />
-					</div>
+					</div>}
 				</div>
 
 				{/* The context menu (wave 6 + the extraction-UX redesign): the
@@ -1268,10 +1334,12 @@ function SessionsSidebar() {
 				/>
 			</aside>
 	);
-	return mobile ? <HostDialog open={open} onClose={() => { close(); return "closed"; }} aria-label={tr("Sessions")}
-		backdropProps={{ className: "fixed inset-0 bg-background/70 backdrop-blur-sm", "data-testid": "mobile-navigation-backdrop" }}
-		frame={<div className="lh-mobile-navigation fixed inset-y-0 left-0 h-dvh w-72 max-w-[calc(100vw-2rem)] bg-background shadow-xl" />}>
+	return mobile ? <HostDialog open={open} onClose={() => { close(); return "closed"; }} aria-label={tr("My courses")}
+		initialFocusRef={libraryHeading}
+		backdropProps={{ className: "fixed inset-0 bg-background", "data-testid": "mobile-navigation-backdrop" }}
+		frame={<div className="lh-mobile-navigation fixed inset-x-0 flex h-dvh flex-col bg-background" />}>
 		{navigation}
+		<MobileTabs pathname={pathname} libraryOpen onNavigate={close} />
 	</HostDialog> : navigation;
 }
 
@@ -1279,7 +1347,7 @@ function SessionsSidebar() {
 export function AppShell({ children }: { children: React.ReactNode }) {
 	const [contentRoot, setContentRoot] = useState<HTMLElement | null>(null);
 	const pathname = usePathname();
-	const { mobile } = useSidebar();
+	const { mobile, open, toggle } = useSidebar();
 	return (
 		<HostRouteLifetimeProvider pathname={pathname}>
 		<HostContentRootContext.Provider value={contentRoot}>
@@ -1287,7 +1355,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 				<SessionListProvider>
 					<SessionsSidebar />
 					<FilePathDropZone className="relative isolate min-h-0 min-w-0 flex-1" onContentRoot={setContentRoot}>{children}</FilePathDropZone>
-					{mobile && <MobileTabs pathname={pathname} />}
+					{mobile && <MobileTabs pathname={pathname} obscured={open} onLearn={toggle} />}
 				</SessionListProvider>
 				{/* The single document-level keydown listener (keyboard wave A) —
 				    after the content in the tree, but it's window-level so order only

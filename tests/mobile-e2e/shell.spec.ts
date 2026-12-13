@@ -64,10 +64,10 @@ for (const locale of ["fr", "en"] as const) {
 			await touchTarget(opener);
 			const preference = await page.evaluate(() => localStorage.getItem("lh:sidebar-open"));
 			await opener.click();
-			const navigation = page.getByRole("dialog", { name: tr("Sessions"), exact: true });
+			const navigation = page.getByRole("dialog", { name: tr("My courses"), exact: true });
 			await expect(navigation).toBeVisible();
 			const search = navigation.getByRole("textbox", { name: tr("Search sessions"), exact: true });
-			await expect(search).toBeFocused();
+			await expect(search).not.toBeFocused();
 			await touchTarget(search);
 			await search.fill("QA mobile search");
 			const clear = navigation.getByRole("button", { name: tr("Clear session search"), exact: true });
@@ -82,9 +82,10 @@ for (const locale of ["fr", "en"] as const) {
 			await search.dispatchEvent("keydown", { key: "Enter", code: "Enter", isComposing: true });
 			await expect(page).toHaveURL(`${qa.origin}/`);
 			await expect(search).toBeFocused();
-			await touchTarget(navigation.getByRole("link", { name: tr("Home"), exact: true }));
+			await expect(navigation.getByTestId("mobile-tabs").getByRole("link")).toHaveCount(4);
 			await touchTarget(navigation.getByRole("button", { name: tr("Close sidebar"), exact: true }));
-			await touchTarget(navigation.getByRole("button", { name: tr("Add folder"), exact: true }));
+			await touchTarget(navigation.getByTestId("mobile-course-create"));
+			await touchTarget(navigation.getByTestId("mobile-course-more"));
 			await evidence(page, testInfo, "navigation");
 			const accessibility = await new AxeBuilder({ page }).include(".lh-mobile-navigation").analyze();
 			await testInfo.attach("navigation-axe", { body: JSON.stringify(accessibility, null, 2), contentType: "application/json" });
@@ -95,10 +96,82 @@ for (const locale of ["fr", "en"] as const) {
 			await expect(opener).toBeFocused();
 			expect(await page.evaluate(() => localStorage.getItem("lh:sidebar-open"))).toBe(preference);
 			await opener.click();
-			await navigation.getByRole("link", { name: tr("Practical sheets"), exact: true }).click();
+			await navigation.getByTestId("mobile-course-more").click();
+			await page.getByRole("link", { name: tr("Practical sheets"), exact: true }).click();
 			await expect(page).toHaveURL(`${qa.origin}${qa.manifest.paths.library}`);
 			await expect(navigation).toHaveCount(0);
 			expect(await page.evaluate(() => localStorage.getItem("lh:sidebar-open"))).toBe(preference);
+		});
+
+		test("Learn opens courses without losing a draft, with creation and filter actions", async ({ page, qa }) => {
+			await page.goto(`${qa.origin}/chat/new`);
+			const editor = page.getByTestId("composer").locator("[contenteditable=true]");
+			await editor.fill("QA draft retained");
+			const learn = page.getByTestId("mobile-tabs").getByRole("link", { name: tr("Learn"), exact: true });
+			await learn.focus();
+			await learn.press("Enter");
+			const navigation = page.getByRole("dialog", { name: tr("My courses"), exact: true });
+			await expect(navigation).toBeVisible();
+			await expect(navigation.getByTestId("mobile-tabs").getByRole("link")).toHaveCount(4);
+			await expect(navigation.locator("[data-session-id]")).toHaveCount(qa.manifest.navigation.count);
+			await expect(navigation.getByRole("textbox", { name: tr("Search sessions"), exact: true })).not.toBeFocused();
+			await navigation.getByTestId("mobile-course-create").click();
+			for (const id of ["new-session", "new-session-practice", "sidebar-add-folder"]) await expect(page.getByTestId(id)).toBeVisible();
+			await page.keyboard.press("Escape");
+			await expect(navigation).toBeVisible();
+			for (const kind of ["teach", "practice", "all"] as const) {
+				await navigation.getByTestId("mobile-course-more").click();
+				await page.getByTestId(`kind-filter-${kind}`).click();
+				await navigation.getByTestId("mobile-course-more").click();
+				await expect(page.getByTestId(`kind-filter-${kind}`)).toHaveAttribute("aria-pressed", "true");
+				await page.keyboard.press("Escape");
+			}
+			await page.keyboard.press("Escape");
+			await expect(navigation).toHaveCount(0);
+			await expect(learn).toBeFocused();
+			await expect.poll(() => editor.innerText()).toBe("QA draft retained");
+			await learn.click();
+			await navigation.locator(`[data-session-id="${qa.manifest.navigation.chatId}"]`).click();
+			await expect(page).toHaveURL(`${qa.origin}${qa.manifest.navigation.path}`);
+			await expect(navigation).toHaveCount(0);
+		});
+
+		test("creation actions open the requested course or practice", async ({ page, qa }) => {
+			for (const [action, path] of [["new-session", "/chat/new"], ["new-session-practice", "/chat/new?mode=practice"]] as const) {
+				await page.goto(qa.origin);
+				await page.getByRole("button", { name: tr("Open sidebar"), exact: true }).click();
+				const navigation = page.getByRole("dialog", { name: tr("My courses"), exact: true });
+				await navigation.getByTestId("mobile-course-create").click();
+				await page.getByTestId(action).click();
+				await expect(page).toHaveURL(qa.origin + path);
+				await expect(navigation).toHaveCount(0);
+			}
+		});
+
+		test("short viewport keeps navigation and same-route tab reachable", async ({ page, qa }) => {
+			await page.setViewportSize({ width: 320, height: 360 });
+			await page.goto(`${qa.origin}/`);
+			const opener = page.getByRole("button", { name: tr("Open sidebar"), exact: true });
+			await opener.click();
+			const navigation = page.getByRole("dialog", { name: tr("My courses"), exact: true });
+			await touchTarget(navigation.getByTestId("mobile-course-create"));
+			await touchTarget(navigation.getByTestId("mobile-course-more"));
+			await touchTarget(navigation.getByRole("textbox", { name: tr("Search sessions"), exact: true }));
+			const tabs = navigation.getByTestId("mobile-tabs");
+			await expect(tabs.getByRole("link")).toHaveCount(4);
+			await navigation.getByTestId("mobile-course-more").click();
+			const menu = navigation.getByRole("group", { name: tr("Course options"), exact: true });
+			await expect(menu).toBeVisible();
+			await expect.poll(async () => (await menu.boundingBox())!.y + (await menu.boundingBox())!.height <= (await tabs.boundingBox())!.y + 0.5).toBe(true);
+			const settings = menu.getByTestId("settings-entry");
+			await settings.scrollIntoViewIfNeeded();
+			await touchTarget(settings);
+			await expect.poll(() => navigation.locator(".lh-sidebar-content").evaluate(element => element.scrollTop)).toBe(0);
+			await page.keyboard.press("Escape");
+			await touchTarget(tabs.getByRole("link", { name: tr("Today"), exact: true }));
+			await tabs.getByRole("link", { name: tr("Today"), exact: true }).click();
+			await expect(navigation).toHaveCount(0);
+			await expect(page).toHaveURL(`${qa.origin}/`);
 		});
 
 		test("portaled navigation and plugin page follow the app height while pinch zoom remains browser-owned", async ({ page, qa }, testInfo) => {
@@ -109,14 +182,14 @@ for (const locale of ["fr", "en"] as const) {
 			await visualViewport(page, reducedHeight);
 			const drawer = page.locator(".lh-mobile-navigation");
 			await expect.poll(() => drawer.evaluate(element => element.getBoundingClientRect().height)).toBe(reducedHeight);
-			await touchTarget(drawer.getByRole("button", { name: tr("Settings"), exact: true }));
+			await touchTarget(drawer.getByTestId("mobile-course-more"));
 			await evidence(page, testInfo, "navigation-reduced-viewport");
 			await visualViewport(page, reducedHeight, 1, 24);
 			await expect.poll(() => drawer.evaluate(element => element.getBoundingClientRect().top)).toBe(24);
 			await expect.poll(() => drawer.evaluate(element => element.getBoundingClientRect().bottom)).toBe(reducedHeight + 24);
 			await touchTarget(drawer.getByRole("textbox", { name: tr("Search sessions"), exact: true }));
 			await touchTarget(drawer.getByRole("button", { name: tr("Close sidebar"), exact: true }));
-			await touchTarget(drawer.getByRole("button", { name: tr("Settings"), exact: true }));
+			await touchTarget(drawer.getByTestId("mobile-course-more"));
 			await evidence(page, testInfo, "navigation-visual-origin");
 			await page.evaluate(() => {
 				Object.defineProperty(window.visualViewport!, "offsetTop", { configurable: true, get: () => 40 });
@@ -124,7 +197,7 @@ for (const locale of ["fr", "en"] as const) {
 			});
 			await expect.poll(() => drawer.evaluate(element => element.getBoundingClientRect().top)).toBe(40);
 			await expect.poll(() => drawer.evaluate(element => element.getBoundingClientRect().bottom)).toBe(reducedHeight + 40);
-			await touchTarget(drawer.getByRole("button", { name: tr("Settings"), exact: true }));
+			await touchTarget(drawer.getByTestId("mobile-course-more"));
 			await drawer.getByRole("button", { name: tr("Close sidebar"), exact: true }).click();
 			await page.goto(`${qa.origin}/plugins/flashcards/library`);
 			await expect(page.locator("[data-plugin-view-scroll]")).toBeVisible();
@@ -171,30 +244,27 @@ for (const locale of ["fr", "en"] as const) {
 			await page.setViewportSize({ width: 390, height: 844 });
 			await touchTarget(opener);
 			await opener.click();
-			await expect(page.getByRole("dialog", { name: tr("Sessions"), exact: true })).toBeVisible();
+			await expect(page.getByRole("dialog", { name: tr("My courses"), exact: true })).toBeVisible();
 			await page.setViewportSize({ width: 1280, height: 800 });
-			await expect(page.getByRole("dialog", { name: tr("Sessions"), exact: true })).toHaveCount(0);
+			await expect(page.getByRole("dialog", { name: tr("My courses"), exact: true })).toHaveCount(0);
 			await expect(opener).toBeVisible();
 			expect(await page.evaluate(() => localStorage.getItem("lh:sidebar-open"))).toBe("0");
 			await evidence(page, testInfo, "desktop-preference-preserved");
 		});
 
-		test("a long session list keeps its footer and remains usable in landscape and after desktop drag-and-drop", async ({ page, qa }, testInfo) => {
+		test("a long session list remains usable in landscape and after desktop drag-and-drop", async ({ page, qa }, testInfo) => {
 			await page.goto(`${qa.origin}/`);
 			const opener = page.getByRole("button", { name: tr("Open sidebar"), exact: true });
 			await opener.click();
 			const drawer = page.locator(".lh-mobile-navigation");
 			const rows = drawer.locator("[data-session-id]");
 			await expect(rows).toHaveCount(qa.manifest.navigation.count);
-			const footer = drawer.getByRole("button", { name: tr("Settings"), exact: true });
-			const footerTop = (await footer.boundingBox())!.y;
+			const more = drawer.getByTestId("mobile-course-more");
 			const list = drawer.getByTestId("session-list");
 			await expect.poll(() => list.evaluate(element => element.scrollHeight > element.clientHeight)).toBe(true);
 			const bottomSession = drawer.locator(`[data-session-id="${qa.manifest.navigation.chatId}"]`);
 			await touchTarget(bottomSession);
-			await touchTarget(footer);
-			expect(Math.abs((await footer.boundingBox())!.y - footerTop)).toBeLessThanOrEqual(1);
-			expect(await drawer.locator(".lh-sidebar-content").evaluate(element => element.scrollHeight - element.clientHeight)).toBeLessThanOrEqual(1);
+			await touchTarget(more);
 			await evidence(page, testInfo, "long-list-portrait");
 			await bottomSession.click();
 			await expect(page).toHaveURL(`${qa.origin}${qa.manifest.navigation.path}`);
@@ -204,14 +274,14 @@ for (const locale of ["fr", "en"] as const) {
 			await page.setViewportSize({ width: 844, height: 390 });
 			await opener.click();
 			await expect(rows).toHaveCount(qa.manifest.navigation.count);
-			await touchTarget(footer);
+			await touchTarget(more);
 			await bottomSession.scrollIntoViewIfNeeded();
 			await expect.poll(() => bottomSession.evaluate(element => {
 				const box = element.getBoundingClientRect();
 				const hit = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
 				return hit !== null && (hit === element || element.contains(hit));
 			})).toBe(true);
-			await touchTarget(footer);
+			await touchTarget(more);
 			await evidence(page, testInfo, "long-list-landscape");
 			await bottomSession.click();
 			await expect(page).toHaveURL(`${qa.origin}${qa.manifest.navigation.path}`);
@@ -329,12 +399,19 @@ test.describe("CSS safe-area geometry", () => {
 			await evidence(page, testInfo, "safe-area-emulated-landscape");
 			await page.getByRole("button", { name: translateUi("Open sidebar", "fr"), exact: true }).click();
 			const drawer = page.locator(".lh-mobile-navigation");
-			await expect.poll(() => drawer.evaluate(element => element.getBoundingClientRect().left)).toBe(insets.left);
+			await expect.poll(() => drawer.evaluate(element => element.getBoundingClientRect().left)).toBe(0);
 			await page.setViewportSize({ width: 320, height: 568 });
 			await cdp.send("Emulation.setSafeAreaInsetsOverride", { insets });
-			const expectedWidth = await page.evaluate(insets => innerWidth - insets.left - insets.right - 2 * Number.parseFloat(getComputedStyle(document.documentElement).fontSize), insets);
+			const expectedWidth = 320;
 			await expect.poll(() => drawer.evaluate(element => element.getBoundingClientRect().width)).toBe(expectedWidth);
-			measurements.push({ phase: "narrow-css-env", insets, shell: await geometry(), drawer: await drawer.boundingBox() });
+			const navigationTargets = drawer.locator("header button, [data-testid='session-list']");
+			await expect(navigationTargets).not.toHaveCount(0);
+			const navigationBoxes = await navigationTargets.evaluateAll(elements => elements.map(element => element.getBoundingClientRect().toJSON()));
+			for (const box of navigationBoxes) {
+				expect(box.left).toBeGreaterThanOrEqual(insets.left - 0.5);
+				expect(box.right).toBeLessThanOrEqual(expectedWidth - insets.right + 0.5);
+			}
+			measurements.push({ phase: "narrow-css-env", insets, shell: await geometry(), drawer: await drawer.boundingBox(), navigationBoxes });
 			await evidence(page, testInfo, "safe-area-emulated-drawer");
 			await drawer.getByRole("button", { name: translateUi("Close sidebar", "fr"), exact: true }).click();
 			await page.setViewportSize({ width: 390, height: 844 });
@@ -342,7 +419,7 @@ test.describe("CSS safe-area geometry", () => {
 			await expect.poll(async () => { const state = await geometry(); return [state.box.width, state.left, state.right]; }).toEqual([390, 0, 0]);
 			await page.getByRole("button", { name: translateUi("Open sidebar", "fr"), exact: true }).click();
 			await expect.poll(() => drawer.evaluate(element => element.getBoundingClientRect().left)).toBe(0);
-			await expect.poll(() => drawer.evaluate(element => element.getBoundingClientRect().width)).toBe(288);
+			await expect.poll(() => drawer.evaluate(element => element.getBoundingClientRect().width)).toBe(390);
 			await drawer.getByRole("button", { name: translateUi("Close sidebar", "fr"), exact: true }).click();
 			measurements.push({ phase: "portrait-zero-insets", shell: await geometry() });
 			await page.setViewportSize({ width: 1280, height: 800 });

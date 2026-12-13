@@ -4,7 +4,7 @@ import { test } from "node:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { parseHTML } from "linkedom";
 import { LocaleProvider } from "../components/i18n.tsx";
-import { TodayPlan } from "../components/mobile-learning.tsx";
+import { MobileTabs, TodayPlan } from "../components/mobile-learning.tsx";
 import { ConceptList } from "../components/notions/concepts-screen.tsx";
 import { StudyNavigationLink } from "../components/sidebar.tsx";
 import type { CoachPlan, StudyConcept } from "../src/core/index.ts";
@@ -18,6 +18,23 @@ const plan: CoachPlan = {
 function render(children: React.ReactNode, locale: "fr" | "en" = "fr") {
 	return parseHTML(renderToStaticMarkup(<LocaleProvider initialLocale={locale}>{children}</LocaleProvider>)).document;
 }
+
+test("the course library owns the four mobile tabs over a lesson, another tab or a plugin", () => {
+	for (const pathname of ["/", "/chat/a", "/review", "/coach", "/notions", "/plugins/flashcards/library"]) {
+		const view = render(<MobileTabs pathname={pathname} libraryOpen />);
+		assert.equal(view.querySelectorAll("nav a").length, 4);
+		assert.equal(view.querySelectorAll("a[aria-current=page]").length, 1);
+		assert.equal(view.querySelector("a[aria-current=page]")?.textContent, "Apprendre");
+		assert.equal(view.querySelector("nav[data-lesson], a[href='/chat/new']"), null);
+	}
+	assert.equal(render(<MobileTabs pathname="/plugins/flashcards/library" />).querySelector("nav"), null);
+	const original = render(<MobileTabs pathname="/chat/a" obscured />);
+	assert.ok(original.querySelector("nav[data-lesson][aria-hidden=true][inert]"));
+	assert.equal(original.querySelector("[data-testid=mobile-tabs]"), null);
+	const today = render(<MobileTabs pathname="/" />, "en");
+	assert.equal(today.querySelector("a[aria-current=page]")?.textContent, "Today");
+	assert.equal(today.querySelector("a[aria-haspopup=dialog]")?.textContent, "Learn");
+});
 
 test("the daily plan presents real workload and authored content without grading or translating the prompts", () => {
 	const ready = render(<TodayPlan plan={plan} />);

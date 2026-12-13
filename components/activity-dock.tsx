@@ -324,7 +324,7 @@ const KIND_ICON: Record<JobKind, typeof SearchIcon> = {
 /** Abort states per blob id: pending (fired) / failed (backend absent). */
 type AbortState = "pending" | "failed";
 
-export function ActivitySection({ feed: feedProp }: { feed?: ActivityFeed }) {
+export function ActivitySection({ feed: feedProp, hideEmpty = false }: { feed?: ActivityFeed; hideEmpty?: boolean }) {
 	const tr = useTranslate();
 	const { locale } = useLocale();
 	const ctx = useContext(ActivityContext);
@@ -375,6 +375,8 @@ export function ActivitySection({ feed: feedProp }: { feed?: ActivityFeed }) {
 			set((s) => ({ ...s, [blob.id]: "failed" }));
 		}
 	}, []);
+
+	if (hideEmpty && blobs.length === 0) return null;
 
 	// Sidebar-native skin (owner, sidebar round): part of the sidebar's
 	// surface, not a floating card — the border-t separator matches the

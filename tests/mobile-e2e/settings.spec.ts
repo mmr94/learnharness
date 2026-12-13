@@ -48,7 +48,10 @@ async function touchTarget(target: Locator) {
 
 async function openSettings(page: Page, locale: UiLocale) {
 	const entry = page.getByTestId("settings-entry");
-	if (!await entry.isVisible()) await page.getByRole("button", { name: translateUi("Open sidebar", locale), exact: true }).click();
+	if (!await entry.isVisible()) {
+		await page.getByRole("button", { name: translateUi("Open sidebar", locale), exact: true }).click();
+		await page.getByTestId("mobile-course-more").click();
+	}
 	await entry.click();
 	await expect(page.getByTestId("settings-dialog")).toBeVisible();
 }

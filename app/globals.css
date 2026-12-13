@@ -25,9 +25,17 @@
 		.lh-mobile-tabs[data-lesson] { display: none; }
 	}
 	.lh-app-shell > :last-child { min-width: 0; }
-	.lh-mobile-navigation [data-lh-sidebar], .lh-mobile-navigation [data-lh-sidebar] > div { width: 100%; }
-	.lh-mobile-navigation { top: var(--lh-mobile-top, 0px); bottom: auto; left: env(safe-area-inset-left, 0px); max-width: calc(100vw - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px) - 2rem); padding-top: env(safe-area-inset-top, 0px); padding-bottom: var(--lh-safe-bottom); }
+	/* Mes cours is portalled outside the app shell. Its tab bar already
+	   accounts for the bottom inset and disappears with the keyboard. */
+	.lh-mobile-navigation {
+		top: var(--lh-mobile-top, 0px);
+		padding-inline: env(safe-area-inset-left, 0px) env(safe-area-inset-right, 0px);
+		padding-top: env(safe-area-inset-top, 0px);
+	}
 	.lh-mobile-navigation button { min-height: 44px; }
+	/* Measure the space left by the mobile tabs, safe areas and keyboard.
+	   The flex parent supplies both dimensions independently of the list. */
+	.lh-mobile-navigation .lh-sidebar-content { container-type: size; }
 	.lh-wco-floating { max-width: calc(100% - 4rem); }
 	.lh-wco-floating > .relative { max-width: 100%; flex-wrap: wrap; justify-content: flex-end; }
 	.lh-wco-floating button { min-height: 44px; padding-inline: 8px; font-size: 11px; }
