@@ -8,6 +8,11 @@
 /* Personal fork: one responsive web surface shared with Electron. */
 :root { --lh-safe-bottom: env(safe-area-inset-bottom, 0px); }
 @media (width < 928px) {
+	/* The viewport takes its overscroll policy from html, not body. Keep
+	   the fixed shell still at the edges without intercepting touch input. */
+	:root { overscroll-behavior-y: none; }
+	/* Today orders its header before the desktop drag mask in the flex stack. */
+	:root:not(.lh-electron) .lh-home-surface > .lh-drag { pointer-events: none; }
 	.lh-app-shell { position: fixed; top: var(--lh-mobile-top, 0px); left: 0; width: 100%; overflow: clip; padding-inline: env(safe-area-inset-left, 0px) env(safe-area-inset-right, 0px); }
 	.lh-app-shell, .lh-home-surface, [data-session-surface], .lh-mobile-navigation { height: var(--lh-mobile-height, 100dvh); }
 	/* Keep the tabs in flow. The reading pane, dock and review controls

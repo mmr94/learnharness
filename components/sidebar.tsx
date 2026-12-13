@@ -149,9 +149,15 @@ export function SidebarProvider({ children }: { children: React.ReactNode }) {
 			// iOS can pan the visible origin while opening the keyboard. Follow
 			// that viewport as one frame; leave pinch zoom to the browser.
 			if (!viewport || viewport.scale !== 1) return;
-			document.documentElement.style.setProperty("--lh-mobile-height", `${viewport.height}px`);
-			document.documentElement.style.setProperty("--lh-mobile-top", `${viewport.offsetTop}px`);
-			document.documentElement.toggleAttribute("data-lh-keyboard", window.innerHeight - viewport.height > 120);
+			// Elastic overscroll can report an origin outside the layout viewport.
+			// Only follow the part of the pan that fits inside that viewport.
+			const layoutHeight = window.innerHeight;
+			const height = Math.min(layoutHeight, viewport.height);
+			const room = layoutHeight - height;
+			const top = Math.max(0, Math.min(viewport.offsetTop, room));
+			document.documentElement.style.setProperty("--lh-mobile-height", `${height}px`);
+			document.documentElement.style.setProperty("--lh-mobile-top", `${top}px`);
+			document.documentElement.toggleAttribute("data-lh-keyboard", room > 120);
 		};
 		update();
 		viewport?.addEventListener("resize", update);

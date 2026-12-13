@@ -32,6 +32,7 @@ test("mobile navigation is transient and preserves the desktop sidebar preferenc
 	};
 	Object.assign(dom.window, {
 		matchMedia: () => media,
+		innerHeight: 844,
 		visualViewport: viewport,
 		localStorage: { getItem: (key: string) => storage.get(key) ?? null, setItem: (key: string, value: string) => storage.set(key, value) },
 	});
@@ -51,11 +52,25 @@ test("mobile navigation is transient and preserves the desktop sidebar preferenc
 		assert.equal(dom.document.documentElement.style.getPropertyValue("--lh-mobile-height"), "844px");
 		assert.equal(dom.document.documentElement.style.getPropertyValue("--lh-mobile-top"), "0px");
 		assert.equal(viewportListenerCount(), 2, "both resize and a moving visible origin are observed");
+		for (const offset of [38, -22]) {
+			viewport.offsetTop = offset;
+			emitViewport("scroll");
+			assert.equal(dom.document.documentElement.style.getPropertyValue("--lh-mobile-top"), "0px", "edge bounce cannot move a full-height shell");
+		}
+		viewport.height = 866;
+		emitViewport("resize");
+		assert.equal(dom.document.documentElement.style.getPropertyValue("--lh-mobile-height"), "844px", "overscroll cannot stretch the shell past the layout viewport");
+		assert.equal(dom.document.documentElement.style.getPropertyValue("--lh-mobile-top"), "0px");
+		assert.equal(dom.document.documentElement.hasAttribute("data-lh-keyboard"), false);
 		viewport.height = 411;
 		viewport.offsetTop = 303;
 		emitViewport("resize");
 		assert.equal(dom.document.documentElement.style.getPropertyValue("--lh-mobile-height"), "411px", "all mobile shell consumers receive the reduced visible height");
 		assert.equal(dom.document.documentElement.style.getPropertyValue("--lh-mobile-top"), "303px");
+		assert.equal(dom.document.documentElement.hasAttribute("data-lh-keyboard"), true);
+		viewport.offsetTop = 470;
+		emitViewport("scroll");
+		assert.equal(dom.document.documentElement.style.getPropertyValue("--lh-mobile-top"), "433px", "keyboard panning cannot push the bottom past the layout viewport");
 		viewport.offsetTop = 165;
 		emitViewport("scroll");
 		assert.equal(dom.document.documentElement.style.getPropertyValue("--lh-mobile-top"), "165px", "origin changes without a resize remain visible");
