@@ -8,6 +8,7 @@ import type { ViewReaderRef } from "./session-view-readers";
 import { ChevronRightIcon } from "lucide-react";
 import { ToolContentResponse } from "@/components/ai-elements/message";
 import { Button } from "@/components/ui/button";
+import { DockSubmitRow, type MobileDockDictation } from "./dock-submit-row";
 import { joinDictation, useDictationTarget } from "@/components/dictation";
 import { useEnterSubmits } from "@/components/enter-submits";
 import { useOptionalInteractionLayers } from "./interaction-layers";
@@ -36,7 +37,7 @@ import { cn } from "@/lib/utils";
  * confirm dialog then the silent route) — claimed by the page, not here.
  */
 
-export interface PracticeDockProps {
+export interface PracticeDockProps extends MobileDockDictation {
 	viewReader?: ViewReaderRef<string>;
 	/** The active problem's tool-call id (submissions target it). */
 	problemCallId: string;
@@ -68,13 +69,14 @@ export interface PracticeDockProps {
 	compactionRunning?: boolean;
 }
 
-export function PracticeDock({ viewReader, problemCallId, input, expanded, onExpand, onSubmit, onPrepareSubmission, customInput, hasPendingInput = false, preparing = false, onEscape, compactionRunning = false }: PracticeDockProps) {
+export function PracticeDock({ mobileDictation, dictationActive, viewReader, problemCallId, input, expanded, onExpand, onSubmit, onPrepareSubmission, customInput, hasPendingInput = false, preparing = false, onEscape, compactionRunning = false }: PracticeDockProps) {
 	const tr = useTranslate();
 	const controller = useOptionalInteractionLayers();
 	const rootRef = useRef<HTMLElement>(null);
 	const [nativeThinking, setNativeThinking] = useState("");
 	const custom = useRef(customInput); custom.current = customInput;
 	const thinking = customInput ? customInput.thinking : nativeThinking;
+	const canSubmit = customInput ? customInput.ready : !!thinking.trim() || hasPendingInput;
 	const setThinking = (value: string) => { if (custom.current) custom.current.onThinkingChange(value); else setNativeThinking(value); };
 	// Ref MIRRORS the field ("nothing gets lost", the question-dock
 	// discipline): a submit resuming after `await finishDictation()` reads
@@ -199,20 +201,18 @@ export function PracticeDock({ viewReader, problemCallId, input, expanded, onExp
 				    question dock's — hint left, the SAME Button (h-9, px-3.5),
 				    one p-1 row. Corner radii concentric: shell 16 − m-1.5 (6) =
 				    field 10 − p-1 (4) = button 6. */}
-				<div className="flex items-center justify-between gap-2 p-1">
-					<span aria-hidden className="pl-1.5 text-xs text-muted-foreground">
-						{tr(compactionRunning ? "compacting session…" : "↵ submits · ⇧↵ newline")}
-					</span>
+				<DockSubmitRow mobileDictation={expanded ? mobileDictation : undefined} dictationActive={dictationActive}
+					canSubmit={canSubmit} compactionRunning={compactionRunning}>
 					<Button
 						type="button"
 						data-testid="practice-send"
-						disabled={(customInput ? !customInput.ready : (!thinking.trim() && !hasPendingInput)) || compactionRunning || preparing}
+						disabled={!canSubmit || compactionRunning || preparing}
 						onClick={() => submit()}
 						className="ml-auto h-9 rounded-[6px] px-3.5 text-sm font-medium"
 					>
 						{tr(customInput ? "Submit" : "Submit thinking")}
 					</Button>
-				</div>
+				</DockSubmitRow>
 			</div>
 			</div>
 		</div>

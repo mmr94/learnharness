@@ -3,7 +3,7 @@ import { UiText, useTranslate } from "@/components/i18n";
 
 
 import { useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { ArrowRight, CornerDownLeft, GripVertical, MessageCircleQuestion, Mic, Pin, PinOff, Square, X } from "lucide-react";
+import { ArrowRight, ArrowUp, CornerDownLeft, GripVertical, MessageCircleQuestion, Mic, Pin, PinOff, Square, X } from "lucide-react";
 import { actionForBinding, collectCitations, eventBinding, SIDE_QUOTE_MAX_CHARS, SIDE_QUESTION_MAX_CHARS, type TextSelector, type TutorCitation } from "@/src/core";
 import { rmsToMeter, type DictationPhase } from "./dictation";
 import { CitationActionsContext } from "./citation-chip";
@@ -94,6 +94,7 @@ export function SideThreadBody({ state, chatId, draft, readDraft, dictation, onD
 	const bodyRef = useRef<HTMLDivElement>(null);
 	const inputRef = useRef<HTMLTextAreaElement>(null);
 	const scrollRef = useRef<HTMLDivElement>(null);
+	const [compact, setCompact] = useState(false);
 	useLayoutEffect(() => {
 		const body = bodyRef.current;
 		const input = inputRef.current;
@@ -105,6 +106,7 @@ export function SideThreadBody({ state, chatId, draft, readDraft, dictation, onD
 		// available body, excluding header, quotes and controls; long drafts
 		// scroll inside the input rather than pushing Send past the keyboard.
 		const measure = () => {
+			setCompact(mobile.matches);
 			if (!mobile.matches) { input.style.removeProperty("max-height"); return; }
 			const css = getComputedStyle(container);
 			const px = (value: string) => Number.parseFloat(value) || 0;
@@ -117,12 +119,17 @@ export function SideThreadBody({ state, chatId, draft, readDraft, dictation, onD
 		};
 		measure();
 		const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(measure);
-		for (const element of [body, input, messages]) observer?.observe(element);
+		for (const element of [container, body, input, messages]) observer?.observe(element);
+		// The shell publishes visual viewport bounds after native resize. A
+		// larger ceiling alone need not resize a previously clamped textarea.
+		const viewportBounds = typeof MutationObserver === "undefined" ? null : new MutationObserver(measure);
+		viewportBounds?.observe(document.documentElement, { attributes: true, attributeFilter: ["style"] });
 		mobile.addEventListener("change", measure);
 		window.addEventListener("resize", measure);
 		window.visualViewport?.addEventListener("resize", measure);
 		return () => {
 			observer?.disconnect();
+			viewportBounds?.disconnect();
 			mobile.removeEventListener("change", measure);
 			window.removeEventListener("resize", measure);
 			window.visualViewport?.removeEventListener("resize", measure);
@@ -145,6 +152,19 @@ export function SideThreadBody({ state, chatId, draft, readDraft, dictation, onD
 		if (await onAsk(sent) && (readDraft?.() ?? draftRef.current) === sent) changeDraft("");
 	};
 	const last = state.messages.at(-1);
+	// Recording takes precedence over a partially transcribed draft. Once
+	// stopped, the learner can review the text before explicitly sending it.
+	const showMobileMic = compact && dictation && (dictation.active || (!state.answering && !question.trim()));
+	const mic = dictation && (
+		<button type="button" data-testid="side-dictation-toggle"
+			aria-label={tr(dictation.active ? "Stop side dictation" : "Start side dictation")} aria-pressed={dictation.active}
+			title={tr(dictation.error ?? (dictation.active ? "Stop side dictation" : "Dictate side question"))}
+			disabled={dictation.blocked || dictation.phase === "stopping"} onClick={dictation.toggle}
+			className={`relative flex shrink-0 items-center justify-center transition-colors disabled:opacity-40 ${compact ? "size-11 rounded-[10px]" : "size-7 rounded-md"} ${dictation.active ? "bg-error/15 text-error" : "text-muted-foreground hover:bg-accent hover:text-foreground"}`}>
+			{compact && dictation.active ? <Square aria-hidden="true" className="mb-1.5 size-3.5 fill-current" /> : <Mic aria-hidden="true" className={compact ? "size-5" : "size-3.5"} />}
+			{compact && dictation.phase === "recording" && <span className="pointer-events-none absolute bottom-0 scale-y-50"><SideInputMeter levelRef={dictation.levelRef} /></span>}
+		</button>
+	);
 	return (
 		<div ref={bodyRef} className="flex min-h-0 flex-1 flex-col gap-3" data-testid="side-thread" onKeyDown={(event) => {
 				if (!isInteractionScopeEligible(event.currentTarget, controller)) return;
@@ -191,28 +211,25 @@ export function SideThreadBody({ state, chatId, draft, readDraft, dictation, onD
 				{dictation?.error && <p role="alert" className="font-ui text-xs text-destructive"><UiText text={dictation.error} /></p>}
 				<div className="flex items-end gap-1.5">
 					<div data-testid="side-composer-surface" className="relative min-w-0 flex-1 rounded-[10px] border bg-card focus-within:border-primary/50">
-					<Textarea ref={inputRef} aria-label={tr("Side question")} data-testid="side-thread-input" className="min-h-9 resize-none border-0 bg-transparent pr-14 font-prose text-sm shadow-none focus-visible:ring-0 dark:bg-transparent max-[928px]:min-h-11" rows={1}
+					<Textarea ref={inputRef} aria-label={tr("Side question")} data-testid="side-thread-input" className="min-h-9 resize-none border-0 bg-transparent pr-14 font-prose text-sm shadow-none focus-visible:ring-0 dark:bg-transparent max-[928px]:min-h-11 max-[928px]:pr-3" rows={1}
 						value={question} maxLength={SIDE_QUESTION_MAX_CHARS} placeholder={tr(sideThreadPlaceholder(state))} onChange={(event) => changeDraft(event.target.value)}
 						onKeyDown={(event) => {
 							if (event.nativeEvent.isComposing || !isInteractionScopeEligible(inputRef.current, controller)) return;
 							if (event.key === "Enter" && (!event.shiftKey || event.metaKey || event.ctrlKey)) { event.preventDefault(); event.stopPropagation(); void submit(); }
 							else if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); onClose(); }
 						}} />
-					{dictation && <div className="absolute right-1 bottom-1 flex h-7 items-center gap-1 max-[928px]:right-0 max-[928px]:bottom-0 max-[928px]:h-11">
+					{!compact && dictation && <div className="absolute right-1 bottom-1 flex h-7 items-center gap-1">
 						{dictation.phase === "recording" && <SideInputMeter levelRef={dictation.levelRef} />}
-						<button type="button" data-testid="side-dictation-toggle"
-						aria-label={tr(dictation.active ? "Stop side dictation" : "Start side dictation")} aria-pressed={dictation.active}
-						title={tr(dictation.error ?? (dictation.active ? "Stop side dictation" : "Dictate side question"))}
-						disabled={dictation.blocked || dictation.phase === "stopping"} onClick={dictation.toggle}
-						className={`flex size-7 items-center justify-center rounded-md transition-colors disabled:opacity-40 max-[928px]:size-11 ${dictation.active ? "bg-error/15 text-error" : "text-muted-foreground hover:bg-accent hover:text-foreground"}`}>
-						<Mic aria-hidden="true" className="size-3.5" />
-					</button></div>}
+						{mic}
+					</div>}
 					</div>
-					<button type="button" aria-label={tr(state.answering ? "Stop side answer" : "Send side question")}
-						disabled={!state.answering && !question.trim() && !dictation?.active} onClick={state.answering ? onStop : () => void submit()}
-						className={`flex size-9 shrink-0 items-center justify-center rounded-[10px] transition-colors max-[928px]:size-11 ${state.answering ? "bg-secondary text-foreground hover:bg-accent" : "bg-primary text-primary-foreground hover:opacity-90 disabled:opacity-40"}`}>
-						{state.answering ? <Square aria-hidden="true" className="size-4" /> : <CornerDownLeft aria-hidden="true" className="size-5" />}
-					</button>
+					{showMobileMic ? mic : (
+						<button type="button" aria-label={tr(state.answering ? "Stop side answer" : "Send side question")}
+							disabled={!state.answering && !question.trim() && !dictation?.active} onClick={state.answering ? onStop : () => void submit()}
+							className={`flex size-9 shrink-0 items-center justify-center rounded-[10px] transition-colors max-[928px]:size-11 ${state.answering ? "bg-secondary text-foreground hover:bg-accent" : "bg-primary text-primary-foreground hover:opacity-90 disabled:opacity-40"}`}>
+							{state.answering ? <Square aria-hidden="true" className="size-4" /> : compact ? <ArrowUp aria-hidden="true" className="size-5" /> : <CornerDownLeft aria-hidden="true" className="size-5" />}
+						</button>
+					)}
 				</div>
 			</div>
 		</div>

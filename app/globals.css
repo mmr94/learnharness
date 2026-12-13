@@ -72,7 +72,17 @@
 	[data-testid="practice-props-chip"], [data-testid="practice-props-clear"] { min-height: 44px; }
 	[data-testid="stats-bar"] { flex-wrap: wrap; gap: 8px; }
 	[data-testid="stats-bar"] > * { max-width: 100%; }
-	[data-testid="side-thread-popover"] { left: 8px !important; top: max(8px, env(safe-area-inset-top)) !important; width: calc(100vw - 16px) !important; max-height: calc(var(--lh-mobile-height, 100dvh) - 16px - var(--lh-safe-bottom)) !important; background: var(--background); }
+	/* The desktop anchor can set bottom instead of top. Clear it here so it
+	   cannot shrink the popup below the height reserved for the mobile input. */
+	[data-testid="side-thread-popover"] {
+		--side-top-inset: max(8px, env(safe-area-inset-top, 0px));
+		left: 8px !important;
+		top: calc(var(--lh-mobile-top, 0px) + var(--side-top-inset)) !important;
+		bottom: auto !important;
+		width: calc(100vw - 16px) !important;
+		max-height: calc(var(--lh-mobile-height, 100dvh) - var(--side-top-inset) - 8px - var(--lh-safe-bottom)) !important;
+		background: var(--background);
+	}
 	/* The companion keeps its native session ownership/drafts. On a phone it
 	   covers the reading pane instead of taking its desktop side-column width. */
 	[data-testid="side-thread-panel"] { position: absolute; inset: 0; z-index: 60; width: 100%; max-width: 100%; border-left: 0; }

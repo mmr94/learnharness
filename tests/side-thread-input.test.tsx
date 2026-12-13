@@ -9,13 +9,17 @@ import type { SideThreadState } from "../components/use-side-thread.ts";
 let dispose: (() => Promise<void>) | undefined;
 afterEach(async () => { await dispose?.(); dispose = undefined; });
 
-async function fixture(recording: boolean, mode: "popover" | "panel" = "popover") {
+async function fixture(recording: boolean, mode: "popover" | "panel" = "popover", mobile = false) {
 	const dom = parseHTML("<html><body><div id='root'></div></body></html>");
 	// Linkedom has no native oninput property; advertise modern input
 	// support so React does not select its legacy IE value-change polyfill.
 	Object.defineProperty(dom.document, "oninput", { configurable: true, value: null });
 	const previous = new Map<string, PropertyDescriptor | undefined>();
 	for (const [key, value] of Object.entries({ React, window: dom.window, document: dom.document,
+		...(mobile ? {
+			matchMedia: () => ({ matches: true, addEventListener() {}, removeEventListener() {} }),
+			getComputedStyle: () => ({ maxHeight: "0px" }),
+		} : {}),
 		navigator: { userAgent: "", platform: "" }, IS_REACT_ACT_ENVIRONMENT: true })) {
 		previous.set(key, Object.getOwnPropertyDescriptor(globalThis, key));
 		Object.defineProperty(globalThis, key, { configurable: true, writable: true, value });
@@ -23,7 +27,7 @@ async function fixture(recording: boolean, mode: "popover" | "panel" = "popover"
 	const { createRoot } = await import("react-dom/client");
 	const root = createRoot(document.getElementById("root")!);
 	const sent: string[] = [];
-	let saved = ""; let toggles = 0; let finishes = 0; let mainSubmits = 0;
+	let saved = ""; let toggles = 0; let finishes = 0; let mainSubmits = 0; let stops = 0;
 	const levelRef = { current: 0 };
 	const state: SideThreadState = { threadId: "side_lesson", segmentId: "lesson", messages: [], answering: false,
 		streamText: "", mode, anchor: { kind: "composer" } };
@@ -34,10 +38,14 @@ async function fixture(recording: boolean, mode: "popover" | "panel" = "popover"
 		return <SideThreadBody state={state} draft={draft} readDraft={() => saved}
 			onDraftChange={(text) => { saved = text; }}
 			dictation={{ active, phase: active ? "recording" : "idle", blocked: false, error: null, levelRef,
-				toggle: () => { toggles++; }, finish: async () => {
+				toggle: () => {
+					toggles++;
+					if (active) { saved = "Dictated clarification"; setDraft(saved); }
+					setActive(!active);
+				}, finish: async () => {
 					finishes++; saved = "Dictated clarification"; setDraft(saved); setActive(false);
 				} }}
-			onAsk={async (text) => { sent.push(text); return true; }} onStop={() => {}} onExpand={() => {}} onFloat={() => {}} onClose={() => {}} />;
+			onAsk={async (text) => { sent.push(text); return true; }} onStop={() => { stops++; }} onExpand={() => {}} onFloat={() => {}} onClose={() => {}} />;
 	}
 	dispose = async () => {
 		await act(async () => root.unmount());
@@ -47,8 +55,32 @@ async function fixture(recording: boolean, mode: "popover" | "panel" = "popover"
 		}
 	};
 	await act(async () => root.render(<Harness />));
-	return { dom, sent, saved: () => saved, finishes: () => finishes, toggles: () => toggles, levelRef, mainSubmits: () => mainSubmits };
+	return { dom, sent, saved: () => saved, finishes: () => finishes, toggles: () => toggles, levelRef, mainSubmits: () => mainSubmits,
+		stops: () => stops, answering: async (value: boolean) => { state.answering = value; await act(async () => root.render(<Harness />)); } };
 }
+
+test("the mobile side thread has one action and never submits a recording on stop", async () => {
+	const f = await fixture(false, "popover", true);
+	const action = (name: string) => {
+		const buttons = document.querySelector('[data-testid="side-composer-surface"]')!.parentElement!.querySelectorAll<HTMLButtonElement>("button");
+		assert.equal(buttons.length, 1);
+		assert.equal(buttons[0]!.ariaLabel ?? buttons[0]!.getAttribute("aria-label"), name);
+		return buttons[0]!;
+	};
+	await act(async () => action("Start side dictation").click());
+	await act(async () => action("Stop side dictation").click());
+	assert.equal(f.saved(), "Dictated clarification");
+	assert.deepEqual(f.sent, []);
+	action("Send side question");
+	await f.answering(true);
+	await act(async () => action("Stop side answer").click());
+	assert.equal(f.stops(), 1);
+	assert.deepEqual(f.sent, []);
+	await f.answering(false);
+	await act(async () => action("Send side question").click());
+	assert.deepEqual(f.sent, ["Dictated clarification"]);
+	action("Start side dictation");
+});
 
 test("side Send finishes speech before reading the authoritative draft, even before React commits", async () => {
 	const f = await fixture(true);

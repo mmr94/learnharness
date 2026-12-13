@@ -2,7 +2,8 @@
 import { UiText, useTranslate } from "@/components/i18n";
 
 
-import { useCallback, useLayoutEffect, useRef, useState, type RefObject } from "react";
+import { useCallback, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
+import { cn } from "@/lib/utils";
 import { joinDictation, useDictationTarget } from "@/components/dictation";
 import { composingQuestionKey, pluginQuestionKeySuppressed } from "./plugin-question-keys";
 import { PathInput } from "@/components/path-input";
@@ -31,6 +32,7 @@ export function ReadingThinkingField({
 	onEscape,
 	onOpen,
 	claim,
+	mobileDictation,
 	inputRef,
 }: {
 	value: string;
@@ -45,6 +47,7 @@ export function ReadingThinkingField({
 	onOpen?: () => void;
 	/** Primary dictation claim — true while the check is behind its reveal. */
 	claim: boolean;
+	mobileDictation?: ReactNode;
 	inputRef?: RefObject<HTMLDivElement | null>;
 }) {
 	const tr = useTranslate();
@@ -63,10 +66,14 @@ export function ReadingThinkingField({
 		useCallback((text: string) => applyDraft(joinDictation(draftRef.current, text)), [applyDraft]),
 		claim,
 	);
+	const microphone = claim && mobileDictation;
 	return (
 		<div
 			data-testid="reading-thinking-field"
-			className="pointer-events-auto mb-2 rounded-2xl border bg-card/60 px-3 py-2 transition-colors focus-within:border-primary/50"
+			className={cn(
+				"pointer-events-auto mb-2 rounded-2xl border bg-card/60 px-3 py-2 transition-colors focus-within:border-primary/50",
+				microphone && "grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 pr-1",
+			)}
 		>
 			<div className="pb-1 text-xs font-medium uppercase tracking-wide text-muted-foreground"><UiText text={"Thinking while reading"} /></div>
 			<PathInput
@@ -116,6 +123,7 @@ export function ReadingThinkingField({
 				placeholder={tr("Whatever comes to mind as you read.")}
 				className="field-sizing-content lh-input max-h-40 w-full resize-none bg-transparent py-0.5 outline-none placeholder:text-muted-foreground/70"
 			/>
+			{microphone && <div className="col-start-2 row-span-2 row-start-1">{microphone}</div>}
 		</div>
 	);
 }

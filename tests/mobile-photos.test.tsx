@@ -79,12 +79,33 @@ it("allows a photo alone and keeps the removable preview across a desktop layout
 		for (const mobile of [true, false]) {
 			const html = renderToStaticMarkup(<ChatSessionComposer value="" revision={0} busy={false} sendAllowed
 				onSend={() => {}} onStop={() => {}} onChange={() => {}} dictationActive={false}
-				mobileDictation={mobile ? <button type="button">Mic</button> : undefined} photos={f.photos} />);
+				mobileDictation={mobile ? <button type="button" aria-label="Mic" /> : undefined} photos={f.photos} />);
 			const doc = parseHTML(html).document;
 			assert.equal(Boolean(doc.querySelector('[data-testid="mobile-photo-input"]')), mobile);
 			assert.equal(doc.querySelectorAll('[data-testid="mobile-photo-preview"]').length, 1);
 			assert.ok(doc.querySelector('[data-testid="mobile-photo-remove"][type="button"]'));
 			assert.ok(doc.querySelector('button[aria-label="Send"]:not([disabled])'));
+			assert.ok(!doc.querySelector('button[aria-label="Mic"]'));
 		}
 	} finally { await f.close(); }
+});
+
+it("keeps a single mobile action for dictation, practice and sendable input", () => {
+	function action(props: Partial<React.ComponentProps<typeof ChatSessionComposer>>) {
+		const html = renderToStaticMarkup(<ChatSessionComposer value="" revision={0} busy={false} sendAllowed
+			onSend={() => {}} onStop={() => {}} onChange={() => {}} dictationActive={false}
+			mobileDictation={<button type="button" aria-label="Mic" />} {...props} />);
+		const buttons = parseHTML(html).document.querySelectorAll("form button");
+		assert.equal(buttons.length, 1);
+		assert.ok(buttons[0]);
+		return buttons[0];
+	}
+	assert.equal(action({}).getAttribute("aria-label"), "Mic");
+	assert.equal(action({ value: " \n " }).getAttribute("aria-label"), "Mic");
+	assert.equal(action({ value: "hello" }).getAttribute("aria-label"), "Send");
+	assert.equal(action({ pendingInput: true, nextProblem: true }).getAttribute("aria-label"), "Send");
+	assert.equal(action({ nextProblem: true }).getAttribute("aria-label"), "Next problem");
+	assert.equal(action({ dictationActive: true, value: "partial", busy: true }).getAttribute("aria-label"), "Mic");
+	assert.equal(action({ dictationActive: true, nextProblem: true }).getAttribute("aria-label"), "Mic");
+	assert.ok(action({ value: "held", sendAllowed: false }).hasAttribute("disabled"));
 });

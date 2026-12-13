@@ -71,7 +71,7 @@ describe("dockHeightBudget — whole dock, not just its question", () => {
 		assert.equal(result.questionMaxHeight, 0);
 		assert.equal(result.scrollWholeContent, true);
 	});
-	it("shares the column with the toolbar only when the content budget reaches zero", () => {
+	it("shares the desktop column with the toolbar only when the content budget reaches zero", () => {
 		for (const columnHeight of [62, 94]) {
 			const result = dockHeightBudget({ ...normal, columnHeight, outsideHeight: 72 });
 			assert.equal(result.viewportMaxHeight, 0);
@@ -80,6 +80,14 @@ describe("dockHeightBudget — whole dock, not just its question", () => {
 		assert.equal(dockHeightBudget({ ...normal, columnHeight: 300, outsideHeight: 72 }).scrollWholeBlock, false, "360px remains the ordinary whole-content policy");
 		assert.equal(dockHeightBudget({ ...normal, columnHeight: 784, outsideHeight: 72 }).scrollWholeBlock, false, "844px remains unchanged");
 		assert.equal(dockHeightBudget({ ...normal, columnHeight: 0 }).scrollWholeBlock, false, "unmeasured columns do not establish a scroll mode");
+	});
+	it("switches to whole-block scrolling below one mobile tap target", () => {
+		const compact = { ...normal, outsideHeight: 20, columnHeight: 62 };
+		assert.equal(dockHeightBudget(compact).scrollWholeBlock, false, "unchanged desktop rule for a positive viewport");
+		assert.equal(dockHeightBudget({ ...compact, mobile: true }).scrollWholeBlock, true);
+		assert.equal(dockHeightBudget({ ...compact, mobile: true, columnHeight: 95 }).scrollWholeBlock, true, "43px");
+		assert.equal(dockHeightBudget({ ...compact, mobile: true, columnHeight: 96 }).scrollWholeBlock, false, "44px");
+		assert.equal(dockHeightBudget({ ...compact, mobile: true, columnHeight: 0 }).scrollWholeBlock, false);
 	});
 	it("switches before padding would leave a zero-sized content viewport (no line minimum given)", () => {
 		assert.equal(dockHeightBudget({ ...normal, columnHeight: 306 }).scrollWholeContent, true);
@@ -173,8 +181,8 @@ Object.defineProperty(dom.window.HTMLElement.prototype, "offsetWidth", { configu
 Object.defineProperty(dom.window.HTMLElement.prototype, "scrollHeight", { configurable: true, get() { return Number(this.dataset.scrollHeight ?? 0); } });
 
 const ignoreHeight = () => {};
-function Fixture({ expanded = true, practice = false, enabled = true, inspected, onHeight = ignoreHeight, onLayout }: {
-	expanded?: boolean; practice?: boolean; enabled?: boolean; inspected?: (block: HTMLDivElement) => void;
+function Fixture({ expanded = true, practice = false, enabled = true, mobile = false, inspected, onHeight = ignoreHeight, onLayout }: {
+	expanded?: boolean; practice?: boolean; enabled?: boolean; mobile?: boolean; inspected?: (block: HTMLDivElement) => void;
 	onHeight?: (height: number) => void;
 	onLayout?: () => void;
 }) {
@@ -186,7 +194,7 @@ function Fixture({ expanded = true, practice = false, enabled = true, inspected,
 	const contentRef = useRef<HTMLDivElement>(null);
 	const [inset, setInset] = useState(0);
 	useDockHeight({ scrollRef, blockRef, viewportRef, bodyRef, shellRef, contentRef,
-		expanded, enabled, mode: practice ? "practice:p1" : "question:q1", onScrollbarInset: setInset, onHeight, onLayout });
+		expanded, enabled, mobile, mode: practice ? "practice:p1" : "question:q1", onScrollbarInset: setInset, onHeight, onLayout });
 	// Like DockOverlay's later morph/reserve layout effect: constraints must
 	// already be applied in this same commit, not an after-paint correction.
 	useLayoutEffect(() => { if (blockRef.current) inspected?.(blockRef.current); });
@@ -325,10 +333,12 @@ describe("measured question/practice DOM and observer lifecycle", () => {
 			assert.equal(part(host, "viewport").style.overflowY, "visible");
 		});
 	});
-	for (const columnHeight of [62, 94]) it(`keeps the complete ${columnHeight}px dock scrollable without observer oscillation, then restores ordinary geometry`, async () => {
+	for (const mobile of [true, false]) for (const columnHeight of [62, 94]) it(`keeps the complete ${columnHeight}px ${mobile ? "mobile" : "desktop"} dock scrollable without observer oscillation, then restores ordinary geometry`, async () => {
 		await withFixture(async (host, render) => {
-			Object.assign(sizes, { column: columnHeight, block: 874 });
-			await render();
+			const outside = mobile ? 20 : 72;
+			const naturalBlockHeight = sizes.viewport! + outside;
+			Object.assign(sizes, { column: columnHeight, block: naturalBlockHeight });
+			await render({ mobile });
 			const block = part(host, "block");
 			const viewport = part(host, "viewport");
 			const editor = host.querySelector("[data-file-path-input]");
@@ -342,9 +352,9 @@ describe("measured question/practice DOM and observer lifecycle", () => {
 			assert.equal(block.contains(host.querySelector('[data-testid="toolbar"]')), true);
 			assert.equal(viewport.contains(host.querySelector('[data-testid="toolbar"]')), false, "the DOM order and toolbar ownership are preserved");
 			// The browser now paints only the column, while scrollHeight still
-			// includes the whole natural dock and its 72px outside chrome.
+			// includes the whole natural dock and its outside chrome.
 			sizes.block = columnHeight;
-			block.dataset.scrollHeight = "874";
+			block.dataset.scrollHeight = String(naturalBlockHeight);
 			block.scrollTop = 41;
 			for (let index = 0; index < 3; index++) {
 				await deliver();
@@ -359,8 +369,8 @@ describe("measured question/practice DOM and observer lifecycle", () => {
 			assert.equal(block.style.overflowY || "", "");
 			assert.equal(block.style.pointerEvents || "", "");
 			assert.equal(block.scrollTop, 0);
-			assert.equal(viewport.style.maxHeight, "196px");
-			assert.equal(viewport.style.overflowY, "auto");
+			assert.equal(viewport.style.maxHeight, `${300 - 32 - outside}px`);
+			assert.equal(viewport.style.overflowY, mobile ? "visible" : "auto", "without a toolbar, the question fits its own scroll region again");
 			assert.equal(host.querySelector("[data-file-path-input]"), editor, "resizing never remounts the draft editor");
 		});
 	});

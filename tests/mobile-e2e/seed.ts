@@ -7,6 +7,7 @@ import { activeProblemOf, danglingQuestionOf, needsContinuation, newUserMessage,
 import { chatStore } from "../../src/store/chats.ts";
 import { createPracticeGate, problemTool, type ProblemInput } from "../../src/agent/tools/practice.ts";
 import { projectView } from "../../src/core/view.ts";
+import { phaseAt3 } from "../../src/core/phases.ts";
 import { AUTH_FILE, PATHS } from "../../config.ts";
 
 const practiceStatement = [
@@ -116,6 +117,27 @@ for (int sample = 0; sample < 8; ++sample) {
 
 `;
 
+/** A check only starts behind the reveal once the probe has succeeded. */
+function seedTeachingCheck(chatId: string) {
+	const question = {
+		nodeId: "voltage", type: "check", question: "Que compare une tension ?",
+		options: [{ value: "a", label: "Deux potentiels" }, { value: "b", label: "Deux courants" }],
+		correctAnswer: "a", explanation: "Une tension est une différence de potentiel.",
+	};
+	const messages: LhMessage[] = [
+		newUserMessage("Comment mesure-t-on une tension ?"),
+		{ ...fauxAssistantMessage([fauxToolCall("probe_done", {}, { id: "mobile_probe" })], { stopReason: "toolUse" }), id: "m_mobile_probe" },
+		{ role: "toolResult", id: "m_mobile_probe_result", toolCallId: "mobile_probe", toolName: "probe_done", timestamp: Date.now(),
+			content: [], details: { ok: true }, isError: false },
+		{ ...fauxAssistantMessage([fauxToolCall("send_to_user", { message: mobileLesson }, { id: "mobile_read" }),
+			fauxToolCall("quiz", question, { id: "mobile_check" })], { stopReason: "toolUse" }), id: "m_mobile_check" },
+	];
+	chatStore.saveMessages(chatId, messages);
+	const saved = chatStore.getChat(chatId)!;
+	assert.equal(phaseAt3(projectView(saved.messages)), "teach");
+	assert.equal(danglingQuestionOf(saved.messages)?.toolCallId, "mobile_check");
+}
+
 export async function seedMobileProfile(directory: string) {
 	assert.equal(PATHS.chats, path.resolve(directory, "data/chats"), "Mobile QA seeding requires its scratch data directory.");
 	assert.equal(AUTH_FILE, path.resolve(directory, "auth.json"), "Mobile QA seeding requires its scratch auth file.");
@@ -143,18 +165,25 @@ export async function seedMobileProfile(directory: string) {
 		const sheet = fixture.study.getSheet(ready.appliedSheetId)!;
 		await fixture.cards.import({ sheetId: sheet.id, sheetVersion: sheet.version, expectedSheetRevision: sheet.revision, requestId: "mobile_cards" });
 		assert.equal(danglingQuestionOf(fixture.record.messages)?.toolCallId, "quiz_mobile_pending");
-		let practiceChatId = "", problemCallId = "";
+		let practiceChatId = "", problemCallId = "", teachChatId = "";
 		for (let index = 1; index <= 49; index++) {
 			const chat = chatStore.createChat("Validation mobile — Session " + index + " — Comprendre une mesure, comparer les références et garder la navigation lisible", index % 3 === 0 ? "practice" : undefined);
+			if (index === 1) {
+				teachChatId = chat.id;
+				seedTeachingCheck(chat.id);
+				// Today resumes the original long lesson, not this extra quiz.
+				fixture.updateRecord(record => { record.updatedAt = new Date(Date.now() + 1).toISOString(); });
+			}
 			if (index === 3) {
 				practiceChatId = chat.id;
 				problemCallId = await seedPracticeProblem(chat.id);
 			}
 		}
-		assert(practiceChatId && problemCallId);
+		assert(practiceChatId && problemCallId && teachChatId);
+		assert.equal(chatStore.listChats().find(chat => chat.kind === "teach" && chat.messageCount > 0)?.id, fixture.record.id);
 		return { chatId: fixture.record.id, sheetId: sheet.id, quizId: "quiz_mobile_pending",
 			practiceChatId, problemCallId,
 			navigation: { chatId: fixture.record.id, path: "/chat/" + fixture.record.id, count: 50 },
-			paths: { source: "/chat/" + fixture.record.id, composer: "/", practice: "/chat/" + practiceChatId, library: "/study", sheet: "/study/" + sheet.id, review: "/review?sheetId=" + encodeURIComponent(sheet.id) } };
+			paths: { source: "/chat/" + fixture.record.id, teach: "/chat/" + teachChatId, composer: "/", practice: "/chat/" + practiceChatId, library: "/study", sheet: "/study/" + sheet.id, review: "/review?sheetId=" + encodeURIComponent(sheet.id) } };
 	} finally { await fixture.dispose(); }
 }

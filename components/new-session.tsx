@@ -136,7 +136,7 @@ export function DraftShell({
 	const dictation = useDictation({
 		append: (t) => onChange(joinDictation(text, t)),
 	});
-	const microphone = <DictationBar compact={mobile} dictation={dictation} />;
+	const microphone = <DictationBar compact={mobile} dictation={dictation} disabled={mobile && busy} />;
 	const draftControls = <StatsBar turns={[]} dictationSlot={mobile ? undefined : microphone} />;
 	// A LIVE dictation keeps the composer sendable ("nothing gets lost"
 	// round, owner 2026-10-01): the spoken text is deferred in the run's
@@ -210,14 +210,17 @@ export function DraftShell({
 								<div data-attachment-composer="" className="pointer-events-auto overflow-hidden rounded-2xl border bg-card shadow-lg">
 									<Composer
 										mobileDictation={mobile ? microphone : undefined}
+										dictationActive={dictation.active}
 										photos={mobile || photos?.images.length || photos?.busy ? photos : undefined}
 										photosLocked={busy}
-										busy={busy}
+										// Creation has no running turn to stop. Lock the mobile
+										// submit control until the new session takes ownership.
+										busy={busy && !mobile}
 										value={text}
 										onChange={onChange}
 										onSend={handleSend}
 										onStop={() => {}}
-										canSend={canSend}
+										canSend={canSend && !(mobile && busy)}
 										inputRef={composerInputRef}
 										autoFocus
 										onEscape={dictation.active ? dictation.cancel : undefined}

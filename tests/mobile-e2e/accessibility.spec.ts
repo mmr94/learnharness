@@ -45,14 +45,19 @@ for (const locale of ["fr", "en"] as const) {
 		await page.goto(qa.origin + "/?view=graph");
 		await page.getByTestId("graph-composer-toggle").tap();
 		await expect(page.locator("[data-attachment-composer] [contenteditable=true]")).toBeVisible();
-		await expect(page.getByRole("button", { name: tr("Start session"), exact: true })).toBeDisabled();
-		await audit(page, testInfo, "graph-composer-empty-disabled", findings);
+		await expect(page.getByTestId("dictation-toggle")).toHaveAccessibleName(tr("Start dictation"));
+		await expect(page.getByRole("button", { name: tr("Start session"), exact: true })).toBeHidden();
+		await audit(page, testInfo, "graph-composer-empty-mic", findings);
 		await page.goto(qa.origin);
 		await expect(page.getByTestId("mobile-today")).toBeVisible();
 		await page.getByRole("button", { name: tr("Open sidebar"), exact: true }).click();
 		await expect(page.locator(".lh-mobile-navigation")).toBeVisible();
 		await audit(page, testInfo, "navigation-open", findings);
 
+		await page.goto(qa.origin + qa.manifest.paths.teach);
+		await expect(page.getByTestId("reading-thinking-field").getByTestId("dictation-toggle")).toHaveAccessibleName(tr("Start dictation"));
+		await expect(page.getByTestId("teach-check-reveal")).toBeVisible();
+		await audit(page, testInfo, "reading-before-reveal", findings);
 		await page.goto(qa.origin + qa.manifest.paths.source);
 		await expect(page.locator("pre").first()).toBeAttached();
 		const reveal = page.getByTestId("teach-check-reveal");
@@ -91,11 +96,12 @@ for (const locale of ["fr", "en"] as const) {
 		const submitThinking = practiceDock.getByTestId("practice-send");
 		await expect(practiceDock).toHaveAttribute("data-problem", qa.manifest.problemCallId);
 		await expect(thinking).toBeVisible();
-		await expect(submitThinking).toHaveAccessibleName(tr("Submit thinking"));
-		await expect(submitThinking).toBeDisabled();
-		await audit(page, testInfo, "practice-open-empty-disabled", findings);
+		await expect(practiceDock.getByTestId("dictation-toggle")).toHaveAccessibleName(tr("Start dictation"));
+		await expect(submitThinking).toBeHidden();
+		await audit(page, testInfo, "practice-open-empty-mic", findings);
 		await thinking.fill(Array.from({ length: 6 }, (_, index) => "Ligne " + (index + 1) + " — expliquer la mesure.").join("\n"));
 		await expect(submitThinking).toBeVisible();
+		await expect(submitThinking).toHaveAccessibleName(tr("Submit thinking"));
 		await expect(submitThinking).toBeEnabled();
 		// Inspect the second native dock without committing a trace or
 		// asking even the local model fixture for a response.

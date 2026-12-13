@@ -104,6 +104,7 @@ export function ChatSessionComposer({
 			onStop={onStop}
 			canSend={canSend}
 			mobileDictation={mobileDictation}
+			dictationActive={dictationActive}
 			photos={photos}
 			autoFocus={autoFocus}
 			inputRef={inputRef}
@@ -131,6 +132,7 @@ export function Composer({
 	defaultDropTarget = true,
 	fileInsertion = true,
 	mobileDictation,
+	dictationActive = false,
 	photos,
 	photosLocked = false,
 }: {
@@ -163,6 +165,7 @@ export function Composer({
 	fileInsertion?: boolean;
 	/** Mobile chat owns its mic inside the row instead of the stats strip. */
 	mobileDictation?: React.ReactNode;
+	dictationActive?: boolean;
 	photos?: MobilePhotos;
 	photosLocked?: boolean;
 }) {
@@ -178,6 +181,12 @@ export function Composer({
 	const ownInputRef = useRef<HTMLDivElement>(null);
 	const editorRef = inputRef ?? ownInputRef;
 	const compact = Boolean(mobileDictation);
+	// A partial transcript must not replace the only way to stop recording.
+	// During generation the touch control stops; Enter still steers via act().
+	const empty = !canSend && !value.trim() && !photos?.images.length;
+	const showMic = compact && (dictationActive || (!busy && !nextProblem && empty));
+	const showStop = busy && (compact || !canSend);
+	const showNext = nextProblem && !busy && (compact ? empty : !canSend);
 	return (
 		<form noValidate
 			data-testid="composer"
@@ -225,14 +234,10 @@ export function Composer({
 					compact ? "max-h-[calc(4lh+1.5rem)] min-h-11 px-1 py-3" : "max-h-48 min-h-10 px-2.5 py-2",
 				)}
 			/>
-			{compact ? mobileDictation : <AttachFilesButton editorRef={editorRef} />}
-			{/* The button follows the text (owner report 2026-10-03): while
-				 a turn runs WITH text typed it stays the SEND affordance
-				 (click = steer — steering must be clickable, not Enter-only);
-				 only an empty composer morphs it to Stop. ESC keeps its
-				 confirm-popup abort in every state, so stop is never
-				 unreachable. No tooltip — the ↵ glyph is the affordance
-				 (owner, subtlety round 2026-09-25).
+			{!compact && <AttachFilesButton editorRef={editorRef} />}
+			{/* On desktop, typing during generation changes Stop to Send
+				 for click-to-steer. Mobile keeps the Stop button even with
+				 a draft, unless the active microphone owns that control.
 
 				 THE NEXT MORPH (owner round 16 refinement, 2026-10-06): an
 				 empty composer in the practice pause morphs the button into
@@ -240,7 +245,7 @@ export function Composer({
 				 (click and Enter share one lane), and typing anything
 				 returns the regular send. The green is the app's correct-
 				 answer register (answered-card's success token). */}
-				{nextProblem && !busy && !canSend ? (
+				{showMic ? mobileDictation : showNext ? (
 					<button
 						type="submit"
 						data-testid="next-problem-button"
@@ -255,17 +260,18 @@ export function Composer({
 					</button>
 				) : (
 					<button
-						type="submit"
-						aria-label={tr(busy && !canSend ? "Stop" : "Send")}
-						disabled={(!busy && !canSend) || Boolean(photos?.busy && (!busy || canSend))}
+						type={compact && showStop ? "button" : "submit"}
+						onClick={compact && showStop ? onStop : undefined}
+						aria-label={tr(showStop ? "Stop" : "Send")}
+						disabled={!showStop && (!canSend || photos?.busy)}
 						className={cn(
 							"flex size-10 shrink-0 items-center justify-center rounded-[10px] transition-colors max-[928px]:size-11",
-							busy && !canSend
+							showStop
 								? "bg-secondary text-foreground hover:bg-accent"
 								: "bg-primary text-primary-foreground hover:opacity-90 disabled:opacity-40",
 						)}
 					>
-						{busy && !canSend ? <SquareIcon className="size-4" /> : compact ? <ArrowUpIcon className="size-5" /> : <CornerDownLeftIcon className="size-5" />}
+						{showStop ? <SquareIcon className="size-4" /> : compact ? <ArrowUpIcon className="size-5" /> : <CornerDownLeftIcon className="size-5" />}
 					</button>
 				)}
 		</form>

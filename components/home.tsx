@@ -6,7 +6,7 @@ import { composingQuestionKey } from "@/components/plugin-question-keys";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { SurfaceRegion, usePageSurfaceBoundary, useSurfaceChromeStyle } from "./plugin-surfaces";
-import { ChevronDownIcon, CornerDownLeftIcon, DumbbellIcon, PlusIcon } from "lucide-react";
+import { ArrowUpIcon, ChevronDownIcon, CornerDownLeftIcon, DumbbellIcon, PlusIcon } from "lucide-react";
 import { GraphView } from "@/components/graph-view";
 import { MinimalHome } from "@/components/minimal-home";
 import { SetupDialog } from "@/components/setup-dialog";
@@ -123,6 +123,8 @@ export function Home({
 	// collapsed on phones until requested or a selection needs it.
 	const [graphComposerOpen, setGraphComposerOpen] = useState(false);
 	const showComposer = !mobile || graphComposerOpen || practiceProps.length > 0 || dictation.active;
+	// Graph picks accompany an opening message. They cannot start a session alone.
+	const showMobileMic = mobile && (dictation.active || (!topic.trim() && !busy));
 	// The chain table is CONTROLLED off this id set (the lifted pick).
 	const pickedIds = useMemo(() => new Set(practiceProps.map((p) => p.id)), [practiceProps]);
 
@@ -300,23 +302,23 @@ export function Home({
 						className="field-sizing-content lh-input max-h-48 min-h-10 flex-1 resize-none bg-transparent px-2.5 py-2 outline-none placeholder:text-muted-foreground"
 					/>
 					<AttachFilesButton editorRef={topicInputRef} />
-					{/* No tooltip on the start square — the ↵ glyph is the
-					    affordance (owner, subtlety round 2026-09-25). */}
-					<button
-						type="submit"
-						aria-label={tr("Start session")}
-						disabled={(!topic.trim() && !dictation.active) || busy}
-						className="flex size-10 shrink-0 items-center justify-center rounded-[10px] bg-primary text-primary-foreground transition-colors hover:opacity-90 disabled:opacity-40 max-[928px]:size-11"
-					>
-						<CornerDownLeftIcon className="size-5" />
-					</button>
+					{showMobileMic ? <DictationBar compact dictation={dictation} /> : (
+						<button
+							type="submit"
+							aria-label={tr("Start session")}
+							disabled={(!topic.trim() && !dictation.active) || busy}
+							className="flex size-10 shrink-0 items-center justify-center rounded-[10px] bg-primary text-primary-foreground transition-colors hover:opacity-90 disabled:opacity-40 max-[928px]:size-11"
+						>
+							{mobile ? <ArrowUpIcon className="size-5" /> : <CornerDownLeftIcon className="size-5" />}
+						</button>
+					)}
 					</form>
 					{/* Same as the chat view's under-composer stats bar (owner) — no
 					    session yet, so the LEFT side renders nothing (wave 7 sweep)
 					    while the RIGHT keeps the strong-slot control (fix wave: the
 					    pills write /api/settings/models). */}
 					<StatsBar
-						dictationSlot={<DictationBar dictation={dictation} />}
+						dictationSlot={mobile ? undefined : <DictationBar dictation={dictation} />}
 						turns={[] as TurnUsage[]}
 						leadingSlot={
 							<div className="flex items-center gap-0.5 rounded-md border border-border/60 bg-background p-0.5" data-testid="home-mode-switch">

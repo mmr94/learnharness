@@ -6,6 +6,7 @@ const useIsoLayoutEffect = typeof window === "undefined" ? useEffect : useLayout
 
 export interface DockHeightMeasurements {
 	columnHeight: number;
+	mobile?: boolean;
 	/** Stats/toolbar and block padding, outside the scrolling viewport. */
 	outsideHeight: number;
 	/** Everything in the viewport except the animated shell. */
@@ -48,10 +49,10 @@ export function dockHeightBudget(m: DockHeightMeasurements) {
 		: questionMaxHeight <= m.questionPaddingHeight
 			|| (questionMaxHeight < (m.questionNaturalHeight ?? m.questionHeight!) - 0.5
 				&& questionMaxHeight < m.questionPaddingHeight + (m.questionMinContentHeight ?? 0));
-	// A toolbar can consume the entire short column. Keeping it outside a
-	// zero-height viewport makes every answer control unreachable, so only
-	// that case lets the existing block (toolbar included) own the scroll.
-	const scrollWholeBlock = viewportMaxHeight === 0 && m.columnHeight > 0;
+	// In landscape the keyboard can leave just 62px below the header. Even
+	// without the toolbar, the gap and bottom padding then leave only 10px.
+	// Let the whole block scroll if a mobile tap target cannot fit.
+	const scrollWholeBlock = m.columnHeight > 0 && (viewportMaxHeight === 0 || (m.mobile === true && viewportMaxHeight < 44));
 	return { viewportMaxHeight, shellMaxHeight, questionMaxHeight, scrollWholeContent, scrollWholeBlock };
 }
 
@@ -160,7 +161,7 @@ export function revealDockFocus(scroller: HTMLElement, content: HTMLElement, act
  * animated height out of both ancestor measurements, then substitute its
  * natural content and borders. This stays valid during a WAAPI height morph
  * and when the outer viewport is already capped. */
-export function syncDockHeight(elements: DockHeightElements, expanded: boolean) {
+export function syncDockHeight(elements: DockHeightElements, expanded: boolean, mobile = false) {
 	const { column, block, viewport, body, shell, content } = elements;
 	// QuestionDock keeps a laid-out form in an invisible h-0 wrapper;
 	// PracticeDock removes its form. Neither hidden form is a height input.
@@ -177,6 +178,7 @@ export function syncDockHeight(elements: DockHeightElements, expanded: boolean) 
 		: height(block);
 	const budget = dockHeightBudget({
 		columnHeight: column.clientHeight,
+		mobile,
 		outsideHeight: Math.max(blockHeight - height(viewport), 0),
 		beforeShellHeight: Math.max(height(body) - height(shell), 0),
 		shellBorderHeight: pixels(shellStyle.borderTopWidth) + pixels(shellStyle.borderBottomWidth),
@@ -197,7 +199,7 @@ export function syncDockHeight(elements: DockHeightElements, expanded: boolean) 
 	} else clearBlockScroll(block);
 	viewport.style.maxHeight = budget.scrollWholeBlock ? "none" : `${budget.viewportMaxHeight}px`;
 	// Keep the shadow intact in normal layouts. The sibling toolbar stays
-	// outside this viewport; only the zero-budget fallback scrolls its block.
+	// outside this viewport unless the short-column fallback scrolls its block.
 	viewport.style.overflowY = budget.scrollWholeContent && !budget.scrollWholeBlock ? "auto" : "visible";
 	// Clamp animated starting heights too, so a previous tall variant cannot
 	// paint above the column while morphing into a constrained layout.
@@ -216,10 +218,11 @@ interface DockHeightRefs {
 
 export function useDockHeight({
 	scrollRef, blockRef, viewportRef, bodyRef, shellRef, contentRef,
-	expanded, enabled, mode, onScrollbarInset, onHeight, onLayout,
+	expanded, enabled, mobile = false, mode, onScrollbarInset, onHeight, onLayout,
 }: DockHeightRefs & {
 	expanded: boolean;
 	enabled: boolean;
+	mobile?: boolean;
 	/** Reconnect observers when the keyed content node/scroll area changes. */
 	mode: string;
 	onScrollbarInset: (inset: number) => void;
@@ -241,7 +244,7 @@ export function useDockHeight({
 		const reduced = lastColumnHeight.current !== null && columnHeight < lastColumnHeight.current;
 		lastColumnHeight.current = columnHeight;
 		onScrollbarInset(Math.round((column.offsetWidth - column.clientWidth) / 2));
-		const budget = enabled ? syncDockHeight({ column, block, viewport, body, shell, content }, expanded) : null;
+		const budget = enabled ? syncDockHeight({ column, block, viewport, body, shell, content }, expanded, mobile) : null;
 		if (!enabled) {
 			clearBlockScroll(block);
 			block.style.removeProperty("--dock-max-h");
@@ -258,7 +261,7 @@ export function useDockHeight({
 		// did not rerender DockOverlay. Keep its transcript reserve current,
 		// but never report a mid-morph height.
 		if (shell.getAnimations().length === 0) onHeight(block.getBoundingClientRect().height);
-	}, [scrollRef, blockRef, viewportRef, bodyRef, shellRef, contentRef, expanded, enabled, onScrollbarInset, onHeight, onLayout]);
+	}, [scrollRef, blockRef, viewportRef, bodyRef, shellRef, contentRef, expanded, enabled, mobile, onScrollbarInset, onHeight, onLayout]);
 
 	// Imperative constraints land before the overlay's later layout effect
 	// measures its morph target/reserve, and before paint (including reveal).

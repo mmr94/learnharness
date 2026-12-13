@@ -5,7 +5,7 @@ export interface MobileQaManifest {
 	practiceChatId: string;
 	problemCallId: string;
 	navigation: { chatId: string; path: string; count: number };
-	paths: { source: string; composer: string; practice: string; library: string; sheet: string; review: string };
+	paths: { source: string; teach: string; composer: string; practice: string; library: string; sheet: string; review: string };
 	models: { strong: string; cheap: string; vision: string; alternative: string };
 	decks: Array<{ deckId: string; name: string }>;
 }

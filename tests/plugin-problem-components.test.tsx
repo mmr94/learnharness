@@ -33,10 +33,10 @@ async function dom() {
   cleanup = async () => { await act(async () => { root.unmount(); }); };
   return async (element: React.ReactNode) => { await act(async () => { root.render(element); }); };
 }
-async function fixture(options: { missing?: boolean; available?: boolean; ready?: boolean; prepare?: PreparePluginProblemSubmission } = {}) {
+async function fixture(options: { mobile?: boolean; missing?: boolean; available?: boolean; ready?: boolean; prepare?: PreparePluginProblemSubmission } = {}) {
   const renderRoot = await dom();
   const draft: PluginProblemDraft = { submission: { status: "empty" }, thinking: "original thinking" };
-  const state = { expanded: true, ready: options.ready ?? true, available: options.available ?? true, mounts: 0, disposals: 0, inputs: [] as unknown[], updates: [] as boolean[] };
+  const state = { active: false, expanded: true, ready: options.ready ?? true, available: options.available ?? true, mounts: 0, disposals: 0, inputs: [] as unknown[], updates: [] as boolean[] };
   let editorProps!: PluginProblemEditorProps;
   let registration: ProblemRendererRegistration | undefined = options.missing ? undefined : { pluginId: "fixture", renderer: { id: "code", supportedContractVersions: [1], mountSubmissionEditor(container, props) {
     state.mounts++; editorProps = props;
@@ -46,7 +46,8 @@ async function fixture(options: { missing?: boolean; available?: boolean; ready?
     return { update(value) { state.updates.push(value.active); }, focus() { textarea.focus(); }, dispose() { state.disposals++; } };
   } } };
   const prepare: PreparePluginProblemSubmission = options.prepare ?? (async (capture, valid, accepted) => { assert.equal(valid(), true); state.inputs.push(capture()); accepted(); return true; });
-  const render = () => renderRoot(<PluginProblemDockContent snapshot={snapshot} occurrence={occurrence} chatId="chat" draft={draft} expanded={state.expanded} ready={state.ready} available={state.available} reconciliation="ready" registration={registration} onExpand={() => { state.expanded = true; }} prepareSubmission={prepare} send={async () => { throw Error("interceptors must not be bypassed"); }} />);
+  const render = () => renderRoot(<PluginProblemDockContent mobileDictation={options.mobile ? <button type="button" data-mic /> : undefined} dictationActive={state.active}
+    snapshot={snapshot} occurrence={occurrence} chatId="chat" draft={draft} expanded={state.expanded} ready={state.ready} available={state.available} reconciliation="ready" registration={registration} onExpand={() => { state.expanded = true; }} prepareSubmission={prepare} send={async () => { throw Error("interceptors must not be bypassed"); }} />);
   await render();
   const submit = async () => { await act(async () => { (document.querySelector('[data-testid="practice-send"]') as HTMLElement).click(); }); };
   return { state, draft, render, submit, get editorProps() { return editorProps; }, replaceRegistration(next?: ProblemRendererRegistration) { registration = next; } };
@@ -280,4 +281,18 @@ test("sync and async submitted mount failures remove partial footer content and 
     assert.match(document.body.textContent!, /saved code|YOUR THINKING/);
     assert.doesNotMatch(document.body.textContent!, /partial footer|partial code|PRIVATE_SOLUTION/);
   }
+});
+
+test("mobile practice follows plugin readiness independently from the thinking text", async () => {
+  const f = await fixture({ mobile: true });
+  const submit = () => document.querySelector('[data-testid="practice-send"]');
+  assert.equal(submit()?.hasAttribute("disabled"), false);
+  await act(async () => { f.editorProps.onChange({ status: "empty" }); });
+  assert.ok(document.querySelector("[data-mic]")); assert.equal(submit(), null);
+  f.state.active = true; await f.render();
+  await act(async () => { f.editorProps.onChange({ status: "ready", value: "answer" }); });
+  assert.ok(document.querySelector("[data-mic]")); assert.equal(submit(), null);
+  f.state.active = false; await f.render();
+  assert.equal(document.querySelector("[data-mic]"), null); assert.equal(submit()?.hasAttribute("disabled"), false);
+  assert.equal(f.state.inputs.length, 0);
 });

@@ -32,7 +32,7 @@ let cleanup: (() => Promise<void>) | undefined;
 let restore: (() => void) | undefined;
 afterEach(async () => { await cleanup?.(); restore?.(); cleanup = undefined; restore = undefined; });
 
-async function fixture(options: { prepareSubmission?: PreparePluginQuestionSubmission; keyboard?: boolean; thinking?: boolean; check?: boolean; missing?: boolean; available?: boolean; append?: boolean; asyncMount?: boolean; deferPublication?: boolean; ready?: boolean; reconciliation?: "ready" | "syncing" | "failed"; editorFails?: boolean; handleKeyDown?: PluginQuestionEditorHandle["handleKeyDown"]; question?: PluginQuestionRenderer["mountQuestion"] } = {}) {
+async function fixture(options: { mobile?: boolean; prepareSubmission?: PreparePluginQuestionSubmission; keyboard?: boolean; thinking?: boolean; check?: boolean; missing?: boolean; available?: boolean; append?: boolean; asyncMount?: boolean; deferPublication?: boolean; ready?: boolean; reconciliation?: "ready" | "syncing" | "failed"; editorFails?: boolean; handleKeyDown?: PluginQuestionEditorHandle["handleKeyDown"]; question?: PluginQuestionRenderer["mountQuestion"] } = {}) {
 	const dom = parseHTML("<html><body><div id='root'></div></body></html>");
 	let active: Element = dom.document.body;
 	Object.defineProperty(dom.document, "activeElement", { get: () => active });
@@ -66,8 +66,9 @@ async function fixture(options: { prepareSubmission?: PreparePluginQuestionSubmi
 		return <>
 			{options.check && <ReadingThinkingField inputRef={reading} value={draft.readingThinking} revision={0} onChange={value => { draft.readingThinking = value; }} claim={state.reveal} />}
 			<PluginQuestionDockContent snapshot={state.snapshot} chatId="chat" draft={draft} expanded={state.expanded} reveal={state.reveal} ready={state.ready} reconciliation={state.reconciliation} available={state.available} registration={registration} readingRef={reading} onMicAvailable={setMic}
+				mobileDictation={options.mobile ? <DictationBar compact dictation={dictation} /> : undefined} dictationActive={dictation.active}
 				prepareSubmission={options.prepareSubmission} onExpand={() => { state.reveal = false; state.expanded = true; }} send={async input => { state.sent.push(input); return true; }} dismiss={async () => { state.dismissed++; }} />
-			<DictationBar dictation={dictation} disabled={!mic} />
+			{!options.mobile && <DictationBar dictation={dictation} disabled={!mic} />}
 			{options.keyboard && <AppRouterContext.Provider value={{ bfcacheId: "plugin-question-fixture", back() {}, forward() {}, refresh() {}, push() {}, replace() {}, prefetch() {} }}><KeyboardShortcuts /></AppRouterContext.Provider>}
 		</>;
 	}
@@ -602,4 +603,22 @@ test("renderer replacement cancels an old capture rather than delivering it to t
 	f.replaceRegistration({ ...f.registration!, renderer: { ...f.registration!.renderer, mountAnswerEditor(_container, props) { props.onChange({ status: "ready", value: "new" }); return { update() {}, focus() {}, dispose() {}, appendTranscript(text) { replacementSpeech.push(text); } }; } } });
 	await f.render();
 	assert.equal(f.dictation.active, false); assert.deepEqual(replacementSpeech, []); assert.deepEqual(f.state.speech, []); assert.deepEqual(f.state.fallback, []);
+});
+
+test("mobile plugin questions keep disabled submit when the editor cannot receive speech", async () => {
+	await fixture({ mobile: true, deferPublication: true });
+	assert.equal(document.querySelector('[data-testid="dictation-toggle"]'), null);
+	assert.ok(document.querySelector('button[type="submit"]')?.hasAttribute("disabled"));
+});
+
+test("mobile plugin questions keep Stop through a ready answer and only then show submit", async () => {
+	const f = await fixture({ mobile: true, append: true, deferPublication: true });
+	const mic = () => document.querySelector<HTMLElement>('[data-testid="dictation-toggle"]');
+	assert.ok(mic()); assert.equal(document.querySelector('button[type="submit"]'), null);
+	await act(async () => { mic()!.click(); });
+	await act(async () => { f.socket.open(); f.editorProps.onChange({ status: "ready", value: "answer" }); });
+	assert.ok(mic()); assert.equal(document.querySelector('button[type="submit"]'), null);
+	await act(async () => { mic()!.click(); f.socket.end(); });
+	assert.equal(mic(), null); assert.equal(document.querySelector('button[type="submit"]')?.hasAttribute("disabled"), false);
+	assert.equal(f.state.sent.length, 0);
 });

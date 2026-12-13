@@ -1694,6 +1694,7 @@ export function Chat({
 
 	// Keep exactly one model binding, even when the mobile menu is closed.
 	const microphone = <DictationBar compact={mobile} dictation={dictation} disabled={pluginOwnsDock && !pluginMicAvailable} />;
+	const mobileMicrophone = mobile && (!pluginOwnsDock || pluginMicAvailable || dictation.active) ? microphone : undefined;
 	const sessionControls = (
 		<StatsBar
 			turns={turns}
@@ -2186,7 +2187,8 @@ export function Chat({
 					phase={phases.at(-1) ?? "probe"}
 					onReserve={setDockReserve}
 					desktopControls={mobile ? undefined : sessionControls}
-					mobileDictation={mobile ? microphone : undefined}
+					mobileDictation={mobileMicrophone}
+					dictationActive={dictation.active}
 					dictationCancel={dictation.cancel}
 					queuedSteers={visibleQueuedSteers(steerQueue, nativeMessages)}
 					setupCta={
@@ -2208,7 +2210,7 @@ export function Chat({
 					composer={
 						<ChatSessionComposer
 							photos={photos}
-							mobileDictation={mobile ? microphone : undefined}
+							mobileDictation={mobileMicrophone}
 							// Stop aborts ANY in-flight turn (stream-reattach wave): the
 							// square renders while a reattached/wake turn runs too — the
 							// abort channel kills it server-side; stop() alone would
@@ -2502,6 +2504,7 @@ export function DockOverlay({
 	onOpenPlan,
 	desktopControls,
 	mobileDictation,
+	dictationActive,
 	dictationCancel,
 	setupCta,
 	queuedSteers,
@@ -2564,6 +2567,7 @@ export function DockOverlay({
 	desktopControls?: React.ReactNode;
 	/** Questions and practice replace the composer, including its mic. */
 	mobileDictation?: React.ReactNode;
+	dictationActive?: boolean;
 	/** Esc in a pending question's field stops dictation (the strip is the
 	 *  stats bar's; the stop belongs to the page-owned hook, threaded down). */
 	dictationCancel?: () => void;
@@ -2577,6 +2581,7 @@ export function DockOverlay({
 	const tr = useTranslate();
 	const controller = useOptionalInteractionLayers();
 	const { isAtBottom, scrollToBottom, scrollRef } = useStickToBottomContext();
+	const { mobile } = useSidebar();
 	// Render-fresh bottom state (flicker round): the arrival block below reads
 	// it DURING RENDER — the same value the after-paint effect used to read a
 	// frame too late. Assigned per render like the other refs below.
@@ -2595,6 +2600,11 @@ export function DockOverlay({
 	const pendingId = pluginQuestion ? pluginQuestionOccurrenceKey(pluginQuestion.occurrence) : unreadablePlugin ? "unreadable-plugin-question" : pending?.key ?? null;
 	const readingInputRef = useRef<HTMLDivElement>(null);
 	const ownsDock = !!pending || !!pluginQuestion || unreadablePlugin || !!practice;
+	// Only the current dictation target gets a control. Collapsed docks
+	// keep their form mounted, so hiding the form alone would duplicate it.
+	const dockMic = ownsDock && !revealPending && !unreadablePlugin ? mobileDictation : undefined;
+	const foldedMic = !expanded && dockMic;
+	const dockDictation = { mobileDictation: expanded ? dockMic : undefined, dictationActive };
 	const initialPendingRef = useRef(pendingId);
 	// Stable reader objects with `changed` from the start (React's development
 	// server renderer seals useRef objects, so assigning `changed` onto refs
@@ -2799,7 +2809,7 @@ export function DockOverlay({
 		if (!widthMorphRef.current?.animating()) offer(blockH);
 	}, [offer]);
 	useDockHeight({
-		scrollRef, blockRef, viewportRef, bodyRef, shellRef, contentRef,
+		scrollRef, blockRef, viewportRef, bodyRef, shellRef, contentRef, mobile,
 		// The two-column row replaces the question scroll area as the
 		// height-variable region: reconnect the observers when it swaps.
 		expanded, enabled: ownsDock, mode: `${mode}:${questionLayout?.kind ?? "default"}`, onScrollbarInset: setSbInset, onHeight: offerSettled,
@@ -3008,6 +3018,7 @@ export function DockOverlay({
 							value={readingThinking}
 							revision={readingThinkingRevision}
 							onChange={onReadingThinking}
+							mobileDictation={mobileDictation}
 							onEscape={dictationCancel}
 							onOpen={
 								!expanded
@@ -3028,10 +3039,13 @@ export function DockOverlay({
 						<div
 							ref={contentRef}
 							key={mode}
-							className={mode === initialModeRef.current ? "flow-root" : "flow-root dock-variant"}
+							className={cn(
+								foldedMic ? "grid grid-cols-[minmax(0,1fr)_auto] items-center pr-1" : "flow-root",
+								mode !== initialModeRef.current && "dock-variant",
+							)}
 						>
 							{pluginQuestion && pluginDraft ? (
-								<PluginQuestionDock viewReader={customViewReader} snapshot={pluginQuestion} chatId={chatId} draft={pluginDraft} expanded={expanded} reveal={revealPending} onExpand={expandAndReveal} ready={pluginReady} available={pluginAvailable} reconciliation={reconciliation} readingRef={readingInputRef} onMicAvailable={onPluginMicAvailable} send={onPluginSend} dismiss={onPluginDismiss} prepareSubmission={onPreparePluginQuestion} />
+								<PluginQuestionDock {...dockDictation} viewReader={customViewReader} snapshot={pluginQuestion} chatId={chatId} draft={pluginDraft} expanded={expanded} reveal={revealPending} onExpand={expandAndReveal} ready={pluginReady} available={pluginAvailable} reconciliation={reconciliation} readingRef={readingInputRef} onMicAvailable={onPluginMicAvailable} send={onPluginSend} dismiss={onPluginDismiss} prepareSubmission={onPreparePluginQuestion} />
 							) : unreadablePlugin ? (
 								<div className="px-4 py-3">
 									{reconciliation === "syncing" && <p role="status" className="text-sm text-muted-foreground"><UiText text={"Preparing question…"} /></p>}
@@ -3039,6 +3053,7 @@ export function DockOverlay({
 								</div>
 							) : pending ? (
 								<QuestionDock
+									{...dockDictation}
 									viewReader={nativeViewReader}
 									toolName={pending.tool as "quiz" | "probe" | "ask_user_question" | "explain" | "recall"}
 									toolCallId={pending.toolCallId}
@@ -3061,9 +3076,10 @@ export function DockOverlay({
 									onLayout={setQuestionLayout}
 								/>
 							) : pluginPractice ? (
-								<PluginProblemDock {...pluginPractice} viewReader={customViewReader} expanded={expanded} onExpand={() => { setExpanded(true); void suppressFoldDuringReveal(); }} />
+								<PluginProblemDock {...pluginPractice} {...dockDictation} viewReader={customViewReader} expanded={expanded} onExpand={() => { setExpanded(true); void suppressFoldDuringReveal(); }} />
 							) : practice ? (
 								<PracticeDock
+									{...dockDictation}
 									viewReader={practiceViewReader}
 									problemCallId={practice.toolCallId}
 									input={practice.input as { statement: string }}
@@ -3082,15 +3098,13 @@ export function DockOverlay({
 							) : (
 								composer
 							)}
+							{foldedMic && <div className="col-start-2 row-start-1">{foldedMic}</div>}
 						</div>
 					</div>
 					</div>
 					</div>
 					{/* Keep controls inside the measured block, outside the morphing shell. */}
 					{desktopControls}
-					{ownsDock && mobileDictation && (
-						<div className="pointer-events-auto flex justify-end">{mobileDictation}</div>
-					)}
 					{/* The scroll-down disc (moved here from the Conversation,
 					    owner refinement round 2026-09-24): anchored to the BLOCK's
 					    top edge — above the composer shell AND the stats row, in

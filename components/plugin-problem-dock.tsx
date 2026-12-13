@@ -6,6 +6,7 @@ import { useCallback, useEffect, useLayoutEffect, useReducer, useRef, useState }
 import { clonePluginQuestionJson, freezePluginQuestionValue, pluginQuestionOccurrenceKey,
   type ChatInput, type PluginProblemSnapshot, type PluginProblemMountContext, type PluginSubmissionOccurrence } from "@/src/core";
 import { PracticeDock } from "./practice-dock";
+import type { MobileDockDictation } from "./dock-submit-row";
 import type { PluginProblemDraft } from "./session-core";
 import type { ProblemRendererRegistration } from "./plugin-manager";
 import { createProblemEditorLease, type ProblemEditorLease } from "./plugin-question-editor";
@@ -20,7 +21,7 @@ export function problemMountContext(snapshot: PluginProblemSnapshot, chatId: str
   return Object.freeze({ chatId, problemId: snapshot.problemId, contractVersion: snapshot.contractVersion,
     input: freezePluginQuestionValue(clonePluginQuestionJson(snapshot.input)) as unknown as PluginProblemSnapshot["input"], signal });
 }
-export interface PluginProblemDockProps {
+export interface PluginProblemDockProps extends MobileDockDictation {
   viewReader?: import("./session-view-readers").ViewReaderRef<{ available: boolean }>;
   snapshot: PluginProblemSnapshot; occurrence: PluginSubmissionOccurrence; chatId: string; draft: PluginProblemDraft;
   expanded: boolean; onExpand(): void; ready: boolean; available: boolean;
@@ -121,6 +122,8 @@ export function PluginProblemDockContent(props: PluginProblemDockProps & { regis
   const unavailable = reconciliation === "ready" && (!available || !registration || failed);
   return <div ref={root} data-testid="plugin-problem-dock">
     <PracticeDock problemCallId={occurrence.toolCallId} input={snapshot.input} expanded={expanded} onExpand={props.onExpand}
+      mobileDictation={props.dictationActive || (!unavailable && !submitting) ? props.mobileDictation : undefined}
+      dictationActive={props.dictationActive}
       onSubmit={() => {}} preparing={props.preparing || submitting || !ready} compactionRunning={props.compactionRunning} onEscape={props.onEscape}
       customInput={{ thinking: draft.thinking, onThinkingChange(value) { draft.thinking = value; thinkingRevision.current++; render(); }, ready: canSubmit,
         editor: <div className="px-4 py-2">

@@ -223,6 +223,27 @@ describe("session text fields keep keystrokes local", () => {
 		assert.equal(sends, 2, "a closed send gate must win over local text");
 	});
 
+	it("keeps Stop tappable with a mobile steering draft while Enter can still send it", async () => {
+		let stops = 0, sends = 0;
+		const host = await mount(<ChatSessionComposer busy sendAllowed value="" revision={0} dictationActive={false}
+			mobileDictation={<button type="button" aria-label="Mic" />} onChange={() => {}}
+			onSend={() => { sends++; }} onStop={() => { stops++; }} />);
+		const editor = editorIn(host);
+		await typeText(editor, "change direction");
+		const stop = host.querySelector<HTMLButtonElement>('button[aria-label="Stop"]');
+		assert.ok(stop);
+		assert.equal(stop.type, "button");
+		await act(async () => stop.click());
+		assert.equal(stops, 1);
+		assert.equal(sends, 0);
+		assert.equal(readPathInput(editor), "change direction");
+		await act(async () => {
+			editor.dispatchEvent(Object.assign(new window.Event("keydown", { bubbles: true, cancelable: true }), { key: "Enter" }));
+		});
+		assert.equal(sends, 1);
+		assert.equal(stops, 1);
+	});
+
 	it("reading thoughts survive unrelated renders and explicit same-value restoration", async () => {
 		let refresh!: () => void;
 		let replace!: (value: string) => void;

@@ -62,14 +62,26 @@ async function closeChatControls(page: Page) {
 	await expect(page.getByTestId("stats-bar")).toBeHidden();
 }
 
+async function microphoneOnly(page: Page, scope: Locator, submit: Locator) {
+	await expect(page.getByTestId("dictation-toggle")).toHaveCount(1);
+	await touchTarget(scope.getByTestId("dictation-toggle"));
+	await expect(submit).toBeHidden();
+}
+
+async function submitOnly(page: Page, submit: Locator) {
+	await expect(page.getByTestId("dictation-toggle")).toHaveCount(0);
+	await expect(submit).toBeEnabled();
+	await touchTarget(submit);
+}
+
 async function checkComposer(page: Page, sendLabel: string) {
 	const composer = page.getByTestId("composer");
 	const editor = composer.locator("[contenteditable=true]");
 	const attach = composer.getByTestId("attach-files");
-	const mic = composer.getByTestId("dictation-toggle");
 	const send = composer.getByRole("button", { name: sendLabel, exact: true });
 	await expect.poll(() => editor.innerText()).toBe(longDraft);
-	for (const button of [attach, mic, send]) await touchTarget(button);
+	await touchTarget(attach);
+	await submitOnly(page, send);
 	await contained(editor);
 	await expect.poll(() => editor.evaluate(field => {
 		const css = getComputedStyle(field);
@@ -77,11 +89,10 @@ async function checkComposer(page: Page, sendLabel: string) {
 		return field.scrollHeight > field.clientHeight && height <= 4 * parseFloat(css.lineHeight) + 1;
 	})).toBe(true);
 	const bounds = (target: Locator) => target.evaluate(element => element.getBoundingClientRect().toJSON() as DOMRect);
-	const [left, field, microphone, right] = await Promise.all([bounds(attach), bounds(editor), bounds(mic), bounds(send)]);
+	const [left, field, right] = await Promise.all([bounds(attach), bounds(editor), bounds(send)]);
 	expect(left.right).toBeLessThanOrEqual(field.left + 0.5);
-	expect(field.right).toBeLessThanOrEqual(microphone.left + 0.5);
-	expect(microphone.right).toBeLessThanOrEqual(right.left + 0.5);
-	for (const button of [left, microphone]) expect(Math.abs(button.bottom - right.bottom)).toBeLessThanOrEqual(2);
+	expect(field.right).toBeLessThanOrEqual(right.left + 0.5);
+	expect(Math.abs(left.bottom - right.bottom)).toBeLessThanOrEqual(2);
 	await noPageOverflow(page);
 }
 
@@ -228,11 +239,14 @@ for (const locale of ["fr", "en"] as const) {
 			await touchTarget(toggle);
 			await expect(toggle).toHaveAttribute("aria-expanded", "false");
 			await toggle.tap();
-			const editor = page.locator("[data-attachment-composer] [contenteditable=true]");
+			const graph = page.locator("[data-attachment-composer]");
+			const editor = graph.locator("[contenteditable=true]");
+			const send = page.getByRole("button", { name: tr("Start session"), exact: true });
+			await microphoneOnly(page, graph, send);
 			await editor.fill(longDraft);
 			await expect.poll(() => editor.innerText()).toBe(longDraft);
-			const send = page.getByRole("button", { name: tr("Start session"), exact: true });
-			for (const target of [send, page.getByTestId("attach-files"), page.getByTestId("dictation-toggle"), page.getByTestId("stats-model"), page.getByTestId("stats-thinking")]) await touchTarget(target);
+			await submitOnly(page, send);
+			for (const target of [page.getByTestId("attach-files"), page.getByTestId("stats-model"), page.getByTestId("stats-thinking")]) await touchTarget(target);
 			await keyboardViewport(page, Math.min(420, page.viewportSize()!.height));
 			await touchTarget(send);
 			await expect.poll(() => editor.innerText()).toBe(longDraft);
@@ -251,7 +265,9 @@ for (const locale of ["fr", "en"] as const) {
 			const tabs = page.getByTestId("mobile-tabs");
 			await expect(tabs.getByRole("link")).toHaveCount(4);
 			for (const link of await tabs.getByRole("link").all()) await touchTarget(link);
-			const editor = page.getByTestId("composer").locator("[contenteditable=true]");
+			const composer = page.getByTestId("composer");
+			const editor = composer.locator("[contenteditable=true]");
+			await microphoneOnly(page, composer, composer.getByRole("button", { name: tr("Send"), exact: true }));
 			await editor.fill(longDraft);
 			await checkComposer(page, tr("Send"));
 			await evidence(page, testInfo, "new-chat-320px");
@@ -284,23 +300,47 @@ for (const locale of ["fr", "en"] as const) {
 				const composer = page.getByTestId("composer");
 				const editor = composer.locator("[contenteditable=true]");
 				const send = composer.getByRole("button", { name: tr("Send"), exact: true });
+				const endpoint = qa.origin + "/api/chat";
+				let submissions = 0;
+				page.on("request", request => {
+					if (request.method() === "POST" && request.url() === endpoint) submissions++;
+				});
 				const caption = opening ? "" : "Explique cette image.";
+				await microphoneOnly(page, composer, send);
 				if (caption) await editor.fill(caption);
 				await choosePhoto(page);
+				await submitOnly(page, send);
 				await page.getByTestId("mobile-photo-remove").tap();
 				await expect(page.getByTestId("mobile-photo-preview")).toHaveCount(0);
 				await expect.poll(() => editor.innerText()).toBe(caption);
-				if (opening) await expect(send).toBeDisabled();
+				if (opening) await microphoneOnly(page, composer, send);
+				else await submitOnly(page, send);
 				// Reselecting the same file should work even after removal.
 				await choosePhoto(page);
-				await expect(send).toBeEnabled();
-				await touchTarget(send);
+				await submitOnly(page, send);
 				await noPageOverflow(page);
 				await evidence(page, testInfo, "photo-preview");
 
+				expect(submissions).toBe(0);
+				// Pause the local POST so even a fast fixture exposes the in-flight action.
+				let release!: () => void;
+				const gate = new Promise<void>(resolve => { release = resolve; });
+				await page.route(endpoint, async route => {
+					await gate;
+					// This exact loopback URL is already allowed by the fixture.
+					// Continue once here, without re-routing the request to its wildcard.
+					await route.continue();
+				}, { times: 1 });
 				const [response] = await Promise.all([
-					page.waitForResponse(r => r.url() === qa.origin + "/api/chat" && r.request().method() === "POST"),
-					send.tap(),
+					page.waitForResponse(r => r.url() === endpoint && r.request().method() === "POST"),
+					(async () => {
+						try {
+							await send.tap();
+							await expect.poll(() => submissions).toBe(1);
+							await expect(send).toBeHidden();
+							await submitOnly(page, composer.getByRole("button", { name: tr("Stop"), exact: true }));
+						} finally { release(); }
+					})(),
 				]);
 				expect(response.ok(), "The real local chat handler accepted the photo").toBe(true);
 				const chatId = response.request().postDataJSON().chatId;
@@ -323,8 +363,37 @@ for (const locale of ["fr", "en"] as const) {
 				}).toEqual({ width: 64, height: 40, text: caption });
 				await expect(page.getByTestId("mobile-photo-preview")).toHaveCount(0);
 				if (opening) await expect.poll(() => page.evaluate(id => sessionStorage.getItem("lh.openingPrompt." + id), chatId)).toBeNull();
+				await microphoneOnly(page, composer, send);
+				expect(submissions).toBe(1);
 			});
 		}
+
+		test("reading keeps a single inline mic until the quiz opens, then a choice enables submit", async ({ page, qa }, testInfo) => {
+			await page.goto(qa.origin + qa.manifest.paths.teach);
+			const reading = page.getByTestId("reading-thinking-field");
+			const reveal = page.getByTestId("teach-check-reveal");
+			const dock = page.getByTestId("question-dock");
+			const submit = dock.getByRole("button", { name: tr("Submit answer"), exact: true });
+			await microphoneOnly(page, reading, submit);
+			await touchTarget(reveal);
+			await expect.poll(() => reading.evaluate(field => {
+				const box = field.getBoundingClientRect();
+				const mic = field.querySelector("[data-testid=dictation-toggle]")!.getBoundingClientRect();
+				const editor = field.querySelector("[contenteditable=true]")!.getBoundingClientRect();
+				return mic.left >= editor.right - 0.5 && mic.right <= box.right + 0.5 &&
+					mic.top >= box.top - 0.5 && mic.bottom <= box.bottom + 0.5 &&
+					mic.top < editor.bottom && mic.bottom > editor.top;
+			})).toBe(true);
+			await evidence(page, testInfo, "reading-inline-mic");
+			await reveal.tap();
+			await expect(reading.getByTestId("dictation-toggle")).toHaveCount(0);
+			await microphoneOnly(page, dock, submit);
+			const choice = dock.getByRole("radio", { name: /Deux potentiels/ });
+			await choice.tap();
+			await expect(choice).toBeChecked();
+			await submitOnly(page, submit);
+			await evidence(page, testInfo, "quiz-choice-before-submit");
+		});
 
 		test("long lesson, question draft and real local submit preserve the main composer", async ({ page, qa }, testInfo) => {
 			await page.goto(`${qa.origin}${qa.manifest.paths.source}`);
@@ -345,16 +414,18 @@ for (const locale of ["fr", "en"] as const) {
 			}
 			const dock = page.getByTestId("question-dock");
 			const answer = dock.locator("[data-testid=answer-field] [contenteditable=true]");
-			await answer.fill(longDraft);
 			const sendAnswer = dock.getByRole("button", { name: tr("Submit answer"), exact: true });
+			await microphoneOnly(page, dock, sendAnswer);
+			await answer.fill(longDraft);
 			await keyboardViewport(page, Math.min(420, page.viewportSize()!.height));
 			await sendAnswer.scrollIntoViewIfNeeded();
-			await touchTarget(sendAnswer);
+			await submitOnly(page, sendAnswer);
 			await expect.poll(() => answer.innerText()).toBe(longDraft);
 			await evidence(page, testInfo, "question-keyboard-long-draft");
 			await sendAnswer.click();
 			const composer = page.getByTestId("composer");
 			await expect(composer).toBeVisible();
+			await microphoneOnly(page, composer, composer.getByRole("button", { name: tr("Send"), exact: true }));
 			const editor = composer.locator("[contenteditable=true]");
 			await editor.fill(longDraft);
 			await expect(page.getByTestId("mobile-tabs")).toBeHidden();
@@ -387,10 +458,11 @@ for (const locale of ["fr", "en"] as const) {
 			await expect(dock).toHaveAttribute("data-problem", qa.manifest.problemCallId);
 			const editor = dock.locator("[data-testid=practice-thinking-field] [contenteditable=true]");
 			const send = page.getByTestId("practice-send");
+			await microphoneOnly(page, dock, send);
 			await editor.fill(longDraft);
 			await keyboardViewport(page, Math.min(360, page.viewportSize()!.height));
 			await send.scrollIntoViewIfNeeded();
-			await touchTarget(send);
+			await submitOnly(page, send);
 			await expect.poll(() => editor.innerText()).toBe(longDraft);
 			await noPageOverflow(page);
 			await evidence(page, testInfo, "practice-keyboard-long-draft");
@@ -424,6 +496,7 @@ for (const locale of ["fr", "en"] as const) {
 			await expect.poll(() => editor.innerText()).toBe("");
 			await expect(page.getByText(longDraft, { exact: true })).toBeAttached();
 			await expect(dock).toHaveAttribute("data-problem", qa.manifest.problemCallId);
+			await microphoneOnly(page, dock, send);
 			await evidence(page, testInfo, "practice-recovered-submission");
 		});
 
@@ -461,13 +534,16 @@ for (const locale of ["fr", "en"] as const) {
 			await touchTarget(entry);
 			await entry.click();
 			const input = page.getByTestId("side-thread-input");
+			const mic = page.getByTestId("side-dictation-toggle");
+			const send = page.getByRole("button", { name: tr("Send side question"), exact: true });
+			await touchTarget(mic);
+			await expect(send).toBeHidden();
 			await input.fill(longDraft);
 			await keyboardViewport(page, Math.min(360, page.viewportSize()!.height));
 			const close = page.getByRole("button", { name: tr("Close side conversation"), exact: true });
-			const send = page.getByRole("button", { name: tr("Send side question"), exact: true });
 			await touchTarget(close);
 			await touchTarget(send);
-			await touchTarget(page.getByTestId("side-dictation-toggle"));
+			await expect(mic).toBeHidden();
 			await contained(input);
 			await expect(input).toHaveValue(longDraft);
 			await evidence(page, testInfo, "side-keyboard-long-draft");
@@ -480,6 +556,8 @@ for (const locale of ["fr", "en"] as const) {
 			await send.click();
 			await expect(page.getByTestId("side-helper-message")).toContainText("Réponse synthétique locale");
 			await expect(input).toHaveValue("");
+			await touchTarget(mic);
+			await expect(send).toBeHidden();
 			await noPageOverflow(page);
 		});
 	});

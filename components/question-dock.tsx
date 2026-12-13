@@ -7,6 +7,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, u
 import type { ViewReaderRef, NativeQuestionViewState } from "./session-view-readers";
 import { ArrowDownIcon, ChevronRightIcon, PlayIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { DockSubmitRow, type MobileDockDictation } from "./dock-submit-row";
 import { finishDictation, isDictationActive, joinDictation, useDictationTarget } from "@/components/dictation";
 import { useEnterSubmits } from "@/components/enter-submits";
 import { useOptionalInteractionLayers } from "./interaction-layers";
@@ -174,7 +175,7 @@ export function questionCardStandIn(doc: Document, c: QuestionCardContent): { qu
  * (hidden, not unmounted) so a half-made selection survives scrolling.
  */
 
-export interface QuestionDockProps {
+export interface QuestionDockProps extends MobileDockDictation {
 	/** Private click-time view read: no draft save or dictation flush. */
 	viewReader?: ViewReaderRef<NativeQuestionViewState>;
 	toolName: "quiz" | "probe" | "ask_user_question" | "explain" | "recall";
@@ -226,6 +227,8 @@ export interface QuestionDockProps {
 }
 
 export function QuestionDock({
+	mobileDictation,
+	dictationActive,
 	viewReader,
 	toolName,
 	toolCallId,
@@ -288,6 +291,8 @@ export function QuestionDock({
 			)}
 			<div className={expanded ? "dock-variant" : "invisible h-0 overflow-hidden"}>
 				<QuestionDockForm
+					mobileDictation={expanded ? mobileDictation : undefined}
+					dictationActive={dictationActive}
 					viewReader={viewReader}
 					toolName={toolName}
 					toolCallId={toolCallId}
@@ -381,6 +386,8 @@ export function QuestionDockBar({
 
 /** The expanded question: label, question, options, and the unified bottom row. */
 function QuestionDockForm({
+	mobileDictation,
+	dictationActive,
 	viewReader,
 	toolName,
 	toolCallId,
@@ -1194,16 +1201,14 @@ function QuestionDockForm({
 							)}
 						/>
 					)}
-					<div className="flex items-center justify-between gap-2 p-1">
-						<span aria-hidden className="pl-1.5 text-xs text-muted-foreground">
-								{tr(compactionRunning ? "compacting session…" : "↵ submits · ⇧↵ newline")}
-						</span>
+					<DockSubmitRow mobileDictation={mobileDictation} dictationActive={dictationActive}
+						canSubmit={canSubmit} compactionRunning={compactionRunning}>
 						<Button
 							type="submit"
 							disabled={!canSubmit || compactionRunning || preparing}
 							className="ml-auto h-9 rounded-[6px] px-3.5 text-sm font-medium"
 						><UiText text={"Submit answer"} /></Button>
-					</div>
+					</DockSubmitRow>
 				</div>
 			</form>
 		</div>
